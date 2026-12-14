@@ -52,8 +52,8 @@ DEFAULTS = {"AI_PROVIDER": "deepseek", "BAN_AFTER_CMDS": "6", "SHELL_ADMIT_AFTER
 
 @dataclass
 class Paths:
-    etc: str = "/etc/atlas-ice"
-    data: str = "/var/lib/atlas-ice"
+    etc: str = field(default_factory=lambda: os.environ.get("ATLAS_ETC", "/etc/atlas-ice"))
+    data: str = field(default_factory=lambda: os.environ.get("ATLAS_DATA", "/var/lib/atlas-ice"))
     log: str = "/var/log/atlas-ice/settings-apply.log"
     install: list = field(default_factory=lambda: ["bash", "/opt/atlas-ice/current/install.sh", "--yes"])
 
@@ -214,7 +214,7 @@ def apply(p):
     os.makedirs(os.path.dirname(p.log), exist_ok=True)
     # never install Ollama from the dashboard: that stays a choice made at the terminal
     env = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LANG": "C.UTF-8",
-           "OLLAMA_INSTALL": "no"}
+           "OLLAMA_INSTALL": "no", "ATLAS_SETTINGS_APPLY": "1"}
     try:
         with open(p.log, "w") as log:
             rc = subprocess.run(p.install, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
@@ -233,7 +233,11 @@ def main():
     if cmd == "apply":
         apply(p)
     elif cmd == "status":
-        write_status(p)
+        if os.environ.get("ATLAS_SETTINGS_APPLY"):
+            # the installer, run by apply(): leave "applying" in place until apply() writes the result
+            write_status(p, state="applying")
+        else:
+            write_status(p)
     else:
         sys.exit("usage: settings.py apply|status")
 
