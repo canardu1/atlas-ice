@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
@@ -122,5 +123,16 @@ func TestPublicReplayEvent(t *testing.T) {
 	r := pubEvents(ch, "replay")
 	if len(r) != 1 || strings.Contains(r[0], "198.51.100.7") || !strings.Contains(r[0], "uname -a") {
 		t.Fatalf("public replay: %v", r)
+	}
+}
+
+func TestLiveSessionWithoutCommandsHasEmptyList(t *testing.T) {
+	b := testBrain(t)
+	b.onShell(`{"event":{"Protocol":"SSH","SourceIp":"198.51.100.7","Status":"Start","ID":"s1"}}`)
+	b.mu.Lock()
+	j, _ := json.Marshal(b.liveView())
+	b.mu.Unlock()
+	if !strings.Contains(string(j), `"cmds":[]`) {
+		t.Fatalf("a session with no commands yet must send an empty list, not null: %s", j)
 	}
 }

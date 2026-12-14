@@ -59,7 +59,7 @@ func lastN(c []Cmd, n int) []Cmd {
 	if len(c) > n {
 		c = c[len(c)-n:]
 	}
-	return append([]Cmd(nil), c...)
+	return append([]Cmd{}, c...) // never nil: the page reads .length
 }
 
 func (b *brain) where(ip string) (string, string) {
