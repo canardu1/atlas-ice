@@ -195,6 +195,8 @@ Opened without a backend, for example as a static file, the page runs in demo mo
 
 **Fake shell, live.** When someone is inside the fake shell, the panel shows **● LIVE** and one tab per attacker: IP, country, SSH client, time inside, and each command with its answer as it happens. Scanners that send one command per connection (`ssh host 'cmd'`) appear as one tab per IP, marked *one-off*, until they go quiet for 2 minutes. When nobody is inside, the panel replays the last session and says whose it was and when. Click an IP to open its dossier. None of this reaches the public page.
 
+**Full log.** The event feed keeps the last 40 events; **Full log →** next to it (or `#log` at the end of the dashboard address) opens every event of the last 90 days, newest first. You can search by IP, command, password or country, filter by stage and day, and click an IP for its dossier. New events appear at the top while it is open. The brain writes one file per day in `/var/lib/atlas-ice/events/` and deletes the ones older than 90 days. The log starts with v1.6.0 and stays private.
+
 **What they were after.** The brain reads the goals in the commands each attacker types, with plain rules and no AI: customer data, AI API keys, database credentials, system passwords and SSH keys, persistence, download and run, crypto mining, botnet, covering tracks, reconnaissance. An attacker can have several. They show in the live panel, in the dossier, and in the weekly report as the number of attackers per goal.
 
 ## Time-lapse
