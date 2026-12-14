@@ -41,6 +41,11 @@ jobs:
           # Corresponding source for the GPL-3.0 binaries we ship.
           git -C upstream/beelzebub archive --format=tar.gz --prefix="beelzebub/" -o "$PWD/dist/beelzebub-source.tar.gz" HEAD
 
+      - name: Test
+        run: |
+          (cd brain && go vet ./... && go test ./...)
+          (cd lures && go vet ./...)
+
       - name: Build and package
         run: |
           set -eu

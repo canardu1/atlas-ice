@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -48,6 +49,7 @@ type config struct {
 	AbuseKey                                      string
 	AbuseAuto                                     bool
 	AbuseDaily                                    int
+	ReportToken                                   string
 }
 
 func env(k, d string) string {
@@ -101,6 +103,7 @@ func loadConfig() config {
 		AbuseKey:        env("ABUSEIPDB_KEY", ""),
 		AbuseAuto:       env("ABUSEIPDB_AUTO", "false") == "true",
 		AbuseDaily:      envInt("ABUSEIPDB_DAILY", 200),
+		ReportToken:     env("REPORT_TOKEN", ""),
 	}
 }
 
@@ -160,6 +163,7 @@ type Geo struct {
 
 type session struct {
 	ip    string
+	start time.Time
 	cmds  []Cmd
 	times []time.Time
 	boss  bool
@@ -200,6 +204,9 @@ type brain struct {
 	wallDirty     bool
 	families      []*Family
 	familiesJSON  string
+	wk            *Week
+	prevWk        *Week
+	seen          Seen
 }
 
 func newBrain(cfg config) *brain {
@@ -213,6 +220,7 @@ func newBrain(cfg config) *brain {
 	readJSON(filepath.Join(cfg.DataDir, "state.json"), &b.S)
 	readJSON(filepath.Join(cfg.DataDir, "geo.json"), &b.geo)
 	b.tlLoad()
+	b.weekLoad()
 	if b.S.Countries == nil {
 		b.S.Countries = map[string]*Country{}
 	}
@@ -243,6 +251,7 @@ func (b *brain) save() {
 	writeJSON(filepath.Join(b.cfg.DataDir, "state.json"), b.S)
 	writeJSON(filepath.Join(b.cfg.DataDir, "geo.json"), b.geo)
 	b.tlSave()
+	b.weekSave()
 }
 
 func (b *brain) nowOpen() int {
@@ -572,6 +581,8 @@ func (b *brain) onTarpit(line string) {
 	if m := reAccept.FindStringSubmatch(line); m != nil {
 		ip := clean(m[1])
 		b.open[ip]++
+		b.wk.Conns++
+		b.wk.hit("tarpit", ip, 0)
 		b.gameTrapped()
 		b.bestTrapped(ip)
 		msg := "trapped in the fake SSH banner"
@@ -591,6 +602,8 @@ func (b *brain) onTarpit(line string) {
 			delete(b.open, ip)
 		}
 		b.S.Seconds += sec
+		b.wk.trap("tarpit").Seconds += sec
+		b.wk.Seconds += sec
 		b.gameTarpitClosed(sec)
 		b.bestTarpitClosed(ip, sec)
 		if sec >= 60 {
@@ -616,6 +629,7 @@ func (b *brain) onShell(line string) {
 		if ip != "" && e.Command != "" {
 			b.mu.Lock()
 			b.rollDay(time.Now())
+			b.wk.hit("mcp", ip, 0)
 			b.onMCP(ip, e.Command)
 			b.mu.Unlock()
 		}
@@ -638,7 +652,9 @@ func (b *brain) onShell(line string) {
 	case "Start":
 		b.S.AI++
 		b.decoy(strings.ToLower(e.Protocol), true, 0)
-		b.sessions[e.ID] = &session{ip: ip}
+		b.sessions[e.ID] = &session{ip: ip, start: time.Now()}
+		b.wk.Sessions++
+		b.wk.hit(strings.ToLower(e.Protocol), ip, 0)
 		if e.Command != "" {
 			b.event(2, ip, "direct command: "+cut(e.Command, 90))
 		} else {
@@ -651,7 +667,7 @@ func (b *brain) onShell(line string) {
 	case "Interaction":
 		s := b.sessions[e.ID]
 		if s == nil {
-			s = &session{ip: ip}
+			s = &session{ip: ip, start: time.Now()}
 			b.sessions[e.ID] = s
 		}
 		out := e.CommandOutput
@@ -662,6 +678,12 @@ func (b *brain) onShell(line string) {
 		b.decoy(strings.ToLower(e.Protocol), false, 0)
 		s.times = append(s.times, time.Now())
 		b.gameCommand(e.Command, e.CommandOutput)
+		b.wk.cmd(e.Command)
+		for _, u := range reURL.FindAllString(e.Command, 5) {
+			if pu, err := url.Parse(u); err == nil && pu.Hostname() != "" {
+				b.wk.sample("host", pu.Hostname())
+			}
+		}
 		b.bestCommand(ip, e.Command, reInjection.MatchString(e.Command) && strings.TrimSpace(e.CommandOutput) == "command not found")
 		b.checkAIOperator(s, e.Command)
 		b.checkBoss(s)
@@ -674,13 +696,18 @@ func (b *brain) onShell(line string) {
 		}
 		b.event(2, ip, prompt+cut(e.Command, 90))
 		if len(s.cmds) >= b.cfg.BanAfterCmds {
-			go b.ban(ip, fmt.Sprintf("%d commands in the fake shell", len(s.cmds)))
+			go b.banTrap(ip, fmt.Sprintf("%d commands in the fake shell", len(s.cmds)), strings.ToLower(e.Protocol))
 		}
 	case "End":
 		s := b.sessions[e.ID]
 		delete(b.sessions, e.ID)
 		if s != nil {
 			b.archiveBoss(s)
+			last := ""
+			if len(s.cmds) > 0 {
+				last = s.cmds[len(s.cmds)-1].Cmd
+			}
+			b.wk.session(len(s.cmds), time.Since(s.start).Seconds(), last)
 		}
 		if s != nil && len(s.cmds) > 0 {
 			r := s.cmds
@@ -690,7 +717,7 @@ func (b *brain) onShell(line string) {
 			b.S.Replay, b.S.ReplayIP = r, ip
 			b.send("replay", map[string]any{"replay": r, "ip": ip})
 			if b.cfg.BanOnSessionEnd {
-				go b.ban(ip, "fake shell session ended")
+				go b.banTrap(ip, "fake shell session ended", strings.ToLower(e.Protocol))
 			}
 		}
 	}
@@ -750,13 +777,19 @@ func (b *brain) login() (string, error) {
 	return j.Token, nil
 }
 
-func (b *brain) ban(ip, reason string) {
+func (b *brain) ban(ip, reason string) { b.banTrap(ip, reason, "") }
+
+// banTrap bans ip and, the first time only, counts the ban for the weekly report
+// (on trap, when known).
+func (b *brain) banTrap(ip, reason, trap string) {
 	b.mu.Lock()
 	if ip == "" || b.pushed[ip] || b.allowed(ip) {
 		b.mu.Unlock()
 		return
 	}
 	b.pushed[ip] = true
+	b.wk.Bans++
+	b.wk.trapBan(trap)
 	b.mu.Unlock()
 	if b.cfg.CSMachinePW == "" {
 		log.Printf("ban skipped (no CS_MACHINE_PASSWORD): %s", ip)
@@ -931,6 +964,7 @@ func (b *brain) routes() http.Handler {
 	}
 	mux.HandleFunc("/api/state", auth(state(false)))
 	b.intelRoutes(mux, auth)
+	b.weeklyRoutes(mux, auth)
 	mux.HandleFunc("/api/events", auth(b.stream(false)))
 	publicOn := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -1067,6 +1101,11 @@ func main() {
 	go b.pollDecisions()
 	every(10*time.Second, b.pollDecisions)
 	every(30*time.Second, b.save)
+	every(30*time.Second, func() {
+		b.mu.Lock()
+		b.weekTick(time.Now().UTC())
+		b.mu.Unlock()
+	})
 	b.familiesTick()
 	every(30*time.Second, b.familiesTick)
 

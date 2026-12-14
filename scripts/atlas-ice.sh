@@ -31,6 +31,28 @@ case "${1:-help}" in
     need_root; grep -E '^DASH_PASS=' /etc/atlas-ice/secrets.env | cut -d= -f2- ;;
   uninstall)
     need_root; shift; bash "$PREFIX/current/uninstall.sh" "$@" ;;
+  report)
+    need_root
+    getv() { grep -E "^$1=" "$2" 2>/dev/null | tail -1 | cut -d= -f2-; }
+    listen="$(getv LISTEN /etc/atlas-ice/atlas-ice.env)"; listen="${listen:-127.0.0.1:8090}"
+    user="$(getv DASH_USER /etc/atlas-ice/atlas-ice.env)"; user="${user:-admin}"
+    pass="$(getv DASH_PASS /etc/atlas-ice/secrets.env)"
+    if [ "${2:-}" = "now" ]; then
+      curl -fsS -X POST -u "$user:$pass" "http://$listen/api/weekly/now"
+    else
+      curl -fsS -u "$user:$pass" "http://$listen/api/weekly/latest.md" || echo "No weekly report yet: the first one is written on Monday. Try: sudo atlas-ice report now"
+    fi ;;
+  report-token)
+    need_root
+    S=/etc/atlas-ice/secrets.env
+    tok="$(openssl rand -hex 32 2>/dev/null || head -c32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    if grep -qE '^REPORT_TOKEN=' "$S"; then
+      sed -i "s/^REPORT_TOKEN=.*/REPORT_TOKEN=$tok/" "$S"
+    else
+      echo "REPORT_TOKEN=$tok" >> "$S"
+    fi
+    systemctl restart atlas-ice-brain
+    echo "$tok" ;;
   version)
     cat "$PREFIX/current/VERSION" ;;
   *)
@@ -44,6 +66,8 @@ Usage: atlas-ice <command>
   update        update now from GitHub         (sudo)
   reconfigure   run the setup questions again  (sudo)
   password      show the dashboard password    (sudo)
+  report [now]  last weekly report, or this week so far (sudo)
+  report-token  new read-only token for the weekly reports (sudo)
   uninstall     remove ATLAS//ICE (--purge also deletes logs and data) (sudo)
 HELP
     ;;

@@ -1,4 +1,4 @@
-/var/log/atlas-ice/shell/*.log /var/log/atlas-ice/tarpit/*.log {
+/var/log/atlas-ice/shell/*.log /var/log/atlas-ice/tarpit/*.log /var/log/atlas-ice/lures/*.log {
     daily
     rotate 14
     compress

@@ -7,3 +7,8 @@ secrets.env
 /upstream/
 *.log
 .DS_Store
+
+# local build output
+/brain/brain
+/lures/lures
+/tarpit/tarpit
