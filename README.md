@@ -132,6 +132,8 @@ More and more attacks are driven by AI agents, and more and more bots hunt for A
 | **Free GPU** | The fake Ollama shows big models and answers one word every two seconds. You see the prompts they wanted to run for free. |
 | **AI at the keyboard** | Besides the human boss, the brain spots a model driving the fake shell: steady pauses of a few seconds, comments inside commands, long chains of commands. |
 
+![The alert when an AI agent is caught driving the fake shell](docs/images/ai-operator-alert.png)
+
 The breadcrumbs only ask an agent to visit a URL and reveal itself. They never ask it to send anything that belongs to its operator, and never make it do anything to anyone else: that would be hacking back, which is illegal in most countries and would hit the people whose machines and stolen keys these agents run on. What an agent sends on its own (address, user agent, prompts) is logged, ready to report to its provider or to the police.
 
 ### Bait files on your websites

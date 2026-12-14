@@ -570,7 +570,8 @@ const toast=t=>{TQ.push(t);if(!tBusy)nextToast()};
 const nextToast=()=>{
   const t=TQ.shift(),box=$('toast');if(!t){tBusy=false;box.innerHTML='';return}
   tBusy=true;
-  box.innerHTML=t.kind==='boss'?`<div class="toast" style="--tc:var(--rd)"><pre class="ascii" style="color:var(--rd);font-size:12px" aria-hidden="true">${esc(SKULL.join('\n'))}</pre><div><small>!! ALERT !!</small><b>${esc(t.title)}</b><span>${esc(t.text)}${t.xp?` · +${it(t.xp)} XP`:''}</span></div></div>`:`<div class="toast" style="--tc:${TC[t.kind]||'var(--yl)'}"><div class="hex">${svg(t.kind==='achievement'?IC.hourglass:t.kind==='level'?IC.first_blood:t.kind==='unlock'?IC.iron_curtain:IC.week_streak)}</div><div><small>${TL[t.kind]||''}</small><b>${esc(t.kind==='challenge'?t.text:t.title)}</b><span>${esc(t.kind==='challenge'?'':t.text)}${t.xp?` · +${it(t.xp)} XP`:''}</span></div></div>`;
+  const big=t.kind==='boss'||t.kind==='agent',bc=t.kind==='boss'?'var(--rd)':'#b46bff';
+  box.innerHTML=big?`<div class="toast" style="--tc:${bc}"><pre class="ascii" style="color:${bc};font-size:12px" aria-hidden="true">${esc((t.kind==='boss'?SKULL:ROBOT).join('\n'))}</pre><div><small>${t.kind==='boss'?'!! ALERT !!':'// MACHINE DETECTED'}</small><b>${esc(t.title)}</b><span>${esc(t.text)}${t.xp?` · +${it(t.xp)} XP`:''}</span></div></div>`:`<div class="toast" style="--tc:${TC[t.kind]||'var(--yl)'}"><div class="hex">${svg(t.kind==='achievement'?IC.hourglass:t.kind==='level'?IC.first_blood:t.kind==='unlock'?IC.iron_curtain:IC.week_streak)}</div><div><small>${TL[t.kind]||''}</small><b>${esc(t.kind==='challenge'?t.text:t.title)}</b><span>${esc(t.kind==='challenge'?'':t.text)}${t.xp?` · +${it(t.xp)} XP`:''}</span></div></div>`;
   if(t.kind==='boss'){beep(220,.3,'sawtooth',.06);setTimeout(()=>beep(180,.4,'sawtooth',.06),320)}
   else if(on('alarm')&&t.kind!=='unlock')beep(880,.12,'triangle',.05);
   setTimeout(nextToast,5200);
@@ -720,6 +721,7 @@ const DECOY=[
   ['ollama','Ollama (free GPU)','11434',[' [GPU] ','|~~~~~|',' 0.5w/s'],'stolen prompts','requests'],
   ['vector','Vector DB','6333',[' {:::} ',' {:::} ',' \\___/ '],'dumps','requests'],
   ['agentbait','AI-agent bait','8088',[' <[o]> ','{~LLM~}',' /|||\\ '],'agent actions','requests']];
+const ROBOT=['  [=====]  ',' |[o] [o]| ',' |  ___  | ',' |_|LLM|_| ','  /|   |\\  '];
 const SKULL=['  .----.  ',' / x  x \\ ','|   /\\   |',' \\ |==| / ','  `----`  '];
 let DEC=null;
 const drawDecoys=()=>{
@@ -815,6 +817,7 @@ const demo=()=>{
 
   setTimeout(()=>toast({kind:'achievement',title:'Hourglass',text:'A bot stayed in the tarpit for 6 h 14 min',xp:150}),2500);
   setTimeout(()=>toast({kind:'boss',title:'Boss encountered',text:'A human is typing in the fake shell (Romania)',xp:300}),9000);
+  setTimeout(()=>toast({kind:'agent',title:'AI operator detected',text:'An AI agent is driving the fake shell (Germany)',xp:200}),16000);
 
   const fire=e=>{if(e.stage===1){S.now=Math.min(99,S.now+1);S.seconds+=600+Math.random()*3000;gain('tarpit',Math.random()*40|0)}if(e.stage===2){gain('shell',5);if(/got into/.test(e.msg))S.ai++}if(e.stage===3){S.bans++;S.now=Math.max(0,S.now-1);gain('bans',25)}onEvent(e,true);drawGame()};
   const tick=()=>{const r=Math.random();fire(mk({stage:r<.6?1:r<.85?2:3}));setTimeout(tick,900+Math.random()*1800)};
