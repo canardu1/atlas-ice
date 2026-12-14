@@ -7,6 +7,7 @@ Wants=network-online.target
 [Service]
 User=atlas-ice
 Group=atlas-ice
+EnvironmentFile=/etc/atlas-ice/atlas-ice.env
 EnvironmentFile=/etc/atlas-ice/secrets.env
 StateDirectory=atlas-ice/shell
 WorkingDirectory=/var/lib/atlas-ice/shell

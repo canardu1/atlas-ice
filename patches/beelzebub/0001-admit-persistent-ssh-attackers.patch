@@ -1,0 +1,177 @@
+diff --git a/internal/protocols/strategies/SSH/persistence.go b/internal/protocols/strategies/SSH/persistence.go
+new file mode 100644
+index 0000000..915da29
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/persistence.go
+@@ -0,0 +1,77 @@
++// ATLAS//ICE addition (2026-12-14), not part of upstream Beelzebub.
++//
++// Lets a persistent attacker in: from the n-th password attempt of the same IP
++// (SHELL_ADMIT_AFTER=n), any password is accepted. A bot whose first guess
++// works may suspect a honeypot; one that gets in on the third try thinks it found
++// the password. The count is forgotten after an hour without attempts. Off when
++// the variable is unset, 0 or not a number.
++package SSH
++
++import (
++	"os"
++	"strconv"
++	"sync"
++	"time"
++)
++
++// persistenceMax bounds the IPs remembered, so a scan cannot grow the map forever.
++const persistenceMax = 10000
++
++type attempts struct {
++	n    int
++	last time.Time
++}
++
++type persistence struct {
++	mu    sync.Mutex
++	n     int
++	quiet time.Duration
++	seen  map[string]*attempts
++}
++
++func newPersistence(n int, quiet time.Duration) *persistence {
++	return &persistence{n: n, quiet: quiet, seen: map[string]*attempts{}}
++}
++
++func persistenceFromEnv() *persistence {
++	n, err := strconv.Atoi(os.Getenv("SHELL_ADMIT_AFTER"))
++	if err != nil || n < 0 {
++		n = 0
++	}
++	return newPersistence(n, time.Hour)
++}
++
++// admit counts one password attempt from ip and says whether it is let in.
++func (p *persistence) admit(ip string, now time.Time) bool {
++	if p.n <= 0 {
++		return false
++	}
++	p.mu.Lock()
++	defer p.mu.Unlock()
++	a := p.seen[ip]
++	if a == nil || now.Sub(a.last) > p.quiet {
++		if a == nil && len(p.seen) >= persistenceMax {
++			p.prune(now)
++		}
++		a = &attempts{}
++		p.seen[ip] = a
++	}
++	a.n++
++	a.last = now
++	return a.n >= p.n
++}
++
++// prune drops the IPs gone quiet; if none are, the oldest half goes.
++func (p *persistence) prune(now time.Time) {
++	for ip, a := range p.seen {
++		if now.Sub(a.last) > p.quiet {
++			delete(p.seen, ip)
++		}
++	}
++	for ip := range p.seen {
++		if len(p.seen) < persistenceMax/2 {
++			break
++		}
++		delete(p.seen, ip)
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/persistence_test.go b/internal/protocols/strategies/SSH/persistence_test.go
+new file mode 100644
+index 0000000..05ae15a
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/persistence_test.go
+@@ -0,0 +1,63 @@
++// ATLAS//ICE addition (2026-12-14): tests for persistence.go.
++package SSH
++
++import (
++	"testing"
++	"time"
++)
++
++func TestPersistenceOffByDefault(t *testing.T) {
++	p := newPersistence(0, time.Hour)
++	for i := 0; i < 10; i++ {
++		if p.admit("198.51.100.1", time.Now()) {
++			t.Fatal("with n = 0 no attempt may be let in")
++		}
++	}
++}
++
++func TestPersistenceThirdAttempt(t *testing.T) {
++	p := newPersistence(3, time.Hour)
++	t0 := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
++	got := []bool{p.admit("198.51.100.1", t0), p.admit("198.51.100.1", t0.Add(time.Minute)), p.admit("198.51.100.1", t0.Add(2*time.Minute))}
++	if got[0] || got[1] || !got[2] {
++		t.Fatalf("attempts 1, 2, 3: %v, want false, false, true", got)
++	}
++	if !p.admit("198.51.100.1", t0.Add(3*time.Minute)) {
++		t.Fatal("after getting in once, later attempts are let in too")
++	}
++	if p.admit("198.51.100.2", t0) {
++		t.Fatal("attempts are counted per IP")
++	}
++}
++
++func TestPersistenceForgetsAfterQuiet(t *testing.T) {
++	p := newPersistence(3, time.Hour)
++	t0 := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
++	p.admit("198.51.100.1", t0)
++	p.admit("198.51.100.1", t0.Add(time.Minute))
++	if p.admit("198.51.100.1", t0.Add(2*time.Hour)) {
++		t.Fatal("after an hour of quiet the count starts again")
++	}
++}
++
++func TestPersistenceBounded(t *testing.T) {
++	p := newPersistence(3, time.Hour)
++	t0 := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
++	for i := 0; i < persistenceMax+500; i++ {
++		p.admit(string(rune(i)), t0)
++	}
++	if len(p.seen) > persistenceMax {
++		t.Fatalf("kept %d IPs, max %d", len(p.seen), persistenceMax)
++	}
++}
++
++func TestPersistenceFromEnv(t *testing.T) {
++	t.Setenv("SHELL_ADMIT_AFTER", "3")
++	if persistenceFromEnv().n != 3 {
++		t.Fatal("SHELL_ADMIT_AFTER=3 must set n = 3")
++	}
++	t.Setenv("SHELL_ADMIT_AFTER", "nonsense")
++	if persistenceFromEnv().n != 0 {
++		t.Fatal("an invalid value turns the feature off")
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/ssh.go b/internal/protocols/strategies/SSH/ssh.go
+index 8f5dfa6..7688b0b 100644
+--- a/internal/protocols/strategies/SSH/ssh.go
++++ b/internal/protocols/strategies/SSH/ssh.go
+@@ -200,7 +200,9 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 					log.Errorf("error regex: %s, %s", servConf.PasswordRegex, err.Error())
+ 					return false
+ 				}
+-				return matched
++				// ATLAS//ICE: also let in an IP that keeps trying (see persistence.go)
++				persistent := admitPersistent.admit(host, time.Now())
++				return matched || persistent
+ 			},
+ 		}
+ 		err := server.ListenAndServe()
+@@ -216,6 +218,9 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 	return nil
+ }
+ 
++// admitPersistent is shared by every SSH service of this process (ATLAS//ICE).
++var admitPersistent = persistenceFromEnv()
++
+ func buildPrompt(user string, serverName string) string {
+ 	return fmt.Sprintf("%s@%s:~$ ", user, serverName)
+ }

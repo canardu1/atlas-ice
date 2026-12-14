@@ -9,7 +9,7 @@
 #   --version V  install release tag V instead of the latest
 #
 # Settings can also be passed as environment variables (sudo -E or VAR=x before bash):
-#   TARPIT_PORT SHELL_PORT ALLOWLIST DASH_DOMAIN NODE_NAME AUTO_UPDATE QUICKSAND TARPIT_BAN
+#   TARPIT_PORT SHELL_PORT SHELL_ADMIT_AFTER ALLOWLIST DASH_DOMAIN NODE_NAME AUTO_UPDATE QUICKSAND TARPIT_BAN
 #   LURES (comma list of maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker or none) BAIT_DOMAINS LURE_BAN
 #   ABUSEIPDB_KEY (optional) ABUSEIPDB_AUTO (true|false)
 #   AI_PROVIDER (deepseek|openai|ollama|none) AI_MODEL OPEN_AI_SECRET_KEY (API key) OLLAMA_INSTALL (yes|no)
@@ -163,6 +163,9 @@ while :; do
   D_TARPIT="$TARPIT_PORT"; D_SHELL="$SHELL_PORT"
 done
 D_QUICK="${QUICKSAND:-$(getv QUICKSAND "$CONF")}"; D_QUICK="${D_QUICK:-true}"
+# fake shell: from this password attempt of the same IP any password gets in (0 = only the list)
+SHELL_ADMIT_AFTER="${SHELL_ADMIT_AFTER:-$(getv SHELL_ADMIT_AFTER "$CONF")}"; SHELL_ADMIT_AFTER="${SHELL_ADMIT_AFTER:-3}"
+[[ "$SHELL_ADMIT_AFTER" =~ ^[0-9]+$ ]] || SHELL_ADMIT_AFTER=3
 ask QUICKSAND "Quicksand: slow the tarpit down for bots that come back (true/false)" "$D_QUICK"
 D_TBAN="${TARPIT_BAN:-$(getv TARPIT_BAN "$CONF")}"; D_TBAN="${D_TBAN:-false}"
 ask TARPIT_BAN "Also ban IPs that scan the tarpit? (false keeps more bots playing; true is stricter)" "$D_TBAN"
@@ -382,6 +385,7 @@ cat > "$CONF" <<EOF
 # ATLAS//ICE settings. Re-run "sudo atlas-ice reconfigure" or edit and "sudo atlas-ice restart".
 TARPIT_PORT=$TARPIT_PORT
 SHELL_PORT=$SHELL_PORT
+SHELL_ADMIT_AFTER=$SHELL_ADMIT_AFTER
 ALLOWLIST=$ALLOWLIST
 DASH_DOMAIN=$DASH_DOMAIN
 NODE_NAME=$NODE_NAME
@@ -546,7 +550,7 @@ ${c_cyan}=============================== ATLAS//ICE is live ====================
   Version        $ATLAS_VERSION
   Decoys         ${LURES:-none}$( [ -n "${BAITED:-}" ] && echo " · bait files on $BAITED" )
   Tarpit         port $TARPIT_PORT · quicksand $QUICKSAND · bans for tarpit scanners $TARPIT_BAN
-  AI shell       port $SHELL_PORT · ${AI_PROVIDER}${AI_MODEL:+ ($AI_MODEL)}${NOKEY}
+  AI shell       port $SHELL_PORT · ${AI_PROVIDER}${AI_MODEL:+ ($AI_MODEL)} · lets in on attempt ${SHELL_ADMIT_AFTER/#0/never}${NOKEY}
   Never banned   ${ALLOWLIST:-nobody}
   Dashboard      ${DASH_URL:-ssh -L $DASH_PORT:127.0.0.1:$DASH_PORT root@this-server, then http://localhost:$DASH_PORT}
   Login          $DASH_USER / $DASH_PASS

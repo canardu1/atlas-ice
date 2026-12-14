@@ -5,7 +5,7 @@ MIT-licensed. It works together with these projects, which keep their own licens
 
 | Component | What it does here | License | Source |
 |-----------|-------------------|---------|--------|
-| [Beelzebub](https://github.com/mariocandela/beelzebub) | LLM-driven fake SSH shell | GPL-3.0 | built unmodified from the tag pinned in `versions.env` |
+| [Beelzebub](https://github.com/mariocandela/beelzebub) | LLM-driven fake SSH shell | GPL-3.0 | built from the tag pinned in `versions.env`, with the changes in `patches/beelzebub/` |
 | [CrowdSec](https://github.com/crowdsecurity/crowdsec) | log analysis, ban decisions, community blocklist | MIT | installed from the official CrowdSec apt repository |
 | [CrowdSec firewall bouncer](https://github.com/crowdsecurity/cs-firewall-bouncer) | applies bans with iptables | MIT | installed from the official CrowdSec apt repository |
 | [Ollama](https://github.com/ollama/ollama) | optional local model for the fake shell | MIT | installed with Ollama's own script, only if you choose it |
@@ -16,8 +16,9 @@ The tarpit is original code. Its idea and its log format come from
 [endlessh](https://github.com/skeeto/endlessh) by Christopher Wellons (public domain),
 so CrowdSec's endlessh parser reads its log unchanged.
 
-Release archives contain compiled Beelzebub binaries. Its complete corresponding source
-code is attached to every GitHub release (`beelzebub-source.tar.gz`), and its license
+Release archives contain compiled Beelzebub binaries, built with the ATLAS//ICE changes in
+`patches/beelzebub/` (each changed file says so). Its complete corresponding source, changes
+included, is attached to every GitHub release (`beelzebub-source.tar.gz`), and its license
 text is included in each archive under `licenses/`.
 
 `config/beelzebub/` holds configuration files written for ATLAS//ICE in the format
