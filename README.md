@@ -6,7 +6,7 @@
 curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh | sudo bash
 ```
 
-![The ATLAS//ICE dashboard: a 3D globe with incoming attacks, live counters, level and XP, weekly challenges and an achievement notification](docs/images/dashboard-globe.png)
+![The ATLAS//ICE dashboard: a 3D globe with incoming attacks and the live counters, next to the fake shell replaying the last session](docs/images/dashboard-globe.png)
 
 <sub>The dashboard in demo mode, with simulated traffic and an achievement just unlocked.</sub>
 
@@ -193,7 +193,7 @@ It listens only on `127.0.0.1:8090` and asks for a password (`sudo atlas-ice pas
 
 Opened without a backend, for example as a static file, the page runs in demo mode with simulated traffic.
 
-**Fake shell, live.** When someone is inside the fake shell, the panel shows **● LIVE** and one tab per attacker: IP, country, SSH client, time inside, and each command with its answer as it happens. Scanners that send one command per connection (`ssh host 'cmd'`) appear as one tab per IP, marked *one-off*, until they go quiet for 2 minutes. When nobody is inside, the panel replays the last session and says whose it was and when. Click an IP to open its dossier. None of this reaches the public page.
+**Fake shell, live.** The fake shell sits next to the globe. When someone is inside, the panel shows **● LIVE** and one tab per attacker: IP, country, SSH client, time inside, and each command with its answer as it happens. Scanners that send one command per connection (`ssh host 'cmd'`) appear as one tab per IP, marked *one-off*, until they go quiet for 2 minutes. When nobody is inside, the panel replays the last session and says whose it was, how long ago, and whether that IP is banned. When a new attacker gets in, the panel flashes once and the browser tab title starts with **● LIVE**, so you notice it from another tab; this happens once per IP and at most once a minute. Click an IP to open its dossier. The public page gets an anonymized copy (see [Public showcase](#public-showcase)). With *reduce motion* turned on in the system, there are no flashes, counters or animated replays.
 
 **Settings.** **⚙ Settings** at the top of the private dashboard changes what you would otherwise set with `sudo atlas-ice reconfigure`: the AI provider, model and API key, the ban thresholds, the allowlist, AbuseIPDB, the canary tokens and the public page. Keys can be set, replaced or removed, but never read back. The brain runs unprivileged and cannot touch `/etc/atlas-ice`: it only writes a request that `atlas-ice-settings.path` hands to a root helper (`scripts/settings.py`). The helper accepts only those settings, checks every value, updates the config and restarts the services, which takes about a minute. The dashboard password, ports, domain and decoy list stay at the terminal.
 
@@ -205,7 +205,7 @@ Opened without a backend, for example as a static file, the page runs in demo mo
 
 ## Time-lapse
 
-**Time-lapse** on the globe replays the last 7 days of attacks in 30 seconds, with the date and a running count. **Record video** does the same and downloads it as a 1280×720 video (MP4 where the browser can make one, WebM otherwise), ready for LinkedIn or a blog post. The brain keeps the positions of the last week in `/var/lib/atlas-ice/timelapse.json`.
+**Time-lapse** on the globe replays the attacks in 30 seconds, from the first one recorded up to 7 days back, with the date and a running count. Busy minutes are spread over the next frames, so no attack is left out. **Record video** does the same and downloads it as a 1280×720 video (MP4 where the browser can make one, WebM otherwise), ready for LinkedIn or a blog post. The brain keeps the positions of the last week in `/var/lib/atlas-ice/timelapse.json`.
 
 ![A week of attacks replayed on the globe](docs/images/timelapse-globe.gif)
 
@@ -359,7 +359,7 @@ The shareable image:
 
 ## Public showcase
 
-Set `PUBLIC_PAGE=true` (the installer asks) to publish an anonymized, read-only version of the dashboard at `/atlas-ice/public/` on your dashboard domain, with no password. It shows the globe, the counters, the feed, the game, the bestiary and the wall of shame. It hides what could identify anyone: addresses are cut to their first two parts (`185.12.x.x`), links and addresses inside commands are masked, and the replays, boss archive and passwords on the cards stay private.
+Set `PUBLIC_PAGE=true` (the installer asks) to publish an anonymized, read-only version of the dashboard at `/atlas-ice/public/` on your dashboard domain, with no password. It shows the globe, the counters, the live fake shell, the feed, the game, the bestiary and the wall of shame. It hides what could identify anyone, or help an attacker: the brain cleans the data before sending it, so the full values never reach a visitor's browser. Addresses are cut to their first two parts (`185.12.x.x`); links, the hosts that `wget`, `curl` and `tftp` download from, email addresses and anything shaped like a key (canary keys included) are masked; SSH clients, the boss archive and passwords on the cards stay private.
 
 To show it on your website:
 
