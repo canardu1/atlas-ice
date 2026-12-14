@@ -361,7 +361,8 @@ func (b *brain) dossier(ip string) map[string]any {
 		"country": p.Country, "cc": p.CC, "first": p.First, "last": p.Last, "traps": p.Traps, "tarpitSec": p.TarpitSec,
 		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": cmds, "hosts": p.Hosts, "images": p.Images,
 		"client": p.Client, "tags": tags, "timeline": tl, "banned": b.banned[ip] || b.pushed[ip],
-		"reported": p.Reported, "abuseScore": p.AbuseScore, "node": b.cfg.NodeName}
+		"reported": p.Reported, "abuseScore": p.AbuseScore, "node": b.cfg.NodeName,
+		"intents": intentLabels(p.Intents)}
 	if p.Family != "" {
 		for _, f := range b.families {
 			if f.Name == p.Family {

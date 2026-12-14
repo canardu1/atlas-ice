@@ -30,22 +30,23 @@ type TrapWeek struct {
 }
 
 type Week struct {
-	ID          string                    `json:"id"`
-	From        time.Time                 `json:"from"`
-	Conns       int                       `json:"conns"`
-	Bans        int                       `json:"bans"`
-	Sessions    int                       `json:"sessions"`
-	Seconds     float64                   `json:"seconds"`
-	IPs         map[string]bool           `json:"ips"`
-	Countries   map[string]int            `json:"countries"`
-	Traps       map[string]*TrapWeek      `json:"traps"`
-	SessionCmds []int                     `json:"sessionCmds"`
-	SessionSecs []float64                 `json:"sessionSecs"`
-	LastCmds    map[string]int            `json:"lastCmds"`
-	Cmds        map[string]int            `json:"cmds"`
-	Misses      map[string]int            `json:"misses"`
-	Samples     map[string]map[string]int `json:"samples"`
-	AI          map[string]int            `json:"ai"`
+	ID          string                     `json:"id"`
+	From        time.Time                  `json:"from"`
+	Conns       int                        `json:"conns"`
+	Bans        int                        `json:"bans"`
+	Sessions    int                        `json:"sessions"`
+	Seconds     float64                    `json:"seconds"`
+	IPs         map[string]bool            `json:"ips"`
+	Countries   map[string]int             `json:"countries"`
+	Traps       map[string]*TrapWeek       `json:"traps"`
+	SessionCmds []int                      `json:"sessionCmds"`
+	SessionSecs []float64                  `json:"sessionSecs"`
+	LastCmds    map[string]int             `json:"lastCmds"`
+	Cmds        map[string]int             `json:"cmds"`
+	Misses      map[string]int             `json:"misses"`
+	Samples     map[string]map[string]int  `json:"samples"`
+	AI          map[string]int             `json:"ai"`
+	IntentIPs   map[string]map[string]bool `json:"intentIps"`
 }
 
 // weekStart is Monday 00:00 UTC of t's ISO week.
@@ -92,6 +93,9 @@ func (w *Week) init() {
 	}
 	if w.AI == nil {
 		w.AI = map[string]int{}
+	}
+	if w.IntentIPs == nil {
+		w.IntentIPs = map[string]map[string]bool{}
 	}
 }
 

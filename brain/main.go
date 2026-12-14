@@ -705,6 +705,7 @@ func (b *brain) onShell(line string) {
 		if e.Command != "" {
 			b.event(2, ip, "direct command: "+cut(e.Command, 90))
 			b.directCommand(ip, e.Command, e.CommandOutput, strings.ToLower(e.Protocol))
+			b.bestCommand(ip, e.Command, false)
 			if e.Client != "" {
 				b.direct[ip].client = e.Client
 			}

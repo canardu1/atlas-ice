@@ -172,6 +172,21 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 		p("\nSilent this week: %s", mdCell(strings.Join(silent, ", ")))
 	}
 
+	p("\n## What they were after\n")
+	p("Attackers whose fake shell commands show each goal (one attacker can have several).\n")
+	p("| Goal | Attackers |")
+	p("|---|---:|")
+	any := false
+	for _, d := range intents {
+		if n := len(cur.IntentIPs[d.ID]); n > 0 {
+			p("| %s | %d |", d.Label, n)
+			any = true
+		}
+	}
+	if !any {
+		p("| none | 0 |")
+	}
+
 	p("\n## AI shell\n")
 	cmds := make([]float64, len(cur.SessionCmds))
 	for i, n := range cur.SessionCmds {

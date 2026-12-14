@@ -92,7 +92,7 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 | `/opt/atlas-ice/current` | the running release (`previous` points to the one before) |
 | `/etc/atlas-ice/atlas-ice.env` | settings |
 | `/etc/atlas-ice/secrets.env` | API key, dashboard password, CrowdSec credentials (root only) |
-| `/etc/atlas-ice/beelzebub/ssh-ai.yaml` | the AI fake shell and its prompt: edit freely, upgrades keep it, except the block between `BEGIN/END ATLAS-ICE RECON` (fixed, consistent answers to scanners' first questions: `uname`, `hostname`, CPU, memory), which they refresh |
+| `/etc/atlas-ice/beelzebub/ssh-ai.yaml` | the AI fake shell and its prompt: edit freely, upgrades keep it, except the block between `BEGIN/END ATLAS-ICE RECON` (fixed, consistent answers to scanners' first questions: `uname`, `hostname`, CPU, memory, and the first MySQL checks), which they refresh. The prompt describes a fake `billing` database, with fixed tables and rows so every connection sees the same bait |
 | `/etc/atlas-ice/beelzebub/ssh-static.yaml` | the canned-answers shell used with `AI_PROVIDER=none` |
 | `/var/log/atlas-ice/` | trap logs (14 days) |
 | `/var/lib/atlas-ice/` | dashboard state |
@@ -194,6 +194,8 @@ It listens only on `127.0.0.1:8090` and asks for a password (`sudo atlas-ice pas
 Opened without a backend, for example as a static file, the page runs in demo mode with simulated traffic.
 
 **Fake shell, live.** When someone is inside the fake shell, the panel shows **● LIVE** and one tab per attacker: IP, country, SSH client, time inside, and each command with its answer as it happens. Scanners that send one command per connection (`ssh host 'cmd'`) appear as one tab per IP, marked *one-off*, until they go quiet for 2 minutes. When nobody is inside, the panel replays the last session and says whose it was and when. Click an IP to open its dossier. None of this reaches the public page.
+
+**What they were after.** The brain reads the goals in the commands each attacker types, with plain rules and no AI: customer data, AI API keys, database credentials, system passwords and SSH keys, persistence, download and run, crypto mining, botnet, covering tracks, reconnaissance. An attacker can have several. They show in the live panel, in the dossier, and in the weekly report as the number of attackers per goal.
 
 ## Time-lapse
 
@@ -307,6 +309,7 @@ To report every banned attacker automatically, answer `true` to the installer's 
 Every Monday the brain writes a Markdown report on the week just ended (ISO week, UTC), made to improve the traps rather than to show off:
 
 - **Summary**: connections, unique IPs, time wasted, bans, shell sessions, with the change from the week before.
+- **What they were after**: attackers per goal, read from their fake shell commands.
 - **Decoys**: hits, unique IPs, depth (hits per IP), bans and time held for each decoy; the ones that went silent.
 - **AI shell**: session length, commands per session, the last command typed before leaving (where the fake shell gives itself away) and the most used commands.
 - **Looked for, not found**: the paths bots ask the decoys for and no decoy answers: ideas for the next trap.
