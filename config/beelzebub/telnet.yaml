@@ -15,8 +15,10 @@ commands:
   # Bots check that the shell answers with "echo <word>": echo back the words they use most.
   - regex: "^echo -?e? ?[\"']?SHELL_TEST[\"']?$"
     handler: "SHELL_TEST"
-  - regex: "^echo -?e? ?[\"']?(ok|OK)[\"']?$"
+  - regex: "^echo -?e? ?[\"']?ok[\"']?$"
     handler: "ok"
+  - regex: "^echo -?e? ?[\"']?OK[\"']?$"
+    handler: "OK"
   - regex: "^echo -?e? ?[\"']?1[\"']?$"
     handler: "1"
   - regex: "^echo -?e? ?[\"']?hello[\"']?$"
