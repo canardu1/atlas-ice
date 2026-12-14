@@ -151,7 +151,7 @@ details.fold>.box,details.fold>.row{margin-top:10px}
     <div class="tlbar" id="tlBar" hidden><div><span id="tlSpan">replaying the last 7 days</span><b id="tlDate"></b></div><div class="pb"><i id="tlProg"></i></div><div style="text-align:right"><span>attacks</span><b id="tlCount">0</b></div></div></div>
     <div class="kstrip">
       <div class="k" style="--c:var(--yl)" title="open tarpit connections"><p>Trapped now</p><div id="kNow">0</div></div>
-      <div class="k" title="sum of all tarpit sessions"><p>Time wasted</p><div id="kTime">0 h</div></div>
+      <div class="k" title="time bots spent stuck in the tarpit and in the fake shell"><p>Time wasted</p><div id="kTime">0 h</div></div>
       <div class="k" style="--c:var(--rd)" title="sent to the firewall"><p>IPs banned</p><div id="kBan">0</div></div>
       <div class="k" style="--c:#b46bff" title="they think they got in"><p>AI shell</p><div id="kAi">0</div></div>
       <div class="k" style="--c:var(--cy)" title="IPs other nodes reported, blocked here too"><p>Community</p><div id="kComm">0</div></div>
@@ -679,7 +679,7 @@ if(window.THREE){
 const it=n=>Number(n||0).toLocaleString('en-GB');
 // numbers count up to their new value; a zero becomes a quiet sentence
 const STILL=matchMedia('(prefers-reduced-motion:reduce)').matches;
-const itr=n=>it(Math.round(n)),hrs=s=>(s/3600).toFixed(1)+' h';
+const itr=n=>it(Math.round(n)),hrs=s=>s<3600?(s<60?Math.round(s)+' s':(s/60).toFixed(1)+' min'):(s/3600).toFixed(1)+' h'; // seconds, minutes under the hour, then hours
 /* ---------- motion ---------- */
 // onSeen(el,fn): fn(el) once, the first time el is at least 15% on screen (also when it
 // was hidden and is shown later). One observer for the whole page.

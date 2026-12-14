@@ -781,7 +781,12 @@ func (b *brain) onShell(line string) {
 			if len(s.cmds) > 0 {
 				last = s.cmds[len(s.cmds)-1].Cmd
 			}
-			b.wk.session(len(s.cmds), time.Since(s.start).Seconds(), last)
+			secs := time.Since(s.start).Seconds()
+			b.wk.session(len(s.cmds), secs, last)
+			// time wasted counts every trap that holds a bot: the tarpit and the fake shell
+			b.S.Seconds += secs
+			b.wk.Seconds += secs
+			b.send("tick", b.counters())
 		}
 		if s != nil && len(s.cmds) > 0 {
 			b.finish(ip, s.client, s.start, time.Now(), s.cmds, false)
