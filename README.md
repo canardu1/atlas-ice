@@ -193,6 +193,8 @@ It listens only on `127.0.0.1:8090` and asks for a password (`sudo atlas-ice pas
 
 Opened without a backend, for example as a static file, the page runs in demo mode with simulated traffic.
 
+**Fake shell, live.** When someone is inside the fake shell, the panel shows **● LIVE** and one tab per attacker: IP, country, SSH client, time inside, and each command with its answer as it happens. Scanners that send one command per connection (`ssh host 'cmd'`) appear as one tab per IP, marked *one-off*, until they go quiet for 2 minutes. When nobody is inside, the panel replays the last session and says whose it was and when. Click an IP to open its dossier. None of this reaches the public page.
+
 ## Time-lapse
 
 **Time-lapse** on the globe replays the last 7 days of attacks in 30 seconds, with the date and a running count. **Record video** does the same and downloads it as a 1280×720 video (MP4 where the browser can make one, WebM otherwise), ready for LinkedIn or a blog post. The brain keeps the positions of the last week in `/var/lib/atlas-ice/timelapse.json`.

@@ -1,0 +1,120 @@
+package main
+
+import (
+	"sort"
+	"time"
+)
+
+// Live view of the fake shell for the private dashboard: who is inside right now and
+// what they type, as it happens, plus who the last finished session was.
+
+// liveQuiet is how long one-off commands of an IP (ssh host 'cmd') keep showing as a
+// live session after the last one.
+const liveQuiet = 2 * time.Minute
+
+type LiveSession struct {
+	ID      string `json:"id"`
+	IP      string `json:"ip"`
+	Country string `json:"country"`
+	CC      string `json:"cc"`
+	Client  string `json:"client,omitempty"`
+	Start   string `json:"start"`
+	Last    string `json:"last"`
+	Cmds    []Cmd  `json:"cmds"`
+	OneOff  bool   `json:"oneOff,omitempty"`
+}
+
+type ReplayInfo struct {
+	IP      string `json:"ip"`
+	Country string `json:"country"`
+	CC      string `json:"cc"`
+	Client  string `json:"client,omitempty"`
+	Start   string `json:"start"`
+	End     string `json:"end"`
+	Cmds    int    `json:"cmds"`
+	OneOff  bool   `json:"oneOff,omitempty"`
+}
+
+const liveCmds = 40 // commands kept per live session
+
+func lastN(c []Cmd, n int) []Cmd {
+	if len(c) > n {
+		c = c[len(c)-n:]
+	}
+	return append([]Cmd(nil), c...)
+}
+
+func (b *brain) where(ip string) (string, string) {
+	if p := b.findProfile(ip); p != nil {
+		return p.Country, p.CC
+	}
+	return "", ""
+}
+
+func (b *brain) clientOf(ip, seen string) string {
+	if seen != "" {
+		return seen
+	}
+	if p := b.findProfile(ip); p != nil {
+		return p.Client
+	}
+	return ""
+}
+
+// liveView lists the sessions open now, oldest first. Call with b.mu held.
+func (b *brain) liveView() []LiveSession {
+	out := []LiveSession{}
+	for id, s := range b.sessions {
+		if s.oneOff {
+			continue
+		}
+		c, cc := b.where(s.ip)
+		last := s.start
+		if n := len(s.times); n > 0 {
+			last = s.times[n-1]
+		}
+		out = append(out, LiveSession{ID: id, IP: s.ip, Country: c, CC: cc, Client: b.clientOf(s.ip, s.client),
+			Start: s.start.UTC().Format(time.RFC3339), Last: last.UTC().Format(time.RFC3339), Cmds: lastN(s.cmds, liveCmds)})
+	}
+	for ip, d := range b.direct {
+		if len(d.cmds) == 0 {
+			continue
+		}
+		c, cc := b.where(ip)
+		out = append(out, LiveSession{ID: "oneoff-" + ip, IP: ip, Country: c, CC: cc, Client: b.clientOf(ip, d.client),
+			Start: d.first.UTC().Format(time.RFC3339), Last: d.last.UTC().Format(time.RFC3339), Cmds: lastN(d.cmds, liveCmds), OneOff: true})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Start < out[j].Start })
+	return out
+}
+
+// sendLive pushes the live sessions to the private dashboard. Call with b.mu held.
+func (b *brain) sendLive() {
+	b.send("live", b.liveView())
+}
+
+// finish records a finished session as the one the replay shows. Call with b.mu held.
+func (b *brain) finish(ip, client string, start, end time.Time, cmds []Cmd, oneOff bool) {
+	c, cc := b.where(ip)
+	r := lastN(cmds, 12)
+	b.S.Replay, b.S.ReplayIP = r, ip
+	b.S.ReplayInfo = &ReplayInfo{IP: ip, Country: c, CC: cc, Client: b.clientOf(ip, client),
+		Start: start.UTC().Format(time.RFC3339), End: end.UTC().Format(time.RFC3339), Cmds: len(cmds), OneOff: oneOff}
+	b.send("replay", map[string]any{"replay": r, "ip": ip, "info": b.S.ReplayInfo})
+}
+
+// liveTick closes the one-off groups that went quiet: they become the last session.
+// The per-IP count for bans is kept. Call with b.mu held.
+func (b *brain) liveTick(now time.Time) {
+	changed := false
+	for ip, d := range b.direct {
+		if len(d.cmds) > 0 && now.Sub(d.last) > liveQuiet {
+			b.finish(ip, d.client, d.first, d.last, d.cmds, true)
+			d.cmds = nil
+			changed = true
+		}
+	}
+	if changed {
+		b.sendLive()
+	}
+}
