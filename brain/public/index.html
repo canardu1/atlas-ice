@@ -405,6 +405,15 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .fam b{font-size:18px;color:var(--ink)}
 .fam .tag{font-size:12px;color:#07060b;background:#ff5ac8;padding:1px 7px;white-space:nowrap}
 .fam svg{width:100%;height:auto;display:block;background:radial-gradient(circle at 50% 50%,#ff5ac814,#0000 60%)}
+.fam svg line{stroke-dasharray:1}
+.fam svg .fh,.fam svg rect,.fam svg circle{transform-box:fill-box;transform-origin:center}
+.fam svg.unbuilt .fh,.fam svg.unbuilt .ft,.fam svg.unbuilt .fm{opacity:0}
+.fam svg .ft,.fam svg .fm{transition:opacity .2s}
+.fam svg.dim .fm:not(.hl),.fam svg.dim .ft:not(.hl){opacity:.22}
+.fam svg .fm.hl line{stroke-opacity:1;stroke-width:1.6}.fam svg .fm.hl circle{r:7}
+.fam svg .ft.hl line{stroke-opacity:1}.fam svg .ft.hl rect{fill:#ff5ac8}
+.fam svg .fm{cursor:crosshair}
+.fpulse{fill:#fff;filter:drop-shadow(0 0 4px #18f0ff) drop-shadow(0 0 8px #18f0ff);pointer-events:none}
 .fam .meta{font-size:13px;color:var(--dim)}
 .fam .tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;font-size:13px;border-top:1px solid var(--line);padding-top:6px}
 .fam .tr code{display:block;font:12px "JetBrains Mono",monospace;color:#ff9ee0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -657,6 +666,7 @@ const SEEN=new WeakMap(),SEEN_IO='IntersectionObserver' in window?new Intersecti
   if(!e.isIntersecting)return;const f=SEEN.get(e.target);SEEN_IO.unobserve(e.target);SEEN.delete(e.target);f&&f(e.target);
 }),{threshold:.15}):null;
 const onSeen=(el,fn)=>{if(!el)return;if(!SEEN_IO){fn(el);return}SEEN.set(el,fn);SEEN_IO.observe(el)};
+const offSeen=el=>{if(SEEN_IO&&SEEN.has(el)){SEEN_IO.unobserve(el);SEEN.delete(el)}};
 // scramble(el,ms): the text of el runs through random glyphs and lands on the real text.
 // A text node the page rewrites meanwhile is left alone, so live titles stay right.
 const GLYPHS='#$%&@01<>/\\|=+*';
@@ -1107,13 +1117,15 @@ const famSVG=f=>{
   const W=340,H=170,cx=W/2,cy=H/2,ms=(f.members||[]).slice(0,28),tr=(f.traits||[]).slice(0,4);
   let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(f.name)}: ${f.size} attackers linked by ${tr.length} shared traits">`;
   const tp=tr.map((t,i)=>{const a=-Math.PI/2+.2+(i+.5)*2*Math.PI/Math.max(1,tr.length)-Math.PI/Math.max(1,ms.length);return[cx+Math.cos(a)*34,cy+Math.sin(a)*30]});
-  ms.forEach((m,i)=>{const a=i*2*Math.PI/ms.length-Math.PI/2+.2,x=cx+Math.cos(a)*(118+(i%2)*14),y=cy+Math.sin(a)*(58+(i%2)*8),c=RC[m.rarity]||'#8a93a8',t=tp[Math.floor(i*tp.length/ms.length)]||[cx,cy];
-    s+=`<line x1="${t[0].toFixed(1)}" y1="${t[1].toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-opacity=".35"/>`+
-       `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${c}" style="filter:drop-shadow(0 0 4px ${c})"><title>${esc(m.name||m.ip)}</title></circle>`});
-  tp.forEach((p,i)=>{s+=`<line x1="${cx}" y1="${cy}" x2="${p[0].toFixed(1)}" y2="${p[1].toFixed(1)}" stroke="#ff5ac8" stroke-opacity=".6"/>`+
-    `<rect x="${(p[0]-5).toFixed(1)}" y="${(p[1]-5).toFixed(1)}" width="10" height="10" fill="#07060b" stroke="#ff5ac8" transform="rotate(45 ${p[0].toFixed(1)} ${p[1].toFixed(1)})"><title>${esc(tr[i].label)}</title></rect>`});
-  s+=`<polygon points="${[0,1,2,3,4,5].map(k=>{const a=Math.PI/6+k*Math.PI/3;return(cx+Math.cos(a)*17).toFixed(1)+','+(cy+Math.sin(a)*17).toFixed(1)}).join(' ')}" fill="#ff5ac8" style="filter:drop-shadow(0 0 8px #ff5ac8)"/>`+
-     `<text x="${cx}" y="${cy+4}" text-anchor="middle" font-family="Chakra Petch,sans-serif" font-weight="700" font-size="12" fill="#07060b">${esc(initials(f.name))}</text></svg>`;
+  // groups, so the graph can be built and lit piece by piece: .fh hexagon, .ft trait
+  // (spoke + diamond), .fm member (line from its trait + dot); data-k is the index
+  ms.forEach((m,i)=>{const a=i*2*Math.PI/ms.length-Math.PI/2+.2,x=cx+Math.cos(a)*(118+(i%2)*14),y=cy+Math.sin(a)*(58+(i%2)*8),c=RC[m.rarity]||'#8a93a8',ti=Math.floor(i*tp.length/ms.length),t=tp[ti]||[cx,cy];
+    s+=`<g class="fm" data-k="${i}" data-t="${tp.length?ti:-1}"><line pathLength="1" x1="${t[0].toFixed(1)}" y1="${t[1].toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-opacity=".35"/>`+
+       `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${c}" style="filter:drop-shadow(0 0 4px ${c})"><title>${esc(m.name||m.ip)}</title></circle></g>`});
+  tp.forEach((p,i)=>{s+=`<g class="ft" data-k="${i}" data-x="${p[0].toFixed(1)}" data-y="${p[1].toFixed(1)}"><line pathLength="1" x1="${cx}" y1="${cy}" x2="${p[0].toFixed(1)}" y2="${p[1].toFixed(1)}" stroke="#ff5ac8" stroke-opacity=".6"/>`+
+    `<rect x="${(p[0]-5).toFixed(1)}" y="${(p[1]-5).toFixed(1)}" width="10" height="10" fill="#07060b" stroke="#ff5ac8" transform="rotate(45 ${p[0].toFixed(1)} ${p[1].toFixed(1)})"><title>${esc(tr[i].label)}</title></rect></g>`});
+  s+=`<g class="fh"><polygon points="${[0,1,2,3,4,5].map(k=>{const a=Math.PI/6+k*Math.PI/3;return(cx+Math.cos(a)*17).toFixed(1)+','+(cy+Math.sin(a)*17).toFixed(1)}).join(' ')}" fill="#ff5ac8" style="filter:drop-shadow(0 0 8px #ff5ac8)"/>`+
+     `<text x="${cx}" y="${cy+4}" text-anchor="middle" font-family="Chakra Petch,sans-serif" font-weight="700" font-size="12" fill="#07060b">${esc(initials(f.name))}</text></g></svg>`;
   return s;
 };
 /* ---------- weekly reports ---------- */
@@ -1181,7 +1193,8 @@ $('repDl').onclick=()=>{if(!repCur)return;const a=document.createElement('a');
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 const drawFamilies=()=>{
   if(!FAM)return;$('famBox').hidden=false;
-  $('fams').innerHTML=FAM.length?FAM.map(f=>`<article class="fam">
+  famUnwatch();
+  $('fams').innerHTML=FAM.length?FAM.map(f=>`<article class="fam" data-name="${esc(f.name)}">
     <div class="top"><b>${esc(f.name)}</b><span class="tag">${it(f.size)} attackers</span></div>
     ${famSVG(f)}
     <div class="meta">${it(f.countries)} ${f.countries===1?'country':'countries'} · active since ${ago(f.first)} · last seen ${ago(f.last)}</div>
@@ -1189,7 +1202,47 @@ const drawFamilies=()=>{
     <div class="tchips">${(f.members||[]).slice(0,8).map(m=>PUBLIC?`<span class="tchip" style="--r:${RC[m.rarity]}">${esc(m.ip)}</span>`
       :`<button type="button" class="tchip" style="--r:${RC[m.rarity]}" data-ip="${esc(m.ip)}" title="${esc(m.name)}">${esc(m.ip)}</button>`).join('')}${f.size>8?`<span class="tchip">+${it(f.size-8)}</span>`:''}</div>
   </article>`).join(''):'<p class="empty">No families yet: they show up when two attackers share a dropper, a rare password, a script or an image.</p>';
+  famWatch();
 };
+/* family graphs come alive: each builds once when first seen, a pulse runs through a
+   visible one every few seconds, hovering a member lights its path */
+const BUILT=new Set(),FAM_ON=new Set();let FAM_OBS=[];
+const FAM_VIS='IntersectionObserver' in window?new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting?FAM_ON.add(e.target):FAM_ON.delete(e.target))):null;
+const famUnwatch=()=>{FAM_OBS.forEach(a=>{offSeen(a);FAM_VIS&&FAM_VIS.unobserve(a)});FAM_OBS=[];FAM_ON.clear()};
+const famWatch=()=>{
+  document.querySelectorAll('#fams .fam').forEach(a=>{
+    FAM_OBS.push(a);FAM_VIS&&FAM_VIS.observe(a);
+    if(STILL||BUILT.has(a.dataset.name))return;
+    a.querySelector('svg').classList.add('unbuilt');onSeen(a,famBuild);
+  });
+};
+const famBuild=a=>{
+  const sv=a.querySelector('svg');if(!sv)return;BUILT.add(a.dataset.name);sv.classList.remove('unbuilt');
+  const ts=sv.querySelectorAll('.ft'),ms=sv.querySelectorAll('.fm'),o={fill:'backwards',easing:'cubic-bezier(.2,.8,.2,1)'};
+  sv.querySelector('.fh').animate([{transform:'scale(0)',opacity:0},{transform:'scale(1.25)',opacity:1,offset:.7},{transform:'scale(1)'}],{...o,duration:320});
+  ts.forEach((g,i)=>{g.querySelector('line').animate([{strokeDashoffset:1},{strokeDashoffset:0}],{...o,duration:220,delay:200+i*80});
+    g.querySelector('rect').animate([{transform:'scale(.2)',opacity:0},{transform:'scale(1)',opacity:1}],{...o,duration:220,delay:320+i*80})});
+  const base=320+ts.length*80,stp=Math.min(45,900/Math.max(1,ms.length));
+  ms.forEach((g,i)=>{const d=base+i*stp;
+    g.querySelector('line').animate([{strokeDashoffset:1},{strokeDashoffset:0}],{...o,duration:260,delay:d});
+    g.querySelector('circle').animate([{transform:'scale(0)',opacity:0},{transform:'scale(1.6)',opacity:1,offset:.6},{transform:'scale(1)'}],{...o,duration:260,delay:d+200})});
+};
+const famPulse=()=>{
+  if(STILL||document.hidden||!FAM_ON.size)return;
+  const cards=[...FAM_ON].filter(a=>a.isConnected&&!a.querySelector('svg.unbuilt'));if(!cards.length)return;
+  const sv=cards[Math.random()*cards.length|0].querySelector('svg'),ms=sv.querySelectorAll('.fm');if(!ms.length)return;
+  const m=ms[Math.random()*ms.length|0],c=m.querySelector('circle'),t=sv.querySelector(`.ft[data-k="${m.dataset.t}"]`);
+  const pt=(x,y)=>({transform:`translate(${x}px,${y}px)`});
+  const fr=[pt(170,85)];if(t)fr.push({...pt(t.dataset.x,t.dataset.y),offset:.4});fr.push(pt(c.getAttribute('cx'),c.getAttribute('cy')));
+  const p=document.createElementNS('http://www.w3.org/2000/svg','circle');p.setAttribute('r','2.6');p.setAttribute('class','fpulse');sv.append(p);
+  p.animate(fr,{duration:900,easing:'ease-in-out'}).finished.then(()=>p.remove(),()=>p.remove());
+};
+setInterval(famPulse,3500);
+$('fams').addEventListener('pointerover',e=>{const m=e.target.closest('.fm');if(!m)return;const sv=m.ownerSVGElement;
+  sv.querySelectorAll('.hl').forEach(x=>x.classList.remove('hl'));sv.classList.add('dim');m.classList.add('hl');
+  const t=sv.querySelector(`.ft[data-k="${m.dataset.t}"]`);t&&t.classList.add('hl')});
+$('fams').addEventListener('pointerout',e=>{const m=e.target.closest('.fm');if(!m||m.contains(e.relatedTarget))return;const sv=m.ownerSVGElement;
+  sv.classList.remove('dim');sv.querySelectorAll('.hl').forEach(x=>x.classList.remove('hl'))});
 
 /* ---------- attacker dossier ---------- */
 let DOS=null,dosBack=null;
