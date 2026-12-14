@@ -23,6 +23,23 @@ body{counter-reset:sec}
 .box::after{content:"─┘";right:-1px;bottom:-1px}
 .box h2::before{counter-increment:sec;content:"//" counter(sec,decimal-leading-zero) " ";font:600 13px "JetBrains Mono",monospace;color:var(--dim);vertical-align:middle;margin-right:4px}
 .ascii{font:11px/1.15 "JetBrains Mono",monospace;white-space:pre;margin:0;color:var(--dim)}
+/* sections reveal once as they scroll in: the frame draws itself from the corners, the
+   content rises, the bars fill */
+@property --edge{syntax:'<color>';inherits:false;initial-value:#18f0ff}
+.rv .box{border-color:transparent;background:
+  linear-gradient(var(--edge),var(--edge)) left top/0 1px no-repeat border-box,
+  linear-gradient(var(--edge),var(--edge)) left top/1px 0 no-repeat border-box,
+  linear-gradient(var(--edge),var(--edge)) right bottom/0 1px no-repeat border-box,
+  linear-gradient(var(--edge),var(--edge)) right bottom/1px 0 no-repeat border-box,var(--panel)}
+.rv.in .box{background-size:100% 1px,1px 100%,100% 1px,1px 100%,auto;--edge:var(--line);
+  transition:background-size .55s cubic-bezier(.6,0,.2,1),--edge .8s .7s}
+.rv .box::before,.rv .box::after{opacity:0;transition:opacity .3s,transform .5s}
+.rv .box::before{transform:translate(-8px,-8px)}.rv .box::after{transform:translate(8px,8px)}
+.rv.in .box::before,.rv.in .box::after{opacity:.7;transform:none}
+.rv>*>*,.rv>summary~*{opacity:0;transform:translateY(12px)}
+.rv.in>*>*,.rv.in>summary~*{opacity:1;transform:none;transition:opacity .5s calc(.15s + var(--i,0)*70ms),transform .5s calc(.15s + var(--i,0)*70ms)}
+.rv:not(.in) .bar i{width:0!important}
+.rv.in .bar i{transition-delay:.35s}
 </style>
 </head>
 <body>
@@ -633,6 +650,49 @@ const it=n=>Number(n||0).toLocaleString('en-GB');
 // numbers count up to their new value; a zero becomes a quiet sentence
 const STILL=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const itr=n=>it(Math.round(n)),hrs=s=>(s/3600).toFixed(1)+' h';
+/* ---------- motion ---------- */
+// onSeen(el,fn): fn(el) once, the first time el is at least 15% on screen (also when it
+// was hidden and is shown later). One observer for the whole page.
+const SEEN=new WeakMap(),SEEN_IO='IntersectionObserver' in window?new IntersectionObserver(es=>es.forEach(e=>{
+  if(!e.isIntersecting)return;const f=SEEN.get(e.target);SEEN_IO.unobserve(e.target);SEEN.delete(e.target);f&&f(e.target);
+}),{threshold:.15}):null;
+const onSeen=(el,fn)=>{if(!el)return;if(!SEEN_IO){fn(el);return}SEEN.set(el,fn);SEEN_IO.observe(el)};
+// scramble(el,ms): the text of el runs through random glyphs and lands on the real text.
+// A text node the page rewrites meanwhile is left alone, so live titles stay right.
+const GLYPHS='#$%&@01<>/\\|=+*';
+const scramble=(el,ms=400)=>{
+  if(!el||STILL)return;cancelAnimationFrame(el._scr);
+  const real=el._real??el.textContent;el._real=real;el.setAttribute('aria-label',real.trim());
+  const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),ns=[];
+  for(let n;(n=w.nextNode());)if(n.data.trim())ns.push({n,txt:n._orig??n.data,last:null});
+  ns.forEach(x=>{x.n._orig=x.txt});
+  const t0=performance.now(),step=t=>{
+    const k=Math.min(1,(t-t0)/ms);
+    ns.forEach(x=>{
+      if(x.last!==null&&x.n.data!==x.last){x.dead=true;return} // rewritten by the page: leave it
+      if(x.dead)return;
+      const keep=Math.floor(x.txt.length*k);
+      x.last=x.n.data=x.txt.slice(0,keep)+[...x.txt.slice(keep)].map(c=>c===' '?' ':GLYPHS[Math.random()*GLYPHS.length|0]).join('');
+    });
+    if(k<1)el._scr=requestAnimationFrame(step);
+    else{ns.forEach(x=>{if(!x.dead)x.n.data=x.txt;delete x.n._orig});delete el._real;el.removeAttribute('aria-label')}
+  };
+  el._scr=requestAnimationFrame(step);
+};
+// every top-level section but the hero and the demo tools reveals once
+let REV_NEXT=0;
+const reveal=el=>{
+  const now=performance.now(),at=Math.max(now,REV_NEXT);REV_NEXT=at+120;
+  setTimeout(()=>{el.classList.add('in');el.querySelectorAll('h2,summary').forEach(h=>{if(!h.closest('.fam'))scramble(h)})},at-now);
+};
+const initReveal=()=>{
+  document.querySelectorAll('body>section.wrap,body>details.wrap').forEach(el=>{
+    if(el.classList.contains('hero')||el.querySelector('#demoBox'))return;
+    el.classList.add('rv');
+    [...el.querySelectorAll(':scope>*>*,:scope>summary~*')].forEach((c,i)=>c.style.setProperty('--i',Math.min(i,8)));
+    if(STILL)el.classList.add('in');else onSeen(el,reveal);
+  });
+};
 const CALM={now:'no bots in the tarpit right now',time:'no time wasted yet',bans:'no bans yet',ai:'nobody in the fake shell yet',community:'no community reports yet'};
 const countTo=(el,v,fmt,calm)=>{
   if(!el)return;v=+v||0;
@@ -1311,6 +1371,7 @@ const boot=()=>{
     if(ok){const o=document.createElement('span');o.className=okc;o.textContent=ok+'\n';setTimeout(()=>{el.append(o);step()},120)}else setTimeout(step,160)};
   step();
 };
+initReveal();
 boot();
 
 /* ---------- live o demo ---------- */
