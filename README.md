@@ -6,7 +6,7 @@
 curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh | sudo bash
 ```
 
-![The ATLAS//ICE dashboard: a 3D globe with incoming attacks, live counters, level and XP, weekly challenges and an achievement notification](docs/images/dashboard.png)
+![The ATLAS//ICE dashboard: a 3D globe with incoming attacks, live counters, level and XP, weekly challenges and an achievement notification](docs/images/dashboard-globe.png)
 
 <sub>The dashboard in demo mode, with simulated traffic and an achievement just unlocked.</sub>
 
@@ -137,7 +137,7 @@ Opened without a backend, for example as a static file, the page runs in demo mo
 
 **Time-lapse** on the globe replays the last 7 days of attacks in 30 seconds, with the date and a running count. **Record video** does the same and downloads it as a 1280×720 video (MP4 where the browser can make one, WebM otherwise), ready for LinkedIn or a blog post. The brain keeps the positions of the last week in `/var/lib/atlas-ice/timelapse.json`.
 
-![A week of attacks replayed on the globe](docs/images/timelapse.gif)
+![A week of attacks replayed on the globe](docs/images/timelapse-globe.gif)
 
 ## Gamification
 
@@ -232,7 +232,7 @@ To show it on your website:
 
 At most 300 visitors can watch live at the same time.
 
-![The public page: same look, anonymized data, no settings](docs/images/public.png)
+![The public page: same look, anonymized data, no settings](docs/images/public-globe.png)
 
 To preview it before turning it on, open `brain/public/index.html` from this repository in a browser and add `#public` to the address: it shows the public layout with simulated data.
 
