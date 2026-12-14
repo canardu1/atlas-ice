@@ -6,9 +6,9 @@
 curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh | sudo bash
 ```
 
-![The ATLAS//ICE dashboard: a 3D globe with incoming attacks, live counters, event feed, trap stages, a fake-shell replay and attack origins](docs/images/dashboard.png)
+![The ATLAS//ICE dashboard: a 3D globe with incoming attacks, live counters, level and XP, weekly challenges and an achievement notification](docs/images/dashboard.png)
 
-<sub>The dashboard in demo mode, with simulated traffic.</sub>
+<sub>The dashboard in demo mode, with simulated traffic and an achievement just unlocked.</sub>
 
 ---
 
@@ -101,21 +101,45 @@ It listens only on `127.0.0.1:8090` and asks for a password (`sudo atlas-ice pas
 
 Opened without a backend, for example as a static file, the page runs in demo mode with simulated traffic.
 
-## Gamification (coming next)
+## Gamification
 
-Defending a server is more fun as a game. The next version turns the dashboard into one:
+Defending a server is more fun as a game. Every bot that falls into a trap earns you XP.
 
-- **XP** for every minute a bot spends in the tarpit, every command it types in the fake shell, every ban and every new country.
-- **Levels and ranks**, from *Script Kiddie Hunter* to *Black Ice*.
-- **Achievements** such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials) or *Not today* (a prompt injection blocked by the AI shell).
-- **Weekly challenges** and a daily streak.
-- **Cosmetic unlocks**: color themes, globe skins, sounds and terminal effects. Protection is never locked: every defense is on from level 1.
+| Action | XP |
+|--------|----|
+| A bot wastes a minute in the tarpit | 1 per minute |
+| A bot types a command in the fake shell | 5 |
+| An IP gets banned | 25 |
+| An attack from a country never seen before | 40 |
+| First activity of the day | 5 per streak day, up to 50 |
+| An achievement | 150 |
+| A weekly challenge | 200 to 400 |
 
-The brain will compute XP on the server and keep it with the rest of the dashboard's state.
+- **Levels and ranks**: from *Script Kiddie Hunter* through *Packet Ghoul*, *Ghost Operator* and *ICE Architect* to *Black Ice*.
+- **12 achievements**, such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials), *Not today* (a prompt injection blocked by the AI shell) and *Night shift* (100 attacks between 3 and 6 am). Locked ones show how far you are.
+- **Three weekly challenges**, rotating every Monday, and a daily streak.
+- **Notifications** when you unlock an achievement, finish a challenge or level up.
 
-![Concept of the gamified dashboard: level and XP, achievements, weekly challenges, ranks and cosmetic unlocks](docs/images/gamification-concept.png)
+![Level and XP sources, weekly challenges and the 12 achievements](docs/images/gamification.png)
 
-<sub>Concept mockup with sample data: not in the current release yet.</sub>
+### Unlocks
+
+Rewards are cosmetic only: every defense is on from level 1.
+
+| Level | Unlock |
+|-------|--------|
+| 2 | *Synthetic blood* color theme |
+| 3 | *Terminal click* sound on every event |
+| 4 | *Acid* color theme |
+| 5 | *Glitch on bans* effect |
+| 6 | *Holographic* globe skin |
+| 8 | *Holographic* color theme, *ICE alarm* sound on bans |
+| 9 | *CRT curvature* effect |
+| 10 | *Green phosphor* color theme |
+
+![Ranks and the unlocks panel with color themes, globe skins, sounds and effects](docs/images/unlocks.png)
+
+The brain computes XP on the server and keeps it in `/var/lib/atlas-ice/state.json`. Your choice of theme, skin and effects is saved in your browser.
 
 ## Don't lock yourself out
 

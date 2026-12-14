@@ -125,6 +125,7 @@ type State struct {
 	Replay    []Cmd               `json:"replay"`
 	ReplayIP  string              `json:"replayIp"`
 	Community int                 `json:"community"`
+	Game      *Game               `json:"game,omitempty"`
 }
 
 type Geo struct {
@@ -162,9 +163,10 @@ type brain struct {
 
 	clients map[chan []byte]bool
 
-	token    string
-	tokenExp time.Time
-	started  bool
+	token     string
+	tokenExp  time.Time
+	started   bool
+	gameDirty bool
 }
 
 func newBrain(cfg config) *brain {
@@ -331,6 +333,7 @@ func (b *brain) emit(ev Event) {
 	out := b.counters()
 	out["ev"] = ev
 	b.send("ev", out)
+	b.gameEvent(ev)
 }
 
 func (b *brain) flushWaiting(force bool) {
@@ -493,6 +496,7 @@ func (b *brain) onTarpit(line string) {
 	if m := reAccept.FindStringSubmatch(line); m != nil {
 		ip := clean(m[1])
 		b.open[ip]++
+		b.gameTrapped()
 		b.event(1, ip, "trapped in the fake SSH banner")
 		return
 	}
@@ -505,6 +509,7 @@ func (b *brain) onTarpit(line string) {
 			delete(b.open, ip)
 		}
 		b.S.Seconds += sec
+		b.gameTarpitClosed(sec)
 		if sec >= 60 {
 			b.event(1, ip, "broke free after "+fmtDur(sec))
 		} else {
@@ -553,6 +558,7 @@ func (b *brain) onShell(line string) {
 			out = out[:1200]
 		}
 		s.cmds = append(s.cmds, Cmd{Cmd: cut(e.Command, 200), Out: out})
+		b.gameCommand(e.Command, e.CommandOutput)
 		b.event(2, ip, "$ "+cut(e.Command, 90))
 		if len(s.cmds) >= b.cfg.BanAfterCmds {
 			go b.ban(ip, fmt.Sprintf("%d commands in the fake shell", len(s.cmds)))
@@ -725,6 +731,7 @@ func (b *brain) pollDecisions() {
 			continue
 		}
 		b.S.Bans++
+		b.gameBan()
 		msg := "banned on every port"
 		if !strings.HasPrefix(d.Scenario, "atlas-ice/") {
 			msg = "banned by CrowdSec (" + cut(d.Scenario, 40) + ")"
@@ -780,7 +787,7 @@ func (b *brain) routes() http.Handler {
 		out := map[string]any{
 			"seconds": b.S.Seconds, "bans": b.S.Bans, "ai": b.S.AI, "stages": b.S.Stages,
 			"countries": b.S.Countries, "feed": b.S.Feed, "replay": b.S.Replay, "replayIp": b.S.ReplayIP,
-			"community": b.S.Community, "now": b.nowOpen(), "version": version,
+			"community": b.S.Community, "now": b.nowOpen(), "version": version, "game": b.gameView(),
 			"home": map[string]any{"lat": b.cfg.HomeLat, "lon": b.cfg.HomeLon, "name": b.cfg.NodeName},
 		}
 		j, _ := json.Marshal(out)
@@ -859,6 +866,10 @@ func main() {
 		tShell.poll()
 		b.mu.Lock()
 		b.flushWaiting(false)
+		if b.gameDirty {
+			b.gameDirty = false
+			b.send("game", b.gameView())
+		}
 		b.mu.Unlock()
 	})
 	every(4500*time.Millisecond, b.geoTick)

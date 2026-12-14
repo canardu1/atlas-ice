@@ -28,12 +28,23 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .status{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--dim)}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--yl);box-shadow:0 0 10px var(--yl);animation:bl 1.2s infinite}
 @keyframes bl{50%{opacity:.25}}
+.me{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.streak{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--yl)}
+.chip{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);padding:6px 12px}
+.hex{display:grid;place-items:center;font-weight:700;color:#07060b;background:var(--cy);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+.chip .hex{width:36px;height:36px;font-size:17px}
+.chip .xpb{height:5px;background:#1c1728;margin-top:3px;width:170px}
+.chip .xpb i,.lvl .xpb i{display:block;height:100%;background:var(--cy);box-shadow:0 0 10px var(--cy);transition:width .8s}
 .glitch{animation:gl 6s infinite}
 @keyframes gl{0%,92%,100%{transform:none}93%{transform:translate(2px,-1px);filter:hue-rotate(40deg)}95%{transform:translate(-2px,1px)}}
 </style>
 <header><div class="wrap">
   <h1 class="logo glitch"><b>ATLAS</b><span>//ICE</span></h1>
-  <div class="status"><i class="dot"></i><span id="stat">Connecting to node…</span></div>
+  <div class="me">
+    <div class="status"><i class="dot"></i><span id="stat">Connecting to node…</span></div>
+    <div class="streak" id="streak" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg><span></span></div>
+    <div class="chip" id="chip" hidden><div class="hex" id="chipLv">1</div><div><div style="font-size:14px;display:flex;justify-content:space-between;gap:12px"><span id="chipRank"></span><span class="mono" id="chipXp" style="color:var(--dim);font-size:13px"></span></div><div class="xpb"><i id="chipBar" style="width:0"></i></div></div></div>
+  </div>
 </div></header>
 
 <style>
@@ -59,6 +70,57 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
     <div class="k" style="--c:var(--rd)"><p>IPs banned</p><div id="kBan">0</div><small id="kComm">sent to the firewall</small></div>
     <div class="k" style="--c:#b46bff"><p>AI shell sessions</p><div id="kAi">0</div><small>they think they got in</small></div>
     <p class="note" id="note"></p>
+  </div>
+</section>
+
+<style>
+.lvl .top{display:flex;align-items:center;gap:18px;margin-bottom:14px}
+.lvl .hex{flex:none;width:84px;height:84px;font-size:38px;box-shadow:0 0 30px var(--cy)}
+.lvl h3{margin:0;font-size:clamp(26px,3.4vw,34px);line-height:1.05}
+.lvl .xpb{height:12px;background:#1c1728;margin-bottom:12px}
+.small{font-size:14px;color:var(--dim)}
+.next{background:#0b0912;border:1px dashed #3a2f58;padding:10px 12px;font-size:14px;margin-bottom:14px}
+.next b{color:var(--cy);font-weight:600}
+.src{display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:10px;align-items:center;margin-bottom:8px;font-size:14px}
+.src .bar{height:6px;margin-top:3px}
+.src>span{font-family:"JetBrains Mono",monospace;text-align:right}
+.ch{padding:12px 0;border-top:1px solid var(--line)}
+.ch .h{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:16px}
+.ch .h span:last-child{color:var(--yl);font-size:14px}
+.ch .b{display:flex;align-items:center;gap:10px;margin-top:6px}
+.ch .bar{flex:1;height:10px;margin:0}
+.ch .b span{font-family:"JetBrains Mono",monospace;font-size:13px;color:var(--dim);min-width:80px;text-align:right}
+.ach{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px}
+.a{display:flex;gap:12px;align-items:center;padding:12px;background:#0b0912;border:1px solid var(--line)}
+.a.on{border-color:var(--cy)}
+.a .ic{flex:none;width:46px;height:46px;display:grid;place-items:center;background:#1c1728;color:var(--dim);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.a.on .ic{background:var(--cy);color:#07060b}
+.a b{display:block;font-size:16px;line-height:1.2}
+.a .d{font-size:13px;color:var(--dim);line-height:1.35}
+.a .pb{display:flex;align-items:center;gap:8px;margin-top:5px}
+.a .pb .bar{flex:1;height:5px;margin:0}
+.a .pb span{font:12px "JetBrains Mono",monospace;color:var(--dim)}
+.box .sub{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:12px}
+.box .sub h2{margin:0}
+</style>
+<section class="wrap row" id="progress" hidden>
+  <div class="box lvl">
+    <div class="top"><div class="hex" id="lvNum">1</div><div><div class="small">Current level</div><h3 id="lvRank">—</h3><div class="small" id="lvNext"></div></div></div>
+    <div class="xpb"><i id="lvBar" style="width:0"></i></div>
+    <div class="next" id="lvUnlock"></div>
+    <div class="small" style="margin-bottom:8px">Today: <b style="color:var(--ink)" id="todayXp">+0 XP</b></div>
+    <div id="sources"></div>
+  </div>
+  <div class="box">
+    <h2>Weekly <em>challenges</em></h2>
+    <div class="small" id="weekLeft" style="margin:-6px 0 10px"></div>
+    <div id="challenges"></div>
+  </div>
+</section>
+<section class="wrap" id="achBox" hidden style="padding-bottom:16px">
+  <div class="box">
+    <div class="sub"><h2>Achievements <em id="achCount"></em></h2><span class="small">Locked ones show how far you are</span></div>
+    <div class="ach" id="ach"></div>
   </div>
 </section>
 
@@ -107,6 +169,49 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 </section>
 
 <style>
+.rk{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.rk span:first-child,.rk span:last-child{font-size:13px;color:var(--dim)}
+.rk b{font-size:17px}
+.rk.past{opacity:.6}.rk.cur b{color:var(--cy)}
+.ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:10px;margin-bottom:14px}
+.u{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;min-height:56px;padding:10px 12px;background:#0b0912;border:2px solid var(--line);color:var(--ink);cursor:pointer}
+.u:focus-visible{outline:2px solid var(--yl);outline-offset:2px}
+.u[aria-pressed=true]{border-color:var(--cy)}
+.u[disabled]{opacity:.5;cursor:not-allowed}
+.u i{flex:none;width:28px;height:28px}
+.u span{display:flex;flex-direction:column;line-height:1.25;font-weight:600;font-size:15px}
+.u small{font-weight:400;font-size:12px;color:var(--dim)}
+.kind{font-size:14px;color:var(--dim);margin:0 0 8px}
+</style>
+<section class="wrap row" id="unlockRow" hidden>
+  <div class="box">
+    <h2>Ranks</h2>
+    <div class="small" style="margin:-6px 0 10px">Your title changes every few levels</div>
+    <div id="ranks"></div>
+  </div>
+  <div class="box">
+    <div class="sub"><h2>Unlocks</h2><span class="small">Cosmetic only: every defense is on from level 1</span></div>
+    <p class="kind">Color theme</p><div class="ul" id="uTheme"></div>
+    <p class="kind">Globe skin</p><div class="ul" id="uGlobe"></div>
+    <p class="kind">Sounds and effects</p><div class="ul" id="uFx"></div>
+  </div>
+</section>
+
+<style>
+.toast{position:fixed;top:16px;right:16px;z-index:20;width:min(360px,calc(100% - 32px));background:var(--panel);border:1px solid var(--tc,var(--yl));box-shadow:0 0 28px color-mix(in srgb,var(--tc,var(--yl)) 35%,#0000);padding:14px 16px;display:flex;gap:14px;align-items:center;animation:tin .4s}
+.toast .hex{flex:none;width:48px;height:48px;background:var(--tc,var(--yl))}
+.toast small{display:block;font-size:13px;color:var(--tc,var(--yl))}
+.toast b{display:block;font-size:19px;line-height:1.15}
+.toast span{font-size:14px;color:var(--dim)}
+@keyframes tin{from{opacity:0;transform:translateY(-12px)}}
+body.hit .globe,body.hit .logo{animation:hit .45s}
+@keyframes hit{20%{transform:translate(4px,-2px);filter:hue-rotate(90deg)}40%{transform:translate(-4px,2px)}60%{transform:translate(2px,1px);filter:hue-rotate(-60deg)}}
+body.crt{filter:contrast(1.08) saturate(1.2)}
+body.crt::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:8;border-radius:32px;box-shadow:inset 0 0 140px #000,inset 0 0 0 6px #000;background:radial-gradient(ellipse at center,#0000 62%,#0008 100%)}
+</style>
+<div id="toast" aria-live="polite"></div>
+
+<style>
 details{margin-bottom:32px}
 summary{cursor:pointer;color:var(--cy);padding:12px 0;font-size:16px}
 textarea{width:100%;height:120px;background:#030207;color:var(--ink);border:1px solid var(--line);font:14px "JetBrains Mono",monospace;padding:10px}
@@ -133,7 +238,7 @@ let S={now:0,seconds:0,bans:0,ai:0,stages:[0,0,0],countries:{},community:0,feed:
 let HOME=[43.46,11.88];
 
 /* ---------- globo ---------- */
-let addArc=()=>{},setHome=()=>{};
+let addArc=()=>{},setHome=()=>{},setSkin=()=>{};
 const g=$('globe');
 if(window.THREE){
   const R=new THREE.WebGLRenderer({antialias:true,alpha:true});
@@ -142,9 +247,15 @@ if(window.THREE){
   const grp=new THREE.Group();sc.add(grp);grp.rotation.x=.35;
   const v=(la,lo,r=2)=>{const p=(90-la)*Math.PI/180,t=(lo+180)*Math.PI/180;return new THREE.Vector3(-r*Math.sin(p)*Math.cos(t),r*Math.cos(p),r*Math.sin(p)*Math.sin(t))};
   grp.add(new THREE.Mesh(new THREE.SphereGeometry(1.98,48,48),new THREE.MeshBasicMaterial({color:0x07060b})));
-  grp.add(new THREE.LineSegments(new THREE.WireframeGeometry(new THREE.SphereGeometry(2,24,16)),new THREE.LineBasicMaterial({color:0x18f0ff,transparent:true,opacity:.12})));
+  const wireM=new THREE.LineBasicMaterial({color:0x18f0ff,transparent:true,opacity:.12});
+  grp.add(new THREE.LineSegments(new THREE.WireframeGeometry(new THREE.SphereGeometry(2,24,16)),wireM));
   const pts=[];for(let la=-80;la<=80;la+=4)for(let lo=-180;lo<180;lo+=4)if(Math.random()<.35)pts.push(v(la,lo,2.01));
-  grp.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(pts),new THREE.PointsMaterial({color:0x18f0ff,size:.025,transparent:true,opacity:.45})));
+  const ptM=new THREE.PointsMaterial({color:0x18f0ff,size:.025,transparent:true,opacity:.45});
+  grp.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(pts),ptM));
+  let holo=false;
+  setSkin=id=>{holo=id==='hologlobe';
+    wireM.color.set(holo?0xb46bff:0x18f0ff);wireM.opacity=holo?.3:.12;wireM.blending=ptM.blending=holo?THREE.AdditiveBlending:THREE.NormalBlending;
+    ptM.color.set(holo?0xff7be5:0x18f0ff);ptM.size=holo?.04:.025;wireM.needsUpdate=ptM.needsUpdate=true};
   let home=v(...HOME,2.02);
   const hm=new THREE.Mesh(new THREE.SphereGeometry(.07,16,16),new THREE.MeshBasicMaterial({color:0xf6ff3a}));grp.add(hm);
   const ring=new THREE.Mesh(new THREE.RingGeometry(.1,.13,32),new THREE.MeshBasicMaterial({color:0xf6ff3a,side:2,transparent:true}));grp.add(ring);
@@ -168,6 +279,7 @@ if(window.THREE){
   const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
   const loop=()=>{
     if(!still)grp.rotation.y+=.0015;
+    if(holo)ptM.opacity=.45+.25*Math.sin(performance.now()/400);
     const k=1+(performance.now()/600%1)*1.5;ring.scale.set(k,k,k);ring.material.opacity=1-(k-1)/1.5;
     for(const a of arcs){a.t=Math.min(a.t+.012,1);a.dt.position.copy(a.cv.getPoint(a.t));a.ln.material.opacity=Math.max(.15,a.ln.material.opacity-.003)}
     R.render(sc,cam);requestAnimationFrame(loop)};
@@ -199,6 +311,7 @@ const onEvent=(e,count)=>{
   line(e);
   $('last').textContent=e.country||'—';
   addArc(e.lat,e.lon,e.stage);
+  fx(e.stage);
   if(count){
     S.stages[e.stage-1]++;
     const c=S.countries[e.cc]||(S.countries[e.cc]={name:e.country,n:0});c.n++;
@@ -229,6 +342,88 @@ const play=async()=>{
 };
 const setReplay=(r,ip)=>{if(r&&r.length){replay=r;replayIp=ip||'';play()}};
 
+
+/* ---------- gamification ---------- */
+const LS=n=>100*(n-1)*n,lvOf=x=>{let l=1;while(LS(l+1)<=x)l++;return l};
+const IC={first_blood:'M12 2l3 7h7l-6 4 3 8-7-5-7 5 3-8-6-4h7z',hourglass:'M6 2h12M6 22h12M7 2v4l5 6-5 6v4M17 2v4l-5 6 5 6v4',
+  bait:'M15 7a4 4 0 1 1-3 6l-8 8H2v-3l8-8a4 4 0 0 1 5-3z',not_today:'M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z',
+  explorer:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM16 8l-2 6-6 2 2-6z',globetrotter:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2c3 3 3 17 0 20M12 2c-3 3-3 17 0 20',
+  night_shift:'M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z',week_streak:'M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z',
+  chatterbox:'M4 4h16v12H8l-4 4z',iron_curtain:'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',wall_of_ice:'M3 5h18v14H3zM3 12h18M9 5v7M15 12v7',
+  stolen_time:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2'};
+const SRC=[['tarpit','Minutes in the tarpit','1 XP/min','var(--yl)'],['shell','AI shell commands','5 XP','#b46bff'],['bans','Bans','25 XP','var(--rd)'],
+  ['countries','New countries','40 XP','var(--cy)'],['streak','Streak bonus','daily','var(--dim)'],['bonus','Achievements and challenges','','#39ff88']];
+const svg=d=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${d}"/></svg>`;
+let G=null,P={theme:'neon',globe:'wire',click:false,alarm:false,glitch:false,crt:false};
+try{Object.assign(P,JSON.parse(localStorage.getItem('atlas-ice-prefs')||'{}'))}catch{}
+const savePrefs=()=>{try{localStorage.setItem('atlas-ice-prefs',JSON.stringify(P))}catch{}};
+const owned=u=>G&&G.level>=u.lv;
+const applyPrefs=()=>{
+  if(!G)return;
+  const th=G.unlocks.find(u=>u.id===P.theme&&owned(u))||G.unlocks[0];
+  document.documentElement.style.setProperty('--cy',th.color);
+  const gl=G.unlocks.find(u=>u.id===P.globe&&owned(u));setSkin(gl?gl.id:'wire');
+  document.body.classList.toggle('crt',!!P.crt&&owned(G.unlocks.find(u=>u.id==='crt')));
+};
+let AC=null;
+const beep=(f,d,type='square',vol=.04)=>{try{AC=AC||new AudioContext();const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.value=f;g.gain.value=vol;g.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch{}};
+const on=id=>P[id]&&G&&owned(G.unlocks.find(u=>u.id===id));
+const fx=stage=>{
+  if(on('click'))beep(1800,.03,'square',.02);
+  if(stage===3){
+    if(on('alarm')){beep(660,.18,'sawtooth');setTimeout(()=>beep(440,.25,'sawtooth'),180)}
+    if(on('glitch')){document.body.classList.add('hit');setTimeout(()=>document.body.classList.remove('hit'),460)}
+  }
+};
+const drawGame=()=>{
+  if(!G)return;
+  for(const id of ['progress','achBox','unlockRow','chip'])$(id).hidden=false;
+  const pct=Math.min(100,(G.xp-G.levelStart)/Math.max(1,G.levelNext-G.levelStart)*100);
+  $('chipLv').textContent=$('lvNum').textContent=G.level;
+  $('chipRank').textContent=$('lvRank').textContent=G.rank;
+  $('chipXp').textContent=`${it(G.xp)} / ${it(G.levelNext)}`;
+  $('chipBar').style.width=$('lvBar').style.width=pct+'%';
+  $('streak').hidden=!G.streak;$('streak').lastChild.textContent=`${G.streak}-day streak`;
+  const nr=G.ranks.find(r=>r.lv>G.level);
+  $('lvNext').textContent=`${it(G.levelNext-G.xp)} XP to level ${G.level+1}`+(nr?` · ${nr.name} at level ${nr.lv}`:'');
+  const nu=G.unlocks.filter(u=>u.lv>G.level).sort((a,b)=>a.lv-b.lv);
+  const nl=nu.length?nu[0].lv:0,nn=nu.filter(u=>u.lv===nl).map(u=>`<b>${esc(u.name)}</b> ${esc({theme:'theme',globe:'globe skin',sound:'sound',effect:'effect'}[u.kind])}`);
+  $('lvUnlock').innerHTML=nn.length?`Level ${nl} unlocks: ${nn.join(' and ')}`:'Everything unlocked. Respect.';
+  const T=G.today||{},tot=Object.values(T).reduce((a,b)=>a+b,0),mx=Math.max(1,...Object.values(T));
+  $('todayXp').textContent=`+${it(tot)} XP`;
+  $('sources').innerHTML=SRC.map(([k,l,r,c])=>`<div class="src"><div><div style="display:flex;justify-content:space-between;gap:8px"><span>${l}</span><span class="small">${k==='streak'?G.streak+' days':r}</span></div><div class="bar" style="--c:${c}"><i style="width:${(T[k]||0)/mx*100}%"></i></div></div><span style="color:${c}">+${it(T[k]||0)}</span></div>`).join('');
+  const left=Math.max(0,Date.parse(G.weekEnds)-Date.now()),dd=Math.floor(left/864e5),hh=Math.floor(left%864e5/36e5);
+  $('weekLeft').textContent=`Reset in ${dd} days ${hh} hours`;
+  $('challenges').innerHTML=G.challenges.map(c=>`<div class="ch"><div class="h"><span>${c.done?'✓ ':''}${esc(c.name)}</span><span>+${it(c.reward)} XP</span></div><div class="b"><div class="bar" style="--c:${c.done?'#39ff88':'var(--cy)'}"><i style="width:${Math.min(100,c.progress/c.target*100)}%"></i></div><span>${it(c.progress)}/${it(c.target)}${c.unit?' '+c.unit:''}</span></div></div>`).join('');
+  const A=G.achievements;
+  $('achCount').textContent=`${A.filter(a=>a.unlocked).length} of ${A.length}`;
+  $('ach').innerHTML=A.map(a=>`<div class="a${a.unlocked?' on':''}"><div class="ic">${svg(IC[a.id]||IC.first_blood)}</div><div style="flex:1;min-width:0"><b>${esc(a.name)}</b><div class="d">${esc(a.desc)}</div>${a.unlocked?'':`<div class="pb"><div class="bar" style="--c:var(--dim)"><i style="width:${a.progress/a.target*100}%"></i></div><span>${it(a.progress)}/${it(a.target)}</span></div>`}</div></div>`).join('');
+  $('ranks').innerHTML=G.ranks.map((r,i)=>{const n=G.ranks[i+1],cur=G.level>=r.lv&&(!n||G.level<n.lv),past=n&&G.level>=n.lv;
+    return `<div class="rk${cur?' cur':past?' past':''}"><span class="mono">Lv ${r.lv}</span><b>${esc(r.name)}</b><span>${cur?'current':past?'passed':i===G.ranks.length-1?'final rank':`in ${r.lv-G.level} levels`}</span></div>`}).join('');
+  const btn=(u,pressed,sw)=>`<button class="u" type="button" data-u="${u.id}" aria-pressed="${pressed}" ${owned(u)?'':'disabled'}>${sw}<span>${esc(u.name)}<small>${owned(u)?(pressed?'In use':'Unlocked'):`Unlocks at level ${u.lv}`}</small></span></button>`;
+  $('uTheme').innerHTML=G.unlocks.filter(u=>u.kind==='theme').map(u=>btn(u,P.theme===u.id,`<i style="background:${u.color};box-shadow:0 0 10px ${u.color}"></i>`)).join('');
+  $('uGlobe').innerHTML=G.unlocks.filter(u=>u.kind==='globe').map(u=>btn(u,P.globe===u.id,svg(IC.globetrotter))).join('');
+  $('uFx').innerHTML=G.unlocks.filter(u=>u.kind==='sound'||u.kind==='effect').map(u=>btn(u,!!P[u.id],svg(u.kind==='sound'?'M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7':'M13 2L3 14h9l-1 8 10-12h-9z'))).join('');
+  applyPrefs();
+};
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-u]');if(!b||b.disabled||!G)return;
+  const u=G.unlocks.find(x=>x.id===b.dataset.u);if(!u)return;
+  if(u.kind==='theme')P.theme=u.id;else if(u.kind==='globe')P.globe=u.id;else{P[u.id]=!P[u.id];if(P[u.id]&&u.kind==='sound')u.id==='alarm'?beep(660,.18,'sawtooth'):beep(1800,.03,'square',.02)}
+  savePrefs();drawGame();
+});
+const TQ=[];let tBusy=false;
+const TC={achievement:'var(--yl)',level:'var(--cy)',unlock:'#b46bff',challenge:'#39ff88'};
+const TL={achievement:'Achievement unlocked',level:'Level up',unlock:'New unlock',challenge:'Challenge complete'};
+const toast=t=>{TQ.push(t);if(!tBusy)nextToast()};
+const nextToast=()=>{
+  const t=TQ.shift(),box=$('toast');if(!t){tBusy=false;box.innerHTML='';return}
+  tBusy=true;
+  box.innerHTML=`<div class="toast" style="--tc:${TC[t.kind]||'var(--yl)'}"><div class="hex">${svg(t.kind==='achievement'?IC.hourglass:t.kind==='level'?IC.first_blood:t.kind==='unlock'?IC.iron_curtain:IC.week_streak)}</div><div><small>${TL[t.kind]||''}</small><b>${esc(t.kind==='challenge'?t.text:t.title)}</b><span>${esc(t.kind==='challenge'?'':t.text)}${t.xp?` · +${it(t.xp)} XP`:''}</span></div></div>`;
+  if(on('alarm')&&t.kind!=='unlock')beep(880,.12,'triangle',.05);
+  setTimeout(nextToast,5200);
+};
+
 /* ---------- live o demo ---------- */
 const demo=()=>{
   $('stat').textContent='Demo mode · no node connected';
@@ -242,7 +437,18 @@ const demo=()=>{
   const mk=(e={})=>{const st=Math.min(3,Math.max(1,+e.stage||1)),cc=C[e.country]?e.country:pick();return{stage:st,ip:e.ip||ip(),cc,country:C[cc][0],lat:C[cc][1],lon:C[cc][2],msg:e.msg||MSG[st][Math.random()*MSG[st].length|0]}};
   for(let i=0;i<600;i++){const e=mk({stage:Math.random()<.62?1:Math.random()<.55?2:3});S.stages[e.stage-1]++;const c=S.countries[e.cc]||(S.countries[e.cc]={name:e.country,n:0});c.n++;if(e.stage===1)S.seconds+=900+Math.random()*4000;if(e.stage===2&&Math.random()<.4)S.ai++;if(e.stage===3)S.bans++}
   S.now=17;draw();
-  const fire=e=>{if(e.stage===1){S.now=Math.min(99,S.now+1);S.seconds+=600+Math.random()*3000}if(e.stage===2&&/got into/.test(e.msg))S.ai++;if(e.stage===3){S.bans++;S.now=Math.max(0,S.now-1)}onEvent(e,true)};
+  const now=Date.now(),wk=new Date(now+(3*24+7)*36e5).toISOString();
+  G={xp:4900,level:0,levelStart:0,levelNext:0,rank:'',streak:12,today:{tarpit:612,shell:340,bans:225,countries:40,streak:50,bonus:150},weekEnds:wk,
+    ranks:[{lv:1,name:'Script Kiddie Hunter'},{lv:4,name:'Packet Ghoul'},{lv:7,name:'Ghost Operator'},{lv:10,name:'ICE Architect'},{lv:15,name:'Black Ice'}],
+    achievements:[['first_blood','First blood','Your very first ban',1,1],['hourglass','Hourglass','A bot stuck in the tarpit for 6+ hours',1,1],['bait','Took the bait','Someone read bank_credentials.txt',1,1],['not_today','Not today','Prompt injection blocked by the AI shell',0,1],['explorer','Explorer','Attacks from 10 countries',10,10],['globetrotter','Globetrotter','Attacks from 30 countries',23,30],['night_shift','Night shift','100 attacks between 3 and 6 am',64,100],['week_streak','Always on','A 7-day streak',7,7],['chatterbox','Chatterbox','500 commands typed in the fake shell',318,500],['iron_curtain','Iron curtain','100 IPs banned',100,100],['wall_of_ice','Wall of ice','1,000 IPs banned',412,1000],['stolen_time','Stolen time','1,000 hours wasted by bots',318,1000]].map(([id,name,desc,p,t])=>({id,name,desc,progress:p,target:t,unlocked:p>=t})),
+    challenges:[{id:'trap',name:'Trap 500 bots',unit:'',target:500,progress:342,reward:400,done:false},{id:'waste',name:'Waste 48 hours of bot time',unit:'h',target:48,progress:31,reward:300,done:false},{id:'countries',name:'Attacks from 15 countries',unit:'',target:15,progress:15,reward:200,done:true}],
+    unlocks:[{id:'neon',kind:'theme',name:'Cyan neon',lv:1,color:'#18f0ff'},{id:'blood',kind:'theme',name:'Synthetic blood',lv:2,color:'#ff2a5f'},{id:'acid',kind:'theme',name:'Acid',lv:4,color:'#f6ff3a'},{id:'holo',kind:'theme',name:'Holographic',lv:8,color:'#b46bff'},{id:'phosphor',kind:'theme',name:'Green phosphor',lv:10,color:'#39ff88'},{id:'wire',kind:'globe',name:'Wireframe',lv:1},{id:'hologlobe',kind:'globe',name:'Holographic',lv:6},{id:'click',kind:'sound',name:'Terminal click',lv:3},{id:'alarm',kind:'sound',name:'ICE alarm',lv:8},{id:'glitch',kind:'effect',name:'Glitch on bans',lv:5},{id:'crt',kind:'effect',name:'CRT curvature',lv:9}]};
+  const gain=(src,n)=>{const before=G.level;G.xp+=n;G.today[src]=(G.today[src]||0)+n;G.level=lvOf(G.xp);G.levelStart=LS(G.level);G.levelNext=LS(G.level+1);
+    G.rank=[...G.ranks].reverse().find(r=>G.level>=r.lv).name;if(before&&G.level>before)toast({kind:'level',title:'Level '+G.level,text:G.rank,xp:0})};
+  gain('tarpit',0);drawGame();
+  setTimeout(()=>toast({kind:'achievement',title:'Hourglass',text:'A bot stayed in the tarpit for 6 h 14 min',xp:150}),2500);
+
+  const fire=e=>{if(e.stage===1){S.now=Math.min(99,S.now+1);S.seconds+=600+Math.random()*3000;gain('tarpit',Math.random()*40|0)}if(e.stage===2){gain('shell',5);if(/got into/.test(e.msg))S.ai++}if(e.stage===3){S.bans++;S.now=Math.max(0,S.now-1);gain('bans',25)}onEvent(e,true);drawGame()};
   const tick=()=>{const r=Math.random();fire(mk({stage:r<.6?1:r<.85?2:3}));setTimeout(tick,900+Math.random()*1800)};
   tick();
   $('load').addEventListener('click',()=>{
@@ -262,10 +468,13 @@ const live=st=>{
   [...(S.feed||[])].reverse().forEach(line);
   if(S.feed&&S.feed[0])$('last').textContent=S.feed[0].country;
   draw();
+  if(st.game){G=st.game;drawGame()}
   setReplay(S.replay,S.replayIp);if(!S.replay||!S.replay.length)play();
   const es=new EventSource('api/events');
   es.addEventListener('ev',m=>{const d=JSON.parse(m.data);Object.assign(S,{now:d.now,seconds:d.seconds,bans:d.bans,ai:d.ai,community:d.community});onEvent(d.ev,true)});
   es.addEventListener('tick',m=>{Object.assign(S,JSON.parse(m.data));draw()});
+  es.addEventListener('game',m=>{G=JSON.parse(m.data);drawGame()});
+  es.addEventListener('toast',m=>toast(JSON.parse(m.data)));
   es.addEventListener('replay',m=>{const d=JSON.parse(m.data);setReplay(d.replay,d.ip)});
   es.onerror=()=>{$('stat').textContent=`Reconnecting to ${name}…`};
   es.onopen=()=>{$('stat').textContent=`LIVE · ${name}`};
