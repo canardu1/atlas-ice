@@ -158,6 +158,7 @@ func (b *brain) reclassify(p *Profile) {
 		b.checkAchievements()
 		b.bestiaryDirty = true
 	}
+	b.trophies(p)
 }
 
 func addUnique(list []string, v string, max int) []string {
@@ -244,19 +245,54 @@ func (b *brain) bestiaryView(public bool) map[string]any {
 	}
 	cards := make([]map[string]any, 0, len(all))
 	for _, p := range all {
-		d := speciesByID(p.Species)
-		c := map[string]any{"name": p.Name, "species": d.Name, "speciesId": d.ID, "rarity": d.Rarity, "country": p.Country,
-			"cc": p.CC, "first": p.First, "last": p.Last, "traps": p.Traps, "tarpitSec": math.Round(p.TarpitSec),
-			"logins": p.Logins, "cmds": p.Cmds}
-		if public {
-			c["ip"] = maskIP(p.IP)
-			c["sample"] = sanitizeAll(p.Sample)
-		} else {
-			c["ip"], c["sample"], c["passwords"], c["client"] = p.IP, p.Sample, p.Passwords, p.Client
-		}
-		cards = append(cards, c)
+		cards = append(cards, cardView(p, public))
 	}
-	return map[string]any{"species": sp, "cards": cards}
+	troph := map[string]any{}
+	for id, t := range b.S.Trophies {
+		c := cardView(&t.Profile, public)
+		c["won"] = t.Won
+		troph[id] = c
+	}
+	return map[string]any{"species": sp, "cards": cards, "trophies": troph}
+}
+
+// ---------- trophy case: the best specimen of each species, kept for good ----------
+
+type Trophy struct {
+	Profile
+	Score float64 `json:"score"`
+	Won   string  `json:"won"`
+}
+
+// score says how "good" a specimen is: time lost in the tarpit, commands typed, logins tried.
+func score(p *Profile) float64 { return p.TarpitSec/60 + float64(p.Cmds)*10 + float64(p.Logins)*2 }
+
+func (b *brain) trophies(p *Profile) {
+	if b.S.Trophies == nil {
+		b.S.Trophies = map[string]*Trophy{}
+	}
+	sc := score(p)
+	for _, d := range species {
+		if !p.Tags[d.ID] {
+			continue
+		}
+		t := b.S.Trophies[d.ID]
+		if t != nil && sc <= t.Score {
+			continue
+		}
+		snap := *p
+		snap.Name = cardName(p.IP, d.ID)
+		snap.Species = d.ID
+		snap.Passwords = append([]string(nil), p.Passwords...)
+		snap.Sample = append([]string(nil), p.Sample...)
+		snap.Tags, snap.Counted = nil, nil
+		won := time.Now().UTC().Format(time.RFC3339)
+		if t != nil && t.IP == p.IP {
+			won = t.Won // same champion, better numbers
+		}
+		b.S.Trophies[d.ID] = &Trophy{Profile: snap, Score: sc, Won: won}
+		b.bestiaryDirty = true
+	}
 }
 
 // ---------- boss fights ----------
@@ -502,4 +538,18 @@ func publicEvent(ev Event) Event {
 		ev.Msg = "tries to log in"
 	}
 	return ev
+}
+
+func cardView(p *Profile, public bool) map[string]any {
+	d := speciesByID(p.Species)
+	c := map[string]any{"name": p.Name, "species": d.Name, "speciesId": d.ID, "rarity": d.Rarity, "country": p.Country,
+		"cc": p.CC, "first": p.First, "last": p.Last, "traps": p.Traps, "tarpitSec": math.Round(p.TarpitSec),
+		"logins": p.Logins, "cmds": p.Cmds}
+	if public {
+		c["ip"] = maskIP(p.IP)
+		c["sample"] = sanitizeAll(p.Sample)
+	} else {
+		c["ip"], c["sample"], c["passwords"], c["client"] = p.IP, p.Sample, p.Passwords, p.Client
+	}
+	return c
 }

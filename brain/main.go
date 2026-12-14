@@ -133,6 +133,7 @@ type State struct {
 	Bosses    []BossFight             `json:"bosses,omitempty"`
 	Wall      *Wall                   `json:"wall,omitempty"`
 	LastWall  *Wall                   `json:"lastWall,omitempty"`
+	Trophies  map[string]*Trophy      `json:"trophies,omitempty"`
 }
 
 type Geo struct {

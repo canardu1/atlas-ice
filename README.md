@@ -173,17 +173,31 @@ Every attacker becomes a collectible card, with a generated name such as *Hungry
 
 An attacker that does several things counts for every species it shows; its card wears the rarest. Each new species earns XP, and finding 8 of the 12 unlocks *Zoologist*.
 
-![The bestiary: 12 species to discover and the latest attacker cards](docs/images/bestiary.png)
+Thousands of bots pass through every week, so the bestiary keeps counts, not every bot:
+
+- **Trophy case**: the best specimen of each species (the longest in the tarpit, the most commands typed) is kept for good. It is replaced only when a stronger one shows up.
+- **Latest cards**: the 24 most recent attackers that did something worth a card. The plain door knockers, the vast majority, only add to the count.
+- The brain keeps at most 300 cards, so memory and the state file stay small.
+
+![The bestiary: 12 species to discover, the trophy case and the latest attacker cards](docs/images/bestiary.png)
 
 ## Boss fights
 
 Scripts fire commands at a steady pace. People pause, think and change direction. When the brain sees that rhythm in the fake shell, a **boss** has arrived: an alarm sounds, the card becomes a legendary *Human Operator*, every command is worth double XP and the session is saved in the boss archive, where you can replay it.
+
+![A boss fight replayed in the fake shell, and the boss archive](docs/images/boss.png)
+
+Spotting a human by rhythm alone is a guess: expect the odd miss or false alarm.
 
 ## Wall of shame
 
 Every week the dashboard collects the most tried passwords, the most patient bot, the most creative command, the most typed commands and the species of the week. Last week's wall stays one click away. **Download image** makes a 1200×630 picture ready for LinkedIn or a blog post, with addresses masked.
 
 ![The wall of shame: top passwords, the most patient bot and the most creative command](docs/images/wall.png)
+
+The shareable image:
+
+![The downloadable wall of shame image, 1200×630](docs/images/wall-share.png)
 
 ## Public showcase
 
@@ -197,6 +211,10 @@ To show it on your website:
 ```
 
 At most 300 visitors can watch live at the same time.
+
+![The public page: same look, anonymized data, no settings](docs/images/public.png)
+
+To preview it before turning it on, open `brain/public/index.html` from this repository in a browser and add `#public` to the address: it shows the public layout with simulated data.
 
 ## Don't lock yourself out
 
