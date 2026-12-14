@@ -947,6 +947,11 @@ func (b *brain) pollDecisions() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	local := func(d dec) bool { return d.Origin == "crowdsec" || d.Origin == "cscli" }
+	if startup {
+		// the startup stream lists every active decision, the community blocklist
+		// included: it replaces the count saved by the last run
+		b.S.Community = 0
+	}
 	for _, d := range j.New {
 		if !local(d) {
 			b.S.Community++
