@@ -46,6 +46,7 @@ type Profile struct {
 	Reported    string   `json:"reported,omitempty"`
 	AbuseScore  int      `json:"abuseScore,omitempty"`
 	DockerProbe int      `json:"dockerProbe,omitempty"`
+	Intents     []string `json:"intents,omitempty"` // what it was after (intent.go)
 }
 
 type SpeciesStat struct {
@@ -234,6 +235,12 @@ func (b *brain) bestCommand(ip, cmd string, injection bool) {
 	p.Cmds++
 	p.Sample = addUnique(p.Sample, cut(cmd, 120), 6)
 	p.trackCmd(cmd)
+	if ids := intentsIn(cmd); len(ids) > 0 {
+		p.Intents = addIntents(p.Intents, ids...)
+		for _, id := range ids {
+			b.wk.intent(id, ip)
+		}
+	}
 	for _, s := range species {
 		if s.Re != nil && s.Re.MatchString(cmd) {
 			p.Tags[s.ID] = true

@@ -13,26 +13,28 @@ import (
 const liveQuiet = 2 * time.Minute
 
 type LiveSession struct {
-	ID      string `json:"id"`
-	IP      string `json:"ip"`
-	Country string `json:"country"`
-	CC      string `json:"cc"`
-	Client  string `json:"client,omitempty"`
-	Start   string `json:"start"`
-	Last    string `json:"last"`
-	Cmds    []Cmd  `json:"cmds"`
-	OneOff  bool   `json:"oneOff,omitempty"`
+	ID      string   `json:"id"`
+	IP      string   `json:"ip"`
+	Country string   `json:"country"`
+	CC      string   `json:"cc"`
+	Client  string   `json:"client,omitempty"`
+	Start   string   `json:"start"`
+	Last    string   `json:"last"`
+	Cmds    []Cmd    `json:"cmds"`
+	OneOff  bool     `json:"oneOff,omitempty"`
+	Intents []string `json:"intents"`
 }
 
 type ReplayInfo struct {
-	IP      string `json:"ip"`
-	Country string `json:"country"`
-	CC      string `json:"cc"`
-	Client  string `json:"client,omitempty"`
-	Start   string `json:"start"`
-	End     string `json:"end"`
-	Cmds    int    `json:"cmds"`
-	OneOff  bool   `json:"oneOff,omitempty"`
+	IP      string   `json:"ip"`
+	Country string   `json:"country"`
+	CC      string   `json:"cc"`
+	Client  string   `json:"client,omitempty"`
+	Start   string   `json:"start"`
+	End     string   `json:"end"`
+	Cmds    int      `json:"cmds"`
+	OneOff  bool     `json:"oneOff,omitempty"`
+	Intents []string `json:"intents"`
 }
 
 const liveCmds = 40 // commands kept per live session
@@ -74,7 +76,7 @@ func (b *brain) liveView() []LiveSession {
 			last = s.times[n-1]
 		}
 		out = append(out, LiveSession{ID: id, IP: s.ip, Country: c, CC: cc, Client: b.clientOf(s.ip, s.client),
-			Start: s.start.UTC().Format(time.RFC3339), Last: last.UTC().Format(time.RFC3339), Cmds: lastN(s.cmds, liveCmds)})
+			Start: s.start.UTC().Format(time.RFC3339), Last: last.UTC().Format(time.RFC3339), Cmds: lastN(s.cmds, liveCmds), Intents: intentsOfCmds(s.cmds)})
 	}
 	for ip, d := range b.direct {
 		if len(d.cmds) == 0 {
@@ -82,7 +84,7 @@ func (b *brain) liveView() []LiveSession {
 		}
 		c, cc := b.where(ip)
 		out = append(out, LiveSession{ID: "oneoff-" + ip, IP: ip, Country: c, CC: cc, Client: b.clientOf(ip, d.client),
-			Start: d.first.UTC().Format(time.RFC3339), Last: d.last.UTC().Format(time.RFC3339), Cmds: lastN(d.cmds, liveCmds), OneOff: true})
+			Start: d.first.UTC().Format(time.RFC3339), Last: d.last.UTC().Format(time.RFC3339), Cmds: lastN(d.cmds, liveCmds), OneOff: true, Intents: intentsOfCmds(d.cmds)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Start < out[j].Start })
 	return out
@@ -99,7 +101,7 @@ func (b *brain) finish(ip, client string, start, end time.Time, cmds []Cmd, oneO
 	r := lastN(cmds, 12)
 	b.S.Replay, b.S.ReplayIP = r, ip
 	b.S.ReplayInfo = &ReplayInfo{IP: ip, Country: c, CC: cc, Client: b.clientOf(ip, client),
-		Start: start.UTC().Format(time.RFC3339), End: end.UTC().Format(time.RFC3339), Cmds: len(cmds), OneOff: oneOff}
+		Start: start.UTC().Format(time.RFC3339), End: end.UTC().Format(time.RFC3339), Cmds: len(cmds), OneOff: oneOff, Intents: intentsOfCmds(cmds)}
 	b.send("replay", map[string]any{"replay": r, "ip": ip, "info": b.S.ReplayInfo})
 }
 

@@ -194,7 +194,9 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .ltabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}.ltabs:empty{display:none}
 .ltabs button{margin:0;min-height:0;clip-path:none;font:inherit;font-size:12px;background:#030207;color:var(--dim);border:1px solid var(--line);padding:3px 8px;cursor:pointer}
 .ltabs button[aria-selected=true]{color:var(--yl);border-color:var(--yl)}
-.thead{font-size:12px;color:var(--dim);margin:0 0 6px;min-height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thead{font-size:12px;color:var(--dim);margin:0 0 6px;min-height:1.4em;overflow-wrap:anywhere}
+.dgoal{margin:10px 0 0;font-size:14px;color:var(--dim)}.dgoal b{color:var(--yl);font-weight:600}
+.thead .goal{color:var(--yl)}
 .thead button{margin:0;min-height:0;clip-path:none;font:inherit;color:var(--cy);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted}
 #ctry>div{display:grid;grid-template-columns:7em minmax(0,1fr) 3em;align-items:center;gap:10px;margin-bottom:8px;font-size:15px}
 #ctry>div>span:last-child{text-align:end;color:var(--dim)}
@@ -590,15 +592,17 @@ const clock=s=>{s=Math.floor(s);return s>=3600?`${Math.floor(s/3600)}:${String(M
 const when=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const span=(cls,t)=>{const e=document.createElement('span');if(cls)e.className=cls;e.textContent=t;return e};
 const ipBtn=ip=>{const e=document.createElement('button');e.type='button';e.dataset.ip=ip;e.textContent=ip;e.title='Open the dossier';return e};
+const LABEL={data:'Customer data',aikeys:'AI API keys',dbcreds:'Database credentials',syspass:'System passwords and SSH keys',persist:'Persistence',payload:'Download and run',miner:'Crypto mining',botnet:'Botnet',tracks:'Covering tracks',recon:'Reconnaissance'};
+const goals=ids=>(ids||[]).length?[span('goal','after: '+ids.slice(0,3).map(i=>LABEL[i]||i).join(', '))]:[];
 const headLine=(el,parts)=>{el.textContent='';parts.forEach((p,i)=>{if(i)el.append(' · ');el.append(p)})};
 const drawHead=()=>{
   const h=$('termHead'),cur=LIVES.find(x=>x.id===SEL);
   if(cur){
     const n=cur.cmds.length;
-    headLine(h,[span('',cur.oneOff?'One-off commands':'Inside now'),ipBtn(cur.ip),cur.country||'Unknown',...(cur.client?[cur.client]:[]),clock(Math.max(0,(Date.now()-Date.parse(cur.start))/1000)),`${n} command${n===1?'':'s'}`]);
+    headLine(h,[span('',cur.oneOff?'One-off commands':'Inside now'),ipBtn(cur.ip),cur.country||'Unknown',...(cur.client?[cur.client]:[]),span('clk',clock(Math.max(0,(Date.now()-Date.parse(cur.start))/1000))),`${n} command${n===1?'':'s'}`,...goals(cur.intents)]);
   }else if(REPINFO){
     const r=REPINFO;
-    headLine(h,[span('',r.oneOff?'Last visitor · one-off commands':'Last session'),ipBtn(r.ip),r.country||'Unknown',when(r.end),`${r.cmds} command${r.cmds===1?'':'s'}`]);
+    headLine(h,[span('',r.oneOff?'Last visitor · one-off commands':'Last session'),ipBtn(r.ip),r.country||'Unknown',when(r.end),`${r.cmds} command${r.cmds===1?'':'s'}`,...goals(r.intents)]);
   }else h.textContent=LIVE?'Nobody has used the fake shell yet.':'Demo session';
 };
 const drawLive=()=>{
@@ -622,7 +626,8 @@ const drawLive=()=>{
   term.scrollTop=term.scrollHeight;
 };
 document.addEventListener('click',e=>{const t=e.target.closest('[data-live]');if(t){SEL=t.dataset.live;drawLive()}});
-setInterval(()=>{if(LIVES.length)drawHead()},1000);
+// tick only the clock: redrawing the header would replace the IP button under the pointer
+setInterval(()=>{const c=$('termHead').querySelector('.clk'),cur=LIVES.find(x=>x.id===SEL);if(c&&cur)c.textContent=clock(Math.max(0,(Date.now()-Date.parse(cur.start))/1000))},1000);
 
 
 /* ---------- gamification ---------- */
@@ -997,6 +1002,7 @@ const drawDossier=d=>{
     <div><strong>${it((d.timeline||[]).length)}</strong>events</div><div><strong>${ago(d.first)}</strong>first seen</div><div><strong>${ago(d.last)}</strong>last seen</div></div>
     <div class="dflags">${d.banned?'<span class="dflag red">Banned on every port</span>':''}${d.reported?`<span class="dflag gr">Reported to AbuseIPDB ${ago(d.reported)}${d.abuseScore?` · confidence ${d.abuseScore}%`:''}</span>`:''}
     ${d.family?`<span class="dflag pk">Family: ${esc(d.family.name)} · ${it(d.family.size)} attackers</span>`:''}${(d.tags||[]).filter(t=>t!==d.species).map(t=>`<span class="dflag">${esc(t)}</span>`).join('')}${d.client?`<span class="dflag">${esc(d.client)}</span>`:''}</div>
+    ${(d.intents||[]).length?`<p class="dgoal">What it was after: ${d.intents.map(x=>`<b>${esc(x)}</b>`).join(' · ')}</p>`:''}
     <div class="dgrid">
       <section><h4>Timeline</h4><ul class="dtl">${(d.timeline||[]).map(x=>`<li><time datetime="${esc(x.t)}">${esc(new Date(x.t).toLocaleString('en-GB',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}))}</time><span>${esc(x.msg)}</span></li>`).join('')||'<li><span></span><span>Nothing recorded yet.</span></li>'}</ul></section>
       <section${d.seenOnly?' hidden':''}><h4>What it typed</h4><pre class="dterm">${(d.passwords||[]).map(p=>`<span class="pw">login ${esc(p)}</span>`).join('\n')}${(d.passwords||[]).length&&(d.commands||[]).length?'\n':''}${(d.commands||[]).map(c=>'$ '+esc(c)).join('\n')||((d.passwords||[]).length?'':'(nothing: it never got past the tarpit)')}</pre>
