@@ -28,6 +28,9 @@ func downloadHosts(cmd string) []string {
 	var out []string
 	for _, seg := range reCmdSep.Split(cmd, -1) {
 		f := strings.Fields(seg)
+		if len(f) > 1 && (f[0] == "$" || strings.HasSuffix(f[0], "#")) { // a shell prompt, as in the feed
+			f = f[1:]
+		}
 		if len(f) > 1 && path.Base(f[0]) == "busybox" {
 			f = f[1:]
 		}

