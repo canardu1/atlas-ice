@@ -45,6 +45,9 @@ type config struct {
 	Public                                        bool
 	LuresLog                                      string
 	LureBan                                       bool
+	AbuseKey                                      string
+	AbuseAuto                                     bool
+	AbuseDaily                                    int
 }
 
 func env(k, d string) string {
@@ -95,6 +98,9 @@ func loadConfig() config {
 		Public:          env("PUBLIC_PAGE", "false") == "true",
 		LuresLog:        env("LURES_LOG", "/var/log/atlas-ice/lures/lures.log"),
 		LureBan:         env("LURE_BAN", "true") != "false",
+		AbuseKey:        env("ABUSEIPDB_KEY", ""),
+		AbuseAuto:       env("ABUSEIPDB_AUTO", "false") == "true",
+		AbuseDaily:      envInt("ABUSEIPDB_DAILY", 200),
 	}
 }
 
@@ -122,24 +128,27 @@ type Cmd struct {
 }
 
 type State struct {
-	Seconds   float64                 `json:"seconds"`
-	Bans      int                     `json:"bans"`
-	AI        int                     `json:"ai"`
-	Stages    [3]int                  `json:"stages"`
-	Countries map[string]*Country     `json:"countries"`
-	Feed      []Event                 `json:"feed"`
-	Replay    []Cmd                   `json:"replay"`
-	ReplayIP  string                  `json:"replayIp"`
-	Community int                     `json:"community"`
-	Game      *Game                   `json:"game,omitempty"`
-	Profiles  map[string]*Profile     `json:"profiles,omitempty"`
-	Species   map[string]*SpeciesStat `json:"species,omitempty"`
-	Bosses    []BossFight             `json:"bosses,omitempty"`
-	Wall      *Wall                   `json:"wall,omitempty"`
-	LastWall  *Wall                   `json:"lastWall,omitempty"`
-	Trophies  map[string]*Trophy      `json:"trophies,omitempty"`
-	Decoys    map[string]*DecoyStat   `json:"decoys,omitempty"`
-	MazePages int                     `json:"mazePages,omitempty"`
+	Seconds      float64                 `json:"seconds"`
+	Bans         int                     `json:"bans"`
+	AI           int                     `json:"ai"`
+	Stages       [3]int                  `json:"stages"`
+	Countries    map[string]*Country     `json:"countries"`
+	Feed         []Event                 `json:"feed"`
+	Replay       []Cmd                   `json:"replay"`
+	ReplayIP     string                  `json:"replayIp"`
+	Community    int                     `json:"community"`
+	Game         *Game                   `json:"game,omitempty"`
+	Profiles     map[string]*Profile     `json:"profiles,omitempty"`
+	Species      map[string]*SpeciesStat `json:"species,omitempty"`
+	Bosses       []BossFight             `json:"bosses,omitempty"`
+	Wall         *Wall                   `json:"wall,omitempty"`
+	LastWall     *Wall                   `json:"lastWall,omitempty"`
+	Trophies     map[string]*Trophy      `json:"trophies,omitempty"`
+	Decoys       map[string]*DecoyStat   `json:"decoys,omitempty"`
+	MazePages    int                     `json:"mazePages,omitempty"`
+	Reports      int                     `json:"reports,omitempty"`
+	ReportDay    string                  `json:"reportDay,omitempty"`
+	ReportsToday int                     `json:"reportsToday,omitempty"`
 }
 
 type Geo struct {
@@ -189,6 +198,8 @@ type brain struct {
 	bestiaryDirty bool
 	decoysDirty   bool
 	wallDirty     bool
+	families      []*Family
+	familiesJSON  string
 }
 
 func newBrain(cfg config) *brain {
@@ -373,8 +384,11 @@ func (b *brain) emit(ev Event) {
 		g = Geo{CC: "??", Name: "Unknown"}
 	}
 	ev.CC, ev.Country, ev.Lat, ev.Lon = g.CC, g.Name, g.Lat, g.Lon
-	if p := b.S.Profiles[ev.IP]; p != nil && g.CC != "??" {
-		p.CC, p.Country = g.CC, g.Name
+	if p := b.S.Profiles[ev.IP]; p != nil {
+		if g.CC != "??" {
+			p.CC, p.Country = g.CC, g.Name
+		}
+		p.beat(ev.T, ev.Msg)
 	}
 	b.tlRecord(ev)
 	b.S.Stages[ev.Stage-1]++
@@ -616,6 +630,9 @@ func (b *brain) onShell(line string) {
 	case "Stateless":
 		if e.User != "" {
 			b.bestLogin(ip, e.User, e.Password, e.Client)
+			if e.Protocol == "TELNET" {
+				b.profile(ip).Tags["iot"] = true
+			}
 			b.event(2, ip, fmt.Sprintf("tries login %s / %s", cut(e.User, 20), cut(e.Password, 20)))
 		}
 	case "Start":
@@ -786,6 +803,11 @@ func (b *brain) ban(ip, reason string) {
 		return
 	}
 	log.Printf("ban sent: %s (%s)", ip, reason)
+	if b.cfg.AbuseAuto && b.cfg.AbuseKey != "" {
+		if _, err := b.report(ip, true); err != nil {
+			log.Printf("auto report %s: %v", ip, err)
+		}
+	}
 }
 
 func (b *brain) pollDecisions() {
@@ -888,8 +910,8 @@ func (b *brain) routes() http.Handler {
 				"seconds": b.S.Seconds, "bans": b.S.Bans, "ai": b.S.AI, "stages": b.S.Stages,
 				"countries": b.S.Countries, "community": b.S.Community, "now": b.nowOpen(), "version": version,
 				"game": b.gameView(), "bestiary": b.bestiaryView(public), "walls": b.wallsView(public), "public": public,
-				"decoys": b.decoysView(),
-				"home":   map[string]any{"lat": b.cfg.HomeLat, "lon": b.cfg.HomeLon, "name": b.cfg.NodeName},
+				"decoys": b.decoysView(), "families": familiesView(b.families, public),
+				"home": map[string]any{"lat": b.cfg.HomeLat, "lon": b.cfg.HomeLon, "name": b.cfg.NodeName},
 			}
 			if public {
 				feed := make([]Event, len(b.S.Feed))
@@ -908,6 +930,7 @@ func (b *brain) routes() http.Handler {
 		}
 	}
 	mux.HandleFunc("/api/state", auth(state(false)))
+	b.intelRoutes(mux, auth)
 	mux.HandleFunc("/api/events", auth(b.stream(false)))
 	publicOn := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -1044,6 +1067,8 @@ func main() {
 	go b.pollDecisions()
 	every(10*time.Second, b.pollDecisions)
 	every(30*time.Second, b.save)
+	b.familiesTick()
+	every(30*time.Second, b.familiesTick)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)

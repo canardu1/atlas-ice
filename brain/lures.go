@@ -48,6 +48,8 @@ type RansomNote struct {
 	T       string `json:"t"`
 }
 
+var reMinerImage = regexp.MustCompile(`(?i)xmrig|miner|monero|xmr|stratum|kinsing|kdevtmpfsi|c3pool|nanopool|supportxmr`)
+
 var reEmail = regexp.MustCompile(`[\w.+-]+@[\w-]+\.[\w.-]+`)
 
 func (b *brain) lureBan(ip, reason string) {
@@ -94,6 +96,7 @@ func (b *brain) onLure(line string) {
 		p.Logins++
 		parts := strings.SplitN(d, " (try ", 2)
 		p.Passwords = addUnique(p.Passwords, cut(parts[0], 40), 6)
+		p.trackPass(parts[0])
 		if up := strings.SplitN(parts[0], " / ", 2); len(up) == 2 {
 			b.wallPassword(up[1])
 		}
@@ -152,6 +155,7 @@ func (b *brain) onLure(line string) {
 	case "redis/cmd":
 		p.Cmds++
 		p.Sample = addUnique(p.Sample, "redis> "+cut(d, 100), 6)
+		p.trackCmd("redis> " + d)
 	case "eth/rpc":
 		if p.EthProbe == 0 {
 			b.event(2, ip, "probed the Ethereum node ("+cut(d, 30)+")")
@@ -212,6 +216,68 @@ func (b *brain) onLure(line string) {
 		if n == 1 || n%10 == 0 {
 			b.event(2, ip, fmt.Sprintf("AI agent is %d steps deep in the token burner", n))
 		}
+	case "docker/probe":
+		if p.DockerProbe == 0 {
+			b.event(2, ip, "found the open Docker API")
+		}
+		p.DockerProbe++
+	case "docker/list":
+		b.event(2, ip, "listed the "+cut(d, 20)+" on the fake Docker")
+	case "docker/pull":
+		p.Tags["hijacker"] = true
+		p.Images = addUnique(p.Images, cut(d, 80), 8)
+		if reMinerImage.MatchString(d) {
+			p.Tags["miner"] = true
+		}
+		p.Sample = addUnique(p.Sample, "docker pull "+cut(d, 90), 6)
+		p.trackCmd("docker pull " + d)
+		b.addXP("lures", 20)
+		b.event(2, ip, "is pulling "+cut(d, 50)+" on the fake Docker: it will never finish")
+	case "docker/create":
+		parts := strings.SplitN(d, " | ", 3)
+		for len(parts) < 3 {
+			parts = append(parts, "")
+		}
+		image, cmd, flags := parts[0], parts[1], parts[2]
+		p.Tags["hijacker"] = true
+		g.Docker++
+		if image != "" {
+			p.Images = addUnique(p.Images, image, 8)
+		}
+		if reMinerImage.MatchString(d) {
+			p.Tags["miner"] = true
+		}
+		if flags != "" {
+			p.Tags["squatter"] = true // a privileged container or the host's disk: a container escape
+		}
+		p.Cmds++
+		p.Sample = addUnique(p.Sample, "docker run "+cut(image+" "+cmd, 100), 6)
+		p.trackCmd("docker run " + image + " " + cmd)
+		for _, s := range species {
+			if s.Re != nil && s.Re.MatchString(cmd) {
+				p.Tags[s.ID] = true
+			}
+		}
+		b.addXP("lures", 40)
+		if g.Docker == 1 {
+			b.toast("heist", "Container hijack", "Someone tried to run a container on the fake Docker", 40)
+		}
+		msg := "created a container from " + cut(image, 40)
+		if flags != "" {
+			msg += " (" + cut(flags, 40) + ": a container escape)"
+		}
+		b.event(2, ip, msg)
+		b.checkAchievements()
+		b.lureBan(ip, "Docker API abuse")
+	case "docker/start":
+		b.event(2, ip, "started its container on the fake Docker: nothing will run")
+	case "docker/exec":
+		p.Cmds++
+		p.trackCmd("docker exec " + d)
+		p.Sample = addUnique(p.Sample, "docker exec "+cut(d, 100), 6)
+		b.event(2, ip, "docker exec "+cut(d, 70))
+	case "docker/delete":
+		b.event(2, ip, "deleted a container on the fake Docker")
 	case "vector/probe":
 		b.event(2, ip, "found the open vector database")
 	case "vector/list":
@@ -225,7 +291,7 @@ func (b *brain) onLure(line string) {
 		return
 	}
 	big := map[string]bool{"ollama/prompt": true, "gateway/key": true, "canary/checkin": true, "vector/dump": true, "vector/delete": true,
-		"agentbait/endpoint": true, "burner/step": true}[e.Trap+"/"+e.Action] || map[string]bool{"wp/login": true, "bait/file": true, "es/ransom": true, "redis/ransom": true, "redis/config": true,
+		"agentbait/endpoint": true, "burner/step": true, "docker/pull": true, "docker/create": true, "docker/exec": true}[e.Trap+"/"+e.Action] || map[string]bool{"wp/login": true, "bait/file": true, "es/ransom": true, "redis/ransom": true, "redis/config": true,
 		"redis/payload": true, "redis/module": true, "eth/heist": true, "eth/unlock": true, "es/delete": true}[e.Trap+"/"+e.Action]
 	extra := 0
 	tile := e.Trap
@@ -249,6 +315,7 @@ func (b *brain) onMCP(ip, call string) {
 	p.Tags["agent"] = true
 	p.Cmds++
 	p.Sample = addUnique(p.Sample, cut(tool+" "+args, 120), 6)
+	p.trackCmd("mcp> " + tool + " " + args)
 	g := b.game()
 	g.Agents++
 	b.addXP("lures", 50)

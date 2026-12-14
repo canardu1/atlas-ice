@@ -1,0 +1,584 @@
+package main
+
+// Intelligence on the attackers: a timeline and a command log per attacker, botnet
+// families (attackers that share a dropper, a password list, a script or an image),
+// the dossier of one attacker, and reports to AbuseIPDB.
+
+import (
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Beat is one line of an attacker's timeline.
+type Beat struct {
+	T   string `json:"t"`
+	Msg string `json:"msg"`
+}
+
+// ---------- per-attacker records ----------
+
+func (p *Profile) beat(t, msg string) {
+	if n := len(p.Timeline); n > 0 && p.Timeline[n-1].Msg == msg {
+		p.Timeline[n-1].T = t
+		return
+	}
+	p.Timeline = append(p.Timeline, Beat{T: t, Msg: cut(msg, 160)})
+	if len(p.Timeline) > 80 {
+		p.Timeline = p.Timeline[len(p.Timeline)-80:]
+	}
+}
+
+var reURLHost = regexp.MustCompile(`(?i)\b(?:https?|ftp|tftp)://([a-z0-9.-]+|\[[0-9a-f:]+\])`)
+var reTftpHost = regexp.MustCompile(`(?i)\btftp\b[^;|&]*?\s((?:\d{1,3}\.){3}\d{1,3})\b`)
+
+// trackCmd keeps the attacker's commands in order and the hosts it downloads from.
+func (p *Profile) trackCmd(cmd string) {
+	cmd = cut(cmd, 200)
+	if n := len(p.Cmdlog); n == 0 || p.Cmdlog[n-1] != cmd {
+		p.Cmdlog = append(p.Cmdlog, cmd)
+		if len(p.Cmdlog) > 80 {
+			p.Cmdlog = p.Cmdlog[len(p.Cmdlog)-80:]
+		}
+	}
+	var hosts []string
+	for _, m := range reURLHost.FindAllStringSubmatch(cmd, -1) {
+		hosts = append(hosts, m[1])
+	}
+	for _, m := range reTftpHost.FindAllStringSubmatch(cmd, -1) {
+		hosts = append(hosts, m[1])
+	}
+	for _, h := range hosts {
+		h = strings.ToLower(strings.Trim(h, "[]"))
+		if ip := net.ParseIP(h); h == "localhost" || (ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified())) {
+			continue // our own breadcrumbs, or nothing
+		}
+		p.Hosts = addUnique(p.Hosts, h, 12)
+	}
+}
+
+func (p *Profile) trackPass(userPass string) {
+	p.Passlog = addUnique(p.Passlog, cut(userPass, 60), 60)
+}
+
+// ---------- botnet families ----------
+
+type Family struct {
+	ID        string           `json:"id"`
+	Name      string           `json:"name"`
+	Size      int              `json:"size"`
+	Countries int              `json:"countries"`
+	First     string           `json:"first"`
+	Last      string           `json:"last"`
+	Traits    []FamilyTrait    `json:"traits"`
+	Members   []map[string]any `json:"members"`
+}
+
+type FamilyTrait struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value,omitempty"`
+	N     int    `json:"n"`
+}
+
+var familyAdj = []string{"Crimson", "Rusty", "Hollow", "Silent", "Feral", "Neon", "Cobalt", "Grim", "Static", "Molten", "Pale", "Hungry", "Toxic", "Frozen", "Shadow", "Iron"}
+var familyNoun = []string{"Hydra", "Swarm", "Locust", "Kraken", "Jackal", "Hive", "Wraith", "Mantis", "Viper", "Golem", "Leech", "Raven", "Lamprey", "Spider", "Ghoul", "Wasp"}
+
+var reDigits = regexp.MustCompile(`[0-9]+`)
+
+// base images everyone pulls say nothing about who pulled them
+var reBaseImage = regexp.MustCompile(`^(?:docker\.io/)?(?:library/)?(?:alpine|ubuntu|debian|busybox|centos|fedora|nginx|python|node|golang)(?::[\w.-]+)?$`)
+
+// keys lists the fingerprints of one attacker. Two attackers that share one are kin.
+func familyKeys(p *Profile) []string {
+	var k []string
+	for _, h := range p.Hosts {
+		k = append(k, "host:"+h)
+	}
+	for _, pw := range p.Passlog {
+		k = append(k, "pw:"+pw)
+	}
+	if len(p.Cmdlog) >= 3 {
+		var norm []string
+		for _, c := range p.Cmdlog[:3] {
+			norm = append(norm, reDigits.ReplaceAllString(reURLHost.ReplaceAllString(c, "URL"), "0"))
+		}
+		k = append(k, "script:"+strings.Join(norm, " ⏎ "))
+	}
+	for _, im := range p.Images {
+		if !reBaseImage.MatchString(im) {
+			k = append(k, "image:"+im)
+		}
+	}
+	return k
+}
+
+func (b *brain) computeFamilies() []*Family {
+	var ps []*Profile
+	for _, p := range b.S.Profiles {
+		ps = append(ps, p)
+	}
+	sort.Slice(ps, func(i, j int) bool { return ps[i].IP < ps[j].IP })
+	keysOf := make([][]string, len(ps))
+	freq := map[string]int{}
+	withTraits := 0
+	for i, p := range ps {
+		keysOf[i] = familyKeys(p)
+		if len(keysOf[i]) > 0 {
+			withTraits++
+		}
+		for _, k := range keysOf[i] {
+			freq[k]++
+		}
+	}
+	// a key shared by too many attackers says nothing (everyone tries root / 123456)
+	limit := withTraits / 8
+	if limit < 3 {
+		limit = 3
+	}
+	useful := func(k string) bool {
+		n := freq[k]
+		if n < 2 {
+			return false
+		}
+		if strings.HasPrefix(k, "pw:") {
+			return n <= limit
+		}
+		return n <= withTraits*2/5 || withTraits < 6
+	}
+	parent := make([]int, len(ps))
+	for i := range parent {
+		parent[i] = i
+	}
+	var find func(int) int
+	find = func(x int) int {
+		for parent[x] != x {
+			parent[x] = parent[parent[x]]
+			x = parent[x]
+		}
+		return x
+	}
+	owner := map[string]int{}
+	for i, ks := range keysOf {
+		for _, k := range ks {
+			if !useful(k) {
+				continue
+			}
+			if j, ok := owner[k]; ok {
+				parent[find(i)] = find(j)
+			} else {
+				owner[k] = i
+			}
+		}
+	}
+	groups := map[int][]int{}
+	for i := range ps {
+		groups[find(i)] = append(groups[find(i)], i)
+	}
+	for _, p := range ps {
+		p.Family = ""
+	}
+	var out []*Family
+	for _, idx := range groups {
+		if len(idx) < 2 {
+			continue
+		}
+		shared := map[string]int{}
+		for _, i := range idx {
+			for _, k := range keysOf[i] {
+				if useful(k) {
+					shared[k]++
+				}
+			}
+		}
+		anchor := ""
+		for k, n := range shared {
+			if n >= 2 && (anchor == "" || n > shared[anchor] || (n == shared[anchor] && k < anchor)) {
+				anchor = k
+			}
+		}
+		h := fnv.New32a()
+		h.Write([]byte(anchor))
+		sum := h.Sum32()
+		f := &Family{ID: fmt.Sprintf("%08x", sum), Name: familyAdj[sum%16] + " " + familyNoun[(sum/16)%16], Size: len(idx)}
+		cc := map[string]bool{}
+		for _, i := range idx {
+			p := ps[i]
+			p.Family = f.Name
+			cc[p.CC] = true
+			if f.First == "" || p.First < f.First {
+				f.First = p.First
+			}
+			if p.Last > f.Last {
+				f.Last = p.Last
+			}
+		}
+		f.Countries = len(cc)
+		for k, n := range shared {
+			if n < 2 {
+				continue
+			}
+			kind, val, _ := strings.Cut(k, ":")
+			f.Traits = append(f.Traits, FamilyTrait{Kind: kind, Value: val, N: n})
+		}
+		sort.Slice(f.Traits, func(i, j int) bool {
+			if f.Traits[i].N != f.Traits[j].N {
+				return f.Traits[i].N > f.Traits[j].N
+			}
+			return f.Traits[i].Kind+f.Traits[i].Value < f.Traits[j].Kind+f.Traits[j].Value
+		})
+		if len(f.Traits) > 6 {
+			f.Traits = f.Traits[:6]
+		}
+		sort.Slice(idx, func(a, c int) bool { return ps[idx[a]].Last > ps[idx[c]].Last })
+		for _, i := range idx {
+			p := ps[i]
+			d := speciesByID(p.Species)
+			f.Members = append(f.Members, map[string]any{"ip": p.IP, "name": p.Name, "species": d.Name, "speciesId": d.ID, "rarity": d.Rarity, "cc": p.CC, "country": p.Country})
+		}
+		out = append(out, f)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Size != out[j].Size {
+			return out[i].Size > out[j].Size
+		}
+		return out[i].Last > out[j].Last
+	})
+	if len(out) > 12 {
+		out = out[:12]
+	}
+	return out
+}
+
+var traitLabel = map[string]string{"host": "same dropper host", "pw": "same rare password", "script": "same opening script", "image": "same Docker image"}
+
+func familiesView(fs []*Family, public bool) []map[string]any {
+	out := make([]map[string]any, 0, len(fs))
+	for _, f := range fs {
+		var traits []map[string]any
+		for _, t := range f.Traits {
+			tr := map[string]any{"kind": t.Kind, "label": traitLabel[t.Kind], "n": t.N}
+			if !public {
+				tr["value"] = t.Value
+			} else if t.Kind == "image" {
+				tr["value"] = sanitize(t.Value)
+			}
+			traits = append(traits, tr)
+		}
+		var members []map[string]any
+		for i, m := range f.Members {
+			if i == 40 {
+				break
+			}
+			c := map[string]any{}
+			for k, v := range m {
+				c[k] = v
+			}
+			if public {
+				c["ip"] = maskIP(fmt.Sprint(m["ip"]))
+			}
+			members = append(members, c)
+		}
+		out = append(out, map[string]any{"id": f.ID, "name": f.Name, "size": f.Size, "countries": f.Countries, "first": f.First, "last": f.Last,
+			"traits": traits, "members": members})
+	}
+	return out
+}
+
+func (b *brain) familiesTick() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	fs := b.computeFamilies()
+	j, _ := json.Marshal(fs)
+	if string(j) == b.familiesJSON {
+		return
+	}
+	known := map[string]bool{}
+	for _, f := range b.families {
+		known[f.ID] = true
+	}
+	if b.families != nil {
+		for _, f := range fs {
+			if !known[f.ID] && f.Size >= 3 {
+				b.toast("species", "New botnet family", fmt.Sprintf("%s: %d attackers working together", f.Name, f.Size), 0)
+			}
+		}
+	}
+	b.families, b.familiesJSON = fs, string(j)
+	b.broadcast("families", familiesView(fs, false), familiesView(fs, true))
+}
+
+// ---------- dossier ----------
+
+func (b *brain) findProfile(ip string) *Profile {
+	if p := b.S.Profiles[ip]; p != nil {
+		return p
+	}
+	for _, t := range b.S.Trophies {
+		if t.IP == ip {
+			p := t.Profile
+			return &p
+		}
+	}
+	return nil
+}
+
+func (b *brain) dossier(ip string) map[string]any {
+	p := b.findProfile(ip)
+	if p == nil {
+		return nil
+	}
+	d := speciesByID(p.Species)
+	pw := p.Passlog
+	if len(pw) == 0 {
+		pw = p.Passwords
+	}
+	cmds := p.Cmdlog
+	if len(cmds) == 0 {
+		cmds = p.Sample
+	}
+	var tags []string
+	for t, on := range p.Tags {
+		if s := speciesByID(t); on && s.ID == t {
+			tags = append(tags, s.Name)
+		}
+	}
+	sort.Strings(tags)
+	tl := make([]Beat, len(p.Timeline))
+	for i, x := range p.Timeline {
+		tl[len(tl)-1-i] = x
+	}
+	out := map[string]any{"ip": p.IP, "name": p.Name, "species": d.Name, "speciesId": d.ID, "rarity": d.Rarity, "desc": d.Desc,
+		"country": p.Country, "cc": p.CC, "first": p.First, "last": p.Last, "traps": p.Traps, "tarpitSec": p.TarpitSec,
+		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": cmds, "hosts": p.Hosts, "images": p.Images,
+		"client": p.Client, "tags": tags, "timeline": tl, "banned": b.banned[ip] || b.pushed[ip],
+		"reported": p.Reported, "abuseScore": p.AbuseScore, "node": b.cfg.NodeName}
+	if p.Family != "" {
+		for _, f := range b.families {
+			if f.Name == p.Family {
+				var peers []string
+				for _, m := range f.Members {
+					if s := fmt.Sprint(m["ip"]); s != ip && len(peers) < 12 {
+						peers = append(peers, s)
+					}
+				}
+				out["family"] = map[string]any{"name": f.Name, "size": f.Size, "peers": peers}
+			}
+		}
+	}
+	cats, comment := abuseReport(p)
+	var catNames []string
+	for _, c := range cats {
+		catNames = append(catNames, abuseCatName[c])
+	}
+	out["abuse"] = map[string]any{"enabled": b.cfg.AbuseKey != "", "categories": catNames, "comment": comment}
+	return out
+}
+
+// ---------- AbuseIPDB ----------
+
+var abuseCatName = map[int]string{14: "Port Scan", 15: "Hacking", 18: "Brute-Force", 19: "Bad Web Bot", 20: "Exploited Host", 21: "Web App Attack", 22: "SSH", 23: "IoT Targeted"}
+
+// abuseReport builds the categories and the comment of a report from what the attacker
+// did. The comment is written by us, never copied from the attacker, and names no host.
+func abuseReport(p *Profile) ([]int, string) {
+	cat := map[int]bool{}
+	var did []string
+	if p.Logins > 0 {
+		cat[18] = true
+		if p.Tags["iot"] {
+			cat[23] = true
+			did = append(did, fmt.Sprintf("Telnet brute force (%d login attempts)", p.Logins))
+		} else {
+			cat[22] = true
+			did = append(did, fmt.Sprintf("SSH brute force (%d login attempts)", p.Logins))
+		}
+	} else if p.TarpitSec > 0 || p.Traps > 0 {
+		cat[14], cat[22] = true, true
+		did = append(did, "SSH scanning")
+	}
+	if p.Cmds > 0 {
+		cat[15] = true
+		did = append(did, fmt.Sprintf("%d command%s in a honeypot", p.Cmds, map[bool]string{true: "s"}[p.Cmds != 1]))
+	}
+	add := func(tag string, cats []int, what string) {
+		if p.Tags[tag] {
+			for _, c := range cats {
+				cat[c] = true
+			}
+			did = append(did, what)
+		}
+	}
+	add("miner", []int{15, 20}, "tried to install a cryptominer")
+	add("botnet", []int{15, 20}, "tried to recruit the host into a botnet")
+	add("dropper", []int{15}, "downloaded and ran a payload")
+	add("squatter", []int{15}, "tried to plant persistence")
+	add("thief", []int{15}, "went for credentials")
+	add("eraser", []int{15}, "tried to erase logs")
+	add("hijacker", []int{15, 20}, "abused an exposed Docker API")
+	add("hammer", []int{18, 21}, "WordPress login brute force")
+	add("secrets", []int{21}, "probed for .env and config files")
+	add("crawler", []int{19}, "aggressive crawling")
+	add("ransom", []int{15}, "wiped a database and left a ransom note")
+	add("heist", []int{15}, "tried to drain an Ethereum wallet")
+	add("llmjacker", []int{15}, "tried to steal AI compute or use a stolen AI key")
+	add("raider", []int{15}, "dumped a vector database")
+	add("aiop", []int{15}, "attack driven by an AI agent")
+	add("agent", []int{15}, "AI agent abusing MCP tools")
+	if len(cat) == 0 {
+		cat[15] = true
+		did = append(did, "hit a honeypot")
+	}
+	var cats []int
+	for c := range cat {
+		cats = append(cats, c)
+	}
+	sort.Ints(cats)
+	comment := "Honeypot (ATLAS//ICE): " + strings.Join(did, "; ") + "."
+	if len(comment) > 1000 {
+		comment = comment[:1000]
+	}
+	return cats, comment
+}
+
+var abuseClient = &http.Client{Timeout: 20 * time.Second}
+
+// report sends one attacker to AbuseIPDB. auto reports respect a daily cap.
+func (b *brain) report(ip string, auto bool) (int, error) {
+	b.mu.Lock()
+	if b.cfg.AbuseKey == "" {
+		b.mu.Unlock()
+		return 0, fmt.Errorf("AbuseIPDB is not configured: set ABUSEIPDB_KEY")
+	}
+	parsed := net.ParseIP(ip)
+	if parsed == nil || parsed.IsPrivate() || parsed.IsLoopback() || b.allowed(ip) {
+		b.mu.Unlock()
+		return 0, fmt.Errorf("this address is not reportable")
+	}
+	p := b.findProfile(ip)
+	if p == nil {
+		b.mu.Unlock()
+		return 0, fmt.Errorf("unknown attacker")
+	}
+	if t, err := time.Parse(time.RFC3339, p.Reported); err == nil {
+		wait := 16 * time.Minute // AbuseIPDB refuses the same address twice within 15 minutes
+		if auto {
+			wait = 24 * time.Hour
+		}
+		if time.Since(t) < wait {
+			b.mu.Unlock()
+			return 0, fmt.Errorf("already reported %s", ago(t))
+		}
+	}
+	day := time.Now().UTC().Format("2006-01-02")
+	if b.S.ReportDay != day {
+		b.S.ReportDay, b.S.ReportsToday = day, 0
+	}
+	if auto && b.S.ReportsToday >= b.cfg.AbuseDaily {
+		b.mu.Unlock()
+		return 0, fmt.Errorf("daily report cap reached")
+	}
+	b.S.ReportsToday++
+	cats, comment := abuseReport(p)
+	b.mu.Unlock()
+
+	var cs []string
+	for _, c := range cats {
+		cs = append(cs, strconv.Itoa(c))
+	}
+	form := url.Values{"ip": {ip}, "categories": {strings.Join(cs, ",")}, "comment": {comment}}
+	req, _ := http.NewRequest("POST", env("ABUSEIPDB_URL", "https://api.abuseipdb.com/api/v2/report"), strings.NewReader(form.Encode()))
+	req.Header.Set("Key", b.cfg.AbuseKey)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := abuseClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	var j struct {
+		Data struct {
+			Score int `json:"abuseConfidenceScore"`
+		} `json:"data"`
+		Errors []struct {
+			Detail string `json:"detail"`
+		} `json:"errors"`
+	}
+	json.Unmarshal(body, &j)
+	if resp.StatusCode >= 300 {
+		msg := fmt.Sprintf("AbuseIPDB answered %d", resp.StatusCode)
+		if len(j.Errors) > 0 {
+			msg += ": " + cut(j.Errors[0].Detail, 160)
+		}
+		return 0, fmt.Errorf("%s", msg)
+	}
+	b.mu.Lock()
+	if p := b.S.Profiles[ip]; p != nil {
+		p.Reported, p.AbuseScore = time.Now().UTC().Format(time.RFC3339), j.Data.Score
+	}
+	b.S.Reports++
+	how := "reported to AbuseIPDB"
+	if auto {
+		how = "reported to AbuseIPDB automatically"
+	}
+	b.event(3, ip, fmt.Sprintf("%s (confidence %d%%)", how, j.Data.Score))
+	b.mu.Unlock()
+	log.Printf("reported %s to AbuseIPDB (score %d)", ip, j.Data.Score)
+	return j.Data.Score, nil
+}
+
+func ago(t time.Time) string {
+	d := time.Since(t)
+	switch {
+	case d < 90*time.Second:
+		return "just now"
+	case d < 90*time.Minute:
+		return fmt.Sprintf("%d min ago", int(d.Minutes()))
+	default:
+		return fmt.Sprintf("%d h ago", int(d.Hours()))
+	}
+}
+
+// ---------- HTTP ----------
+
+func (b *brain) intelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
+	mux.HandleFunc("/api/dossier", auth(func(w http.ResponseWriter, r *http.Request) {
+		b.mu.Lock()
+		d := b.dossier(r.URL.Query().Get("ip"))
+		j, _ := json.Marshal(d)
+		b.mu.Unlock()
+		w.Header().Set("content-type", "application/json")
+		w.Header().Set("cache-control", "no-store")
+		if d == nil {
+			w.WriteHeader(http.StatusNotFound)
+		}
+		w.Write(j)
+	}))
+	mux.HandleFunc("/api/report", auth(func(w http.ResponseWriter, r *http.Request) {
+		// POST with a custom header: a page on another site cannot send this without a CORS preflight we never answer
+		if r.Method != http.MethodPost || r.Header.Get("X-Atlas") != "1" {
+			http.Error(w, "use POST from the dashboard", http.StatusMethodNotAllowed)
+			return
+		}
+		var q struct{ IP string }
+		json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q)
+		score, err := b.report(strings.TrimSpace(q.IP), false)
+		w.Header().Set("content-type", "application/json")
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]any{"error": err.Error()})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "score": score})
+	}))
+}

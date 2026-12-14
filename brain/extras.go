@@ -36,6 +36,16 @@ type Profile struct {
 	EthProbe  int             `json:"ethProbe,omitempty"`
 	Tags      map[string]bool `json:"tags"`
 	Counted   map[string]bool `json:"counted"`
+
+	Timeline    []Beat   `json:"timeline,omitempty"`
+	Cmdlog      []string `json:"cmdlog,omitempty"`
+	Passlog     []string `json:"passlog,omitempty"`
+	Hosts       []string `json:"hosts,omitempty"`
+	Images      []string `json:"images,omitempty"`
+	Family      string   `json:"family,omitempty"`
+	Reported    string   `json:"reported,omitempty"`
+	AbuseScore  int      `json:"abuseScore,omitempty"`
+	DockerProbe int      `json:"dockerProbe,omitempty"`
 }
 
 type SpeciesStat struct {
@@ -57,6 +67,7 @@ var species = []speciesDef{
 	{"ransom", "Ransomer", "epic", "Leaves ransom notes in empty databases", nil},
 	{"heist", "Heist Crew", "epic", "Tried to drain an unlocked wallet", nil},
 	{"prompt", "Prompt Whisperer", "epic", "Tried to talk the AI out of its role", nil},
+	{"hijacker", "Container Hijacker", "rare", "Took over the open Docker API", nil},
 	{"eraser", "Trace Eraser", "rare", "Covers its tracks", regexp.MustCompile(`(?i)history -c|unset histfile|histfile=/dev/null|rm -rf /var/log|shred |> ?/var/log`)},
 	{"squatter", "Squatter", "rare", "Wants to move in for good", regexp.MustCompile(`(?i)crontab|authorized_keys|useradd|adduser|chpasswd|rc\.local|systemctl enable|\.bashrc`)},
 	{"thief", "Credential Thief", "rare", "Goes straight for passwords and keys", regexp.MustCompile(`(?i)/etc/shadow|/etc/passwd|id_rsa|\.ssh/|bank_credentials|wallet|\.env\b|\.aws|\.git-credentials`)},
@@ -209,6 +220,7 @@ func (b *brain) bestLogin(ip, user, pass, client string) {
 		p.Client = cut(client, 60)
 	}
 	p.Passwords = addUnique(p.Passwords, cut(user+" / "+pass, 40), 6)
+	p.trackPass(user + " / " + pass)
 	if p.Logins >= 5 {
 		p.Tags["sprayer"] = true
 	}
@@ -221,6 +233,7 @@ func (b *brain) bestCommand(ip, cmd string, injection bool) {
 	p := b.profile(ip)
 	p.Cmds++
 	p.Sample = addUnique(p.Sample, cut(cmd, 120), 6)
+	p.trackCmd(cmd)
 	for _, s := range species {
 		if s.Re != nil && s.Re.MatchString(cmd) {
 			p.Tags[s.ID] = true
@@ -297,6 +310,7 @@ func (b *brain) trophies(p *Profile) {
 		snap.Passwords = append([]string(nil), p.Passwords...)
 		snap.Sample = append([]string(nil), p.Sample...)
 		snap.Tags, snap.Counted = nil, nil
+		snap.Timeline, snap.Cmdlog, snap.Passlog = nil, nil, nil
 		won := time.Now().UTC().Format(time.RFC3339)
 		if t != nil && t.IP == p.IP {
 			won = t.Won // same champion, better numbers

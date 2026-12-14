@@ -10,7 +10,8 @@
 #
 # Settings can also be passed as environment variables (sudo -E or VAR=x before bash):
 #   TARPIT_PORT SHELL_PORT ALLOWLIST DASH_DOMAIN NODE_NAME AUTO_UPDATE QUICKSAND TARPIT_BAN
-#   LURES (comma list of maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait or none) BAIT_DOMAINS LURE_BAN
+#   LURES (comma list of maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker or none) BAIT_DOMAINS LURE_BAN
+#   ABUSEIPDB_KEY (optional) ABUSEIPDB_AUTO (true|false)
 #   AI_PROVIDER (deepseek|openai|ollama|none) AI_MODEL OPEN_AI_SECRET_KEY (API key) OLLAMA_INSTALL (yes|no)
 set -Eeuo pipefail
 
@@ -21,7 +22,7 @@ LOGDIR=/var/log/atlas-ice
 STATE=/var/lib/atlas-ice
 SVC_USER=atlas-ice
 UNITS=(atlas-ice-tarpit atlas-ice-shell atlas-ice-brain)
-ALL_LURES="maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait"
+ALL_LURES="maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker"
 
 YES=0; UPGRADE=0; WANT_VERSION=""
 while [ $# -gt 0 ]; do
@@ -199,16 +200,16 @@ if [ "$AI_PROVIDER" = ollama ] && ! command -v ollama >/dev/null; then
 fi
 # ----- decoys
 D_LURES="${LURES:-$(getv LURES "$CONF")}"; D_LURES="${D_LURES:-$ALL_LURES}"
-ask LURES "Decoys to run: maze, wp, bait, es, eth, redis, telnet, mcp, ollama, vector, agentbait (comma separated, or none)" "$D_LURES"
+ask LURES "Decoys to run: maze, wp, bait, es, eth, redis, telnet, mcp, ollama, vector, agentbait, docker (comma separated, or none)" "$D_LURES"
 LURES="$(echo "$LURES" | tr -d ' ' | tr '[:upper:]' '[:lower:]')"; [ "$LURES" = none ] && LURES=""
 lure_port() { local v; v="$(getv "$1" "$CONF")"; printf -v "$1" '%s' "${!1:-${v:-$2}}"; }
 lure_port LURE_HTTP_PORT 8088; lure_port LURE_ES_PORT 9200; lure_port LURE_ETH_PORT 8545
 lure_port LURE_REDIS_PORT 6379; lure_port TELNET_PORT 23; lure_port MCP_PORT 8000
-lure_port LURE_OLLAMA_PORT 11434; lure_port LURE_VECTOR_PORT 6333
+lure_port LURE_OLLAMA_PORT 11434; lure_port LURE_VECTOR_PORT 6333; lure_port LURE_DOCKER_PORT 2375
 # a decoy whose port is taken by a real service is left out
 KEPT=""
 for l in ${LURES//,/ }; do
-  case "$l" in maze|wp|bait|agentbait) p=$LURE_HTTP_PORT ;; ollama) p=$LURE_OLLAMA_PORT ;; vector) p=$LURE_VECTOR_PORT ;; es) p=$LURE_ES_PORT ;; eth) p=$LURE_ETH_PORT ;;
+  case "$l" in maze|wp|bait|agentbait) p=$LURE_HTTP_PORT ;; ollama) p=$LURE_OLLAMA_PORT ;; vector) p=$LURE_VECTOR_PORT ;; docker) p=$LURE_DOCKER_PORT ;; es) p=$LURE_ES_PORT ;; eth) p=$LURE_ETH_PORT ;;
     redis) p=$LURE_REDIS_PORT ;; telnet) p=$TELNET_PORT ;; mcp) p=$MCP_PORT ;; *) warn "Unknown decoy: $l"; continue ;; esac
   if port_busy "$p" && ! ss -Hltnp "sport = :$p" 2>/dev/null | grep -qE 'atlas-ice|beelzebub'; then
     warn "Port $p is used by another service: leaving out the '$l' decoy."; continue
@@ -226,6 +227,15 @@ LURE_BAN="${LURE_BAN:-$(getv LURE_BAN "$CONF")}"; LURE_BAN="${LURE_BAN:-true}"
 BAIT_AWS_KEY_ID="${BAIT_AWS_KEY_ID:-$(getv BAIT_AWS_KEY_ID "$SECRETS")}"
 BAIT_AWS_SECRET="${BAIT_AWS_SECRET:-$(getv BAIT_AWS_SECRET "$SECRETS")}"
 BAIT_AI_KEY="${BAIT_AI_KEY:-$(getv BAIT_AI_KEY "$SECRETS")}"; BAIT_AI_KEY="${BAIT_AI_KEY:-sk-proj-$(rand 40)}"
+# ----- AbuseIPDB (optional): report attackers from their dossier, or automatically on ban
+D_ABUSE="${ABUSEIPDB_KEY:-$(getv ABUSEIPDB_KEY "$SECRETS")}"
+ask_secret ABUSEIPDB_KEY "AbuseIPDB API key, free at abuseipdb.com (empty = no reports)" "$D_ABUSE"
+D_AAUTO="${ABUSEIPDB_AUTO:-$(getv ABUSEIPDB_AUTO "$CONF")}"; D_AAUTO="${D_AAUTO:-false}"
+ABUSEIPDB_AUTO=false
+if [ -n "$ABUSEIPDB_KEY" ]; then
+  ask ABUSEIPDB_AUTO "Report every banned attacker to AbuseIPDB automatically (true/false)" "$D_AAUTO"
+fi
+ABUSEIPDB_DAILY="$(getv ABUSEIPDB_DAILY "$CONF")"; ABUSEIPDB_DAILY="${ABUSEIPDB_DAILY:-200}"
 
 if [ "$PLESK" -eq 1 ]; then
   ask DASH_DOMAIN "Plesk domain for the dashboard (must exist, HTTPS on; empty = none)" "$D_DOMAIN"
@@ -379,6 +389,9 @@ TELNET_PORT=$TELNET_PORT
 MCP_PORT=$MCP_PORT
 LURE_OLLAMA_PORT=$LURE_OLLAMA_PORT
 LURE_VECTOR_PORT=$LURE_VECTOR_PORT
+LURE_DOCKER_PORT=$LURE_DOCKER_PORT
+ABUSEIPDB_AUTO=$ABUSEIPDB_AUTO
+ABUSEIPDB_DAILY=$ABUSEIPDB_DAILY
 QUICKSAND=$QUICKSAND
 TARPIT_STEPS=$TARPIT_STEPS
 TARPIT_BAN=$TARPIT_BAN
@@ -407,6 +420,7 @@ CS_BOUNCER_KEY=$CS_BOUNCER_KEY
 BAIT_AWS_KEY_ID=$BAIT_AWS_KEY_ID
 BAIT_AWS_SECRET=$BAIT_AWS_SECRET
 BAIT_AI_KEY=$BAIT_AI_KEY
+ABUSEIPDB_KEY=$ABUSEIPDB_KEY
 EOF
 umask 022
 chown root:"$SVC_USER" "$CONF" "$SECRETS"; chmod 640 "$CONF"; chmod 600 "$SECRETS"
@@ -422,7 +436,7 @@ systemctl reload-or-restart crowdsec
 systemctl enable --now crowdsec-firewall-bouncer >/dev/null 2>&1 || true
 systemctl restart crowdsec-firewall-bouncer || warn "Firewall bouncer did not restart: check 'journalctl -u crowdsec-firewall-bouncer'."
 for u in "${UNITS[@]}"; do systemctl enable "$u" >/dev/null 2>&1; systemctl restart "$u"; done
-if lure_on maze || lure_on wp || lure_on bait || lure_on es || lure_on eth || lure_on redis || lure_on ollama || lure_on vector || lure_on agentbait; then
+if lure_on maze || lure_on wp || lure_on bait || lure_on es || lure_on eth || lure_on redis || lure_on ollama || lure_on vector || lure_on agentbait || lure_on docker; then
   systemctl enable atlas-ice-lures >/dev/null 2>&1; systemctl restart atlas-ice-lures
   UNITS+=(atlas-ice-lures)
 else

@@ -18,12 +18,12 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
                            internet
                               │
       ┌───────────────────────┼──────────────────────────────┐
-      │ :2222                 │ :2223 · :23 · :8000          │ :8088 · :9200 · :8545 · :6379
+      │ :2222                 │ :2223 · :23 · :8000          │ :8088 · :9200 · :8545 · :6379 · :2375 …
       ▼                       ▼                              ▼
    tarpit                  Beelzebub                       decoys
    endless banner,         AI shell, fake router,          maze, WordPress, bait files,
-   slower when they        fake MCP server                 Elasticsearch, Ethereum, Redis
-   come back
+   slower when they        fake MCP server                 Elasticsearch, Ethereum, Redis,
+   come back                                               Docker API, AI traps
       │ logs                  │ logs                         │ logs
       └───────────────────────┼──────────────────────────────┘
                               ▼
@@ -116,8 +116,9 @@ Besides the tarpit and the AI shell, ATLAS//ICE runs a set of decoys. The instal
 | `ollama` | 11434 | A "free GPU": an open Ollama with 70B models that answers one word every two seconds | The prompts they wanted to run on your GPU, *LLMjacker* cards |
 | `vector` | 6333 | An open vector database with `confidential_contracts`, `customer_emails` and `hr_reviews` | *Vector Raider* cards |
 | `agentbait` | 8088 | Files only AI agents read, hidden instructions, a token burner and a fake AI gateway (see below) | *AI Operator* cards |
+| `docker` | 2375 | An open Docker Engine API on a 32-core, 128 GB "server", the favourite target of cryptominer botnets. Every pull crawls and never finishes, every container is "created" and never runs | The images and commands they wanted to run, container-escape attempts, *Container Hijacker* cards |
 
-Nothing a bot sends is ever run or forwarded: the decoys only answer with canned data and write a log line. Bots that take a bait file, leave a ransom note, try to drain the wallet, use the Redis trick, call an MCP tool or hammer WordPress more than 10 times are banned (`LURE_BAN=false` to only watch).
+Nothing a bot sends is ever run or forwarded: the decoys only answer with canned data and write a log line. Bots that take a bait file, leave a ransom note, try to drain the wallet, use the Redis trick, run a container, call an MCP tool or hammer WordPress more than 10 times are banned (`LURE_BAN=false` to only watch).
 
 ## Traps for AI attackers
 
@@ -213,7 +214,7 @@ Defending a server is more fun as a game. Every bot that falls into a trap earns
 | A weekly challenge | 200 to 400 |
 
 - **Levels and ranks**: from *Script Kiddie Hunter* through *Packet Ghoul*, *Ghost Operator* and *ICE Architect* to *Black Ice*.
-- **22 achievements**, such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials), *Not today* (a prompt injection blocked by the AI shell) and *Night shift* (100 attacks between 3 and 6 am). Locked ones show how far you are.
+- **23 achievements**, such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials), *Not today* (a prompt injection blocked by the AI shell) and *Night shift* (100 attacks between 3 and 6 am). Locked ones show how far you are.
 - **Three weekly challenges**, rotating every Monday, and a daily streak.
 - **Notifications** when you unlock an achievement, finish a challenge or level up.
 
@@ -246,11 +247,11 @@ Every attacker becomes a collectible card, with a generated name such as *Hungry
 |--------|---------|
 | Legendary | AI Operator, Human Operator, Rogue Agent |
 | Epic | Ransomer, Heist Crew, Prompt Whisperer |
-| Rare | Trace Eraser, Squatter, Credential Thief, Secret Hunter, LLMjacker, Vector Raider |
+| Rare | Container Hijacker, Trace Eraser, Squatter, Credential Thief, Secret Hunter, LLMjacker, Vector Raider |
 | Uncommon | Crypto Miner, Botnet Recruiter, Tarpit Sleeper, Maze Crawler |
 | Common | Dropper, Recon Drone, Login Hammer, Password Sprayer, Door Knocker |
 
-An attacker that does several things counts for every species it shows; its card wears the rarest. Each new species earns XP, and finding 8 of the 21 unlocks *Zoologist*.
+An attacker that does several things counts for every species it shows; its card wears the rarest. Each new species earns XP, and finding 8 of the 22 unlocks *Zoologist*.
 
 Thousands of bots pass through every week, so the bestiary keeps counts, not every bot:
 
@@ -258,7 +259,46 @@ Thousands of bots pass through every week, so the bestiary keeps counts, not eve
 - **Latest cards**: the 24 most recent attackers that did something worth a card. The plain door knockers, the vast majority, only add to the count.
 - The brain keeps at most 300 cards, so memory and the state file stay small.
 
-![The bestiary: 21 species to discover, the trophy case and the latest attacker cards](docs/images/bestiary.png)
+![The bestiary: 22 species to discover, the trophy case and the latest attacker cards](docs/images/bestiary.png)
+
+## Botnet families
+
+Bots rarely work alone: the same crew hits you from dozens of infected machines. Every 30 seconds the brain links the attackers that share a fingerprint:
+
+- the same **dropper host** in their `wget`/`curl`/`tftp` commands;
+- the same **rare password** (passwords everyone tries, like `123456`, don't count);
+- the same **opening script**: their first three commands, with numbers and links ignored;
+- the same **Docker image** (except plain base images such as `alpine`).
+
+Linked attackers form a **family** with a generated name, such as *Rusty Hydra*. Each family shows its members as a small graph, the countries it attacks from and the traits that give it away. A new family of three or more triggers a notification.
+
+![Botnet families: one card per crew, with its members, countries and shared traits](docs/images/families.png)
+
+## Attacker dossier
+
+Click any card, any line of the live feed or any family member to open its **dossier**: everything that address did, in one page.
+
+- what it is: species, country, first and last seen, time lost in the tarpit;
+- its timeline, every event newest first;
+- every login it tried and every command it typed, in order;
+- the hosts and images it downloads from, and the other members of its family;
+- whether it is banned and whether it was reported.
+
+**Print / save as PDF** gives a clean black-on-white page, and **Copy as text** gives the same in plain text, to attach to an abuse report to its provider or to the police. The dossier is private: the public page never opens it.
+
+![The dossier of one attacker, with its timeline, commands, family and the AbuseIPDB report](docs/images/dossier.png)
+
+### Reporting to AbuseIPDB
+
+[AbuseIPDB](https://www.abuseipdb.com) is a shared database of abusive IP addresses, used by firewalls and hosting providers everywhere. Reporting there is the legal way to hit back: the address gets flagged for everyone.
+
+1. Create a free account and an API key at abuseipdb.com.
+2. Run `sudo atlas-ice reconfigure` and paste the key when asked. It is kept in `/etc/atlas-ice/secrets.env`.
+3. Open a dossier and press **Report to AbuseIPDB**.
+
+The brain picks the categories from what the attacker did (SSH brute force, hacking, exploited host, web app attack and so on) and writes the comment itself, for example *"Honeypot (ATLAS//ICE): SSH brute force (12 login attempts); 6 commands in a honeypot; tried to install a cryptominer."* The comment never names your server and never quotes what the attacker typed.
+
+To report every banned attacker automatically, answer `true` to the installer's question (`ABUSEIPDB_AUTO=true`). Automatic reports stop at `ABUSEIPDB_DAILY` a day (200 by default; the free plan allows 1,000), and the same address is reported at most once a day.
 
 ## Boss fights
 
@@ -337,10 +377,12 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `GEO` | `ip-api` | geolocation for the globe (`off` to disable); ip-api.com is free for non-commercial use |
 | `HOME_LAT` / `HOME_LON` | `43.46` / `11.88` | where your server sits on the globe |
 | `AUTO_UPDATE` | `true` | daily update check |
-| `LURES` | all | decoys to run: `maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait` |
+| `LURES` | all | decoys to run: `maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker` |
 | `LURE_BAN` | `true` | ban bots that take the strongest baits |
 | `BAIT_DOMAINS` | none | Plesk websites that get the bait files |
-| `LURE_HTTP_PORT`, `LURE_ES_PORT`, `LURE_ETH_PORT`, `LURE_REDIS_PORT`, `TELNET_PORT`, `MCP_PORT`, `LURE_OLLAMA_PORT`, `LURE_VECTOR_PORT` | 8088, 9200, 8545, 6379, 23, 8000, 11434, 6333 | decoy ports |
+| `LURE_HTTP_PORT`, `LURE_ES_PORT`, `LURE_ETH_PORT`, `LURE_REDIS_PORT`, `TELNET_PORT`, `MCP_PORT`, `LURE_OLLAMA_PORT`, `LURE_VECTOR_PORT`, `LURE_DOCKER_PORT` | 8088, 9200, 8545, 6379, 23, 8000, 11434, 6333, 2375 | decoy ports |
+| `ABUSEIPDB_KEY` | none | AbuseIPDB API key, in `secrets.env`: turns on the report button |
+| `ABUSEIPDB_AUTO` / `ABUSEIPDB_DAILY` | `false` / `200` | report every banned attacker automatically, at most this many a day |
 | `QUICKSAND` | `true` | slower tarpit for returning bots |
 | `TARPIT_BAN` | `false` | also ban IPs that scan the tarpit (see Quicksand) |
 | `AI_PROVIDER` / `AI_MODEL` | `deepseek` / `deepseek-chat` | the model behind the fake shell; change with `sudo atlas-ice reconfigure` |
@@ -374,6 +416,7 @@ Protect this repository like the servers it updates: use 2FA on GitHub and prote
 - With a cloud model, the AI shell sends what attackers type to DeepSeek or OpenAI. Don't put anything real in its prompt, and set a spending limit on the key.
 - The logs hold attackers' IP addresses and everything they typed. Treat them as personal data (GDPR) and don't publish them unredacted.
 - `bank_credentials.txt` in the fake shell is fake. You can swap in a canary token (canarytokens.org) to get an email if someone tries to use it.
+- The report button only works from the dashboard itself: the brain refuses reports that don't carry the dashboard's own header, so another website can't make your browser send one.
 - Never add retaliation (zip bombs, payloads, scans of the attackers). It hurts the owners of infected machines and is illegal in many countries.
 
 ## Uninstall

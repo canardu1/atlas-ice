@@ -66,13 +66,14 @@ var reRansom = regexp.MustCompile(`(?i)bitcoin|\bbtc\b|ransom|recover your|backu
 
 func main() {
 	logPath := flag.String("log", env("LURES_LOG", "/var/log/atlas-ice/lures/lures.log"), "log file")
-	enabled := flag.String("lures", env("LURES", "maze,wp,bait,es,eth,redis,ollama,vector,agentbait"), "which lures to run")
+	enabled := flag.String("lures", env("LURES", "maze,wp,bait,es,eth,redis,ollama,vector,agentbait,docker"), "which lures to run")
 	httpPort := flag.String("http", env("LURE_HTTP_PORT", "8088"), "port of the web lures (maze, WordPress, bait files)")
 	esPort := flag.String("es", env("LURE_ES_PORT", "9200"), "Elasticsearch port")
 	ethPort := flag.String("eth", env("LURE_ETH_PORT", "8545"), "Ethereum JSON-RPC port")
 	redisPort := flag.String("redis", env("LURE_REDIS_PORT", "6379"), "Redis port")
 	ollamaPort := flag.String("ollama", env("LURE_OLLAMA_PORT", "11434"), "Ollama port")
 	vectorPort := flag.String("vector", env("LURE_VECTOR_PORT", "6333"), "vector database port")
+	dockerPort := flag.String("docker", env("LURE_DOCKER_PORT", "2375"), "Docker Engine API port")
 	showVersion := flag.Bool("version", false, "print the version")
 	flag.Parse()
 	if *showVersion {
@@ -100,6 +101,10 @@ func main() {
 	}
 	if on["maze"] || on["wp"] || on["bait"] || on["agentbait"] {
 		go serveHTTP(":"+*httpPort, webLures(on))
+		started++
+	}
+	if on["docker"] {
+		go serveHTTP(":"+*dockerPort, http.HandlerFunc(dockerAPI))
 		started++
 	}
 	if on["es"] {
