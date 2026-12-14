@@ -4,8 +4,13 @@ package main
 // and found nothing. Plain Markdown, rendered from a Week and the one before it.
 
 import (
+	"crypto/subtle"
+	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -262,4 +267,66 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 		p("Nothing new.")
 	}
 	return b.String()
+}
+
+// tokenOK accepts the read-only report token. It opens nothing but GET /api/weekly….
+func (b *brain) tokenOK(r *http.Request) bool {
+	t, ok := strings.CutPrefix(r.Header.Get("authorization"), "Bearer ")
+	return ok && b.cfg.ReportToken != "" && subtle.ConstantTimeCompare([]byte(t), []byte(b.cfg.ReportToken)) == 1
+}
+
+func (b *brain) weeklyRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
+	read := func(h http.HandlerFunc) http.HandlerFunc {
+		withPass := auth(h)
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			if b.tokenOK(r) {
+				h(w, r)
+				return
+			}
+			withPass(w, r)
+		}
+	}
+	md := func(w http.ResponseWriter, body []byte) {
+		w.Header().Set("content-type", "text/markdown; charset=utf-8")
+		w.Header().Set("cache-control", "no-store")
+		w.Write(body)
+	}
+	mux.HandleFunc("/api/weekly", read(func(w http.ResponseWriter, r *http.Request) {
+		j, _ := json.Marshal(b.reportList())
+		w.Header().Set("content-type", "application/json")
+		w.Header().Set("cache-control", "no-store")
+		w.Write(j)
+	}))
+	mux.HandleFunc("/api/weekly/now", auth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		b.mu.Lock()
+		out := b.reportNow()
+		b.mu.Unlock()
+		md(w, []byte(out))
+	}))
+	mux.HandleFunc("/api/weekly/", read(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/api/weekly/"), ".md")
+		if ok && id == "latest" {
+			if list := b.reportList(); len(list) > 0 {
+				id = list[0].ID
+			}
+		}
+		if !ok || !reWeekID.MatchString(id) {
+			http.NotFound(w, r)
+			return
+		}
+		body, err := os.ReadFile(filepath.Join(b.reportsDir(), id+".md"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		md(w, body)
+	}))
 }

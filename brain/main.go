@@ -49,6 +49,7 @@ type config struct {
 	AbuseKey                                      string
 	AbuseAuto                                     bool
 	AbuseDaily                                    int
+	ReportToken                                   string
 }
 
 func env(k, d string) string {
@@ -102,6 +103,7 @@ func loadConfig() config {
 		AbuseKey:        env("ABUSEIPDB_KEY", ""),
 		AbuseAuto:       env("ABUSEIPDB_AUTO", "false") == "true",
 		AbuseDaily:      envInt("ABUSEIPDB_DAILY", 200),
+		ReportToken:     env("REPORT_TOKEN", ""),
 	}
 }
 
@@ -958,6 +960,7 @@ func (b *brain) routes() http.Handler {
 	}
 	mux.HandleFunc("/api/state", auth(state(false)))
 	b.intelRoutes(mux, auth)
+	b.weeklyRoutes(mux, auth)
 	mux.HandleFunc("/api/events", auth(b.stream(false)))
 	publicOn := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
