@@ -466,6 +466,13 @@ else
   systemctl disable --now atlas-ice-lures >/dev/null 2>&1 || true
 fi
 systemctl enable --now atlas-ice-sync.timer >/dev/null 2>&1
+# Settings from the dashboard: the brain asks, a root helper validates and applies
+if command -v python3 >/dev/null; then
+  python3 -I "$PREFIX/current/scripts/settings.py" status || warn "Could not write the settings status for the dashboard."
+  systemctl enable --now atlas-ice-settings.path >/dev/null 2>&1 || warn "Dashboard settings are off: check 'systemctl status atlas-ice-settings.path'."
+else
+  warn "python3 is missing: the dashboard Settings panel stays read-only (apt-get install python3)."
+fi
 if [ "$AUTO_UPDATE" = "true" ]; then
   systemctl enable --now atlas-ice-update.timer >/dev/null 2>&1
 else

@@ -66,6 +66,7 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 ██╔╝██╔╝   ██║╚██████╗███████╗
 ╚═╝ ╚═╝    ╚═╝ ╚═════╝╚══════╝</span></pre>
   <div class="me">
+    <button type="button" class="setb" id="setBtn" hidden aria-haspopup="dialog">⚙ Settings</button>
     <div class="status"><i class="dot"></i><span id="stat">Connecting to node…</span></div>
     <div class="streak" id="streak" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg><span></span></div>
     <div class="chip" id="chip" hidden><div class="hex" id="chipLv">1</div><div><div style="font-size:14px;display:flex;justify-content:space-between;gap:12px"><span id="chipRank"></span><span class="mono" id="chipXp" style="color:var(--dim);font-size:13px"></span></div><div class="xpb"><i id="chipBar" style="width:0"></i></div></div></div>
@@ -169,6 +170,20 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 @keyframes in{from{opacity:0;transform:translateX(-8px)}}
 .flink{font-size:13px;font-weight:500;color:var(--cy);margin-left:10px;vertical-align:middle}
 #logv{z-index:19}
+.setb{margin:0;min-height:36px;padding:6px 12px;font-size:14px;background:#0b0912;color:var(--ink);border:1px solid var(--line);clip-path:none}
+.setb:hover{border-color:var(--cy)}
+.sets fieldset{border:1px solid var(--line);margin:0 0 14px;padding:10px 14px 14px}
+.sets legend{padding:0 6px;color:var(--cy);font-size:14px}
+.sets .row2{display:grid;grid-template-columns:minmax(150px,220px) minmax(0,1fr);gap:8px 14px;align-items:center;margin-top:8px}
+@media(max-width:600px){.sets .row2{grid-template-columns:minmax(0,1fr)}}
+.sets label{font-size:14px}
+.sets input[type=text],.sets input[type=password],.sets input[type=number],.sets select{font:13px "JetBrains Mono",monospace;background:#030207;color:var(--ink);border:1px solid var(--line);padding:8px 10px;min-height:38px;width:100%;box-sizing:border-box}
+.sets .sec{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sets .sec input{flex:1 1 200px;width:auto}
+.sets .on{color:#3dffa8}.sets .off{color:var(--dim)}
+.sets .help{font-size:13px;color:var(--dim);margin:6px 0 0}
+.sets .help a{color:var(--cy)}
+.sets input[type=checkbox]{width:18px;height:18px;accent-color:var(--cy)}
 .logbar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .logbar input,.logbar select{font:13px "JetBrains Mono",monospace;background:#030207;color:var(--ink);border:1px solid var(--line);padding:8px 10px;min-height:40px}
 .logbar input{flex:1 1 260px}
@@ -476,6 +491,40 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--yl);outline-
 }
 </style>
 <div class="dos" id="dos" hidden role="dialog" aria-modal="true" aria-labelledby="dosName"><div class="dosIn" id="dosIn"></div></div>
+<div class="dos" id="setv" hidden role="dialog" aria-modal="true" aria-labelledby="setTitle"><div class="dosIn sets">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h3 id="setTitle" style="margin:0">Settings</h3><button type="button" class="x" id="setX">Close</button></div>
+  <p class="help" style="margin:0 0 14px">Keys are never shown again once saved: you can replace or remove them. Saving restarts the services, which takes about a minute.</p>
+  <form id="setForm" onsubmit="return false">
+  <fieldset><legend>AI behind the fake shell</legend>
+    <div class="row2"><label for="s_AI_PROVIDER">Provider</label><select id="s_AI_PROVIDER" data-k="AI_PROVIDER"><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option><option value="ollama">Ollama (local, install it at the terminal)</option><option value="none">None (canned answers)</option></select>
+    <label for="s_AI_MODEL">Model</label><input type="text" id="s_AI_MODEL" data-k="AI_MODEL" placeholder="the provider's default" autocomplete="off" spellcheck="false">
+    <label for="s_OPEN_AI_SECRET_KEY">API key</label><div class="sec" data-sec="OPEN_AI_SECRET_KEY"></div></div>
+  </fieldset>
+  <fieldset><legend>Bans</legend>
+    <div class="row2"><label for="s_BAN_AFTER_CMDS">Ban after this many commands</label><input type="number" min="1" max="100" id="s_BAN_AFTER_CMDS" data-k="BAN_AFTER_CMDS">
+    <label for="s_SHELL_ADMIT_AFTER">Let into the fake shell at attempt</label><input type="number" min="1" max="20" id="s_SHELL_ADMIT_AFTER" data-k="SHELL_ADMIT_AFTER">
+    <label for="s_BAN_ON_SESSION_END">Ban when a shell session ends</label><input type="checkbox" id="s_BAN_ON_SESSION_END" data-k="BAN_ON_SESSION_END">
+    <label for="s_LURE_BAN">Ban bots that take the strongest baits</label><input type="checkbox" id="s_LURE_BAN" data-k="LURE_BAN">
+    <label for="s_TARPIT_BAN">Also ban tarpit scanners</label><input type="checkbox" id="s_TARPIT_BAN" data-k="TARPIT_BAN">
+    <label for="s_ALLOWLIST">Never ban</label><input type="text" id="s_ALLOWLIST" data-k="ALLOWLIST" placeholder="IPs, CIDRs or hostnames, comma separated" autocomplete="off" spellcheck="false"></div>
+  </fieldset>
+  <fieldset><legend>AbuseIPDB reports</legend>
+    <div class="row2"><label for="s_ABUSEIPDB_KEY">API key</label><div class="sec" data-sec="ABUSEIPDB_KEY"></div>
+    <label for="s_ABUSEIPDB_AUTO">Report every banned attacker</label><input type="checkbox" id="s_ABUSEIPDB_AUTO" data-k="ABUSEIPDB_AUTO">
+    <label for="s_ABUSEIPDB_DAILY">At most this many a day</label><input type="number" min="1" max="1000" id="s_ABUSEIPDB_DAILY" data-k="ABUSEIPDB_DAILY"></div>
+  </fieldset>
+  <fieldset><legend>Canary tokens in the bait files</legend>
+    <p class="help" style="margin-top:0">The fake <code>/.env</code> and <code>/.aws/credentials</code> hand out these keys. On <a href="https://canarytokens.org/nest/" target="_blank" rel="noopener noreferrer">canarytokens.org</a> choose <b>AWS API key</b>, enter your email, and paste the key ID and secret here: you get an email whenever someone tries them, from anywhere. Empty means invented keys.</p>
+    <div class="row2"><label for="s_BAIT_AWS_KEY_ID">AWS access key ID</label><div class="sec" data-sec="BAIT_AWS_KEY_ID"></div>
+    <label for="s_BAIT_AWS_SECRET">AWS secret access key</label><div class="sec" data-sec="BAIT_AWS_SECRET"></div>
+    <label for="s_BAIT_AI_KEY">AI key in the bait files</label><div class="sec" data-sec="BAIT_AI_KEY"></div></div>
+  </fieldset>
+  <fieldset><legend>Public page</legend>
+    <div class="row2"><label for="s_PUBLIC_PAGE">Anonymized page at /atlas-ice/public/</label><input type="checkbox" id="s_PUBLIC_PAGE" data-k="PUBLIC_PAGE"></div>
+  </fieldset>
+  <p style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0"><button type="button" class="x" id="setSave" style="border-color:var(--cy)">Save and apply</button><span class="mono" id="setMsg" role="status" aria-live="polite" style="font-size:13px"></span></p>
+  </form>
+</div></div>
 <div class="dos" id="logv" hidden role="dialog" aria-modal="true" aria-labelledby="logTitle"><div class="dosIn">
   <div class="hd" style="display:flex;justify-content:space-between;align-items:center"><h3 id="logTitle" style="margin:0">Full <em>log</em></h3><button type="button" class="x" id="logX">Close</button></div>
   <form class="logbar" id="logForm" role="search" onsubmit="return false">
@@ -1035,6 +1084,55 @@ const drawDossier=d=>{
       <button type="button" class="sec" id="dosCopy">Copy as text</button><button type="button" class="sec" id="dosPrint">Print / save as PDF</button></div>
       <div id="dosMsg" role="status">${ab.enabled?'The comment names no host of yours and quotes nothing the attacker typed.':'Set ABUSEIPDB_KEY (sudo atlas-ice reconfigure) to report from here.'}</div></div>`;
 };
+/* ---------- settings ---------- */
+let SET=null,setPoll=0,setBack=null;
+const setOpen=()=>!$('setv').hidden;
+const secRow=k=>{const box=document.querySelector(`[data-sec="${k}"]`);
+  box.innerHTML=`<span class="mono st"></span><input type="password" id="s_${k}" autocomplete="new-password" spellcheck="false"><label style="font-size:13px;display:flex;gap:6px;align-items:center"><input type="checkbox" class="rm"> remove</label>`;
+  return box};
+const setFill=d=>{
+  SET=d;const v=d.values||{},sec=d.secrets||{};
+  for(const el of document.querySelectorAll('#setForm [data-k]')){const x=v[el.dataset.k]??'';if(el.type==='checkbox')el.checked=x==='true';else el.value=x}
+  for(const box of document.querySelectorAll('#setForm [data-sec]')){const k=box.dataset.sec,on=!!sec[k];
+    if(!box.firstChild)secRow(k);
+    const st=box.querySelector('.st');st.textContent=on?'● set':'○ not set';st.className='mono st '+(on?'on':'off');
+    const inp=box.querySelector('input[type=password]');inp.value='';inp.placeholder=on?'paste to replace':'paste to set';
+    const rm=box.querySelector('.rm');rm.checked=false;rm.parentElement.hidden=!on}
+};
+const setStatus=d=>{const m=$('setMsg');
+  if(!d.available){m.textContent='Read-only: update ATLAS//ICE on the server to change settings here.';$('setSave').disabled=true;return}
+  const busy=d.pending||d.state==='applying';$('setSave').disabled=busy;
+  if(busy){m.style.color='var(--yl)';m.textContent='Applying… the services restart, this takes about a minute.';return}
+  if(d.result==='error'){m.style.color='var(--rd)';m.textContent='Not applied: '+(d.message||'error')}
+  else if(d.result==='ok'&&d.applied){m.style.color='#3dffa8';m.textContent=(d.message||'Applied')+' · '+new Date(d.applied).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}
+  else m.textContent='';
+};
+const loadSet=async keep=>{let d;try{const r=await fetch('api/settings',{cache:'no-store'});if(!r.ok)throw 0;d=await r.json()}catch{
+    if(setOpen()){$('setMsg').textContent='Waiting for the dashboard to come back…';clearTimeout(setPoll);setPoll=setTimeout(()=>loadSet(true),3000)}return}
+  if(!keep||!(d.pending||d.state==='applying'))setFill(d);
+  setStatus(d);
+  clearTimeout(setPoll);if(setOpen()&&(d.pending||d.state==='applying'))setPoll=setTimeout(()=>loadSet(true),3000)};
+const openSet=()=>{if(PUBLIC||!LIVE)return;setBack=document.activeElement;$('setv').hidden=false;document.body.style.overflow='hidden';$('setMsg').textContent='';loadSet(false);$('setX').focus()};
+const closeSet=()=>{$('setv').hidden=true;clearTimeout(setPoll);document.body.style.overflow=logOpen()?'hidden':'';if(setBack&&setBack.focus)setBack.focus()};
+const saveSet=async()=>{
+  if(!SET)return;const v=SET.values||{},out={};
+  for(const el of document.querySelectorAll('#setForm [data-k]')){const k=el.dataset.k,x=el.type==='checkbox'?(el.checked?'true':'false'):el.value.trim();if(x!==(v[k]??''))out[k]=x}
+  for(const box of document.querySelectorAll('#setForm [data-sec]')){const k=box.dataset.sec,x=box.querySelector('input[type=password]').value.trim();
+    if(x)out[k]=x;else if(box.querySelector('.rm').checked)out[k]=''}
+  const m=$('setMsg');m.style.color='';
+  if(!Object.keys(out).length){m.textContent='Nothing changed.';return}
+  $('setSave').disabled=true;m.textContent='Sending…';
+  try{const r=await fetch('api/settings',{method:'POST',headers:{'content-type':'application/json','X-Atlas':'1'},body:JSON.stringify(out)});
+    if(!r.ok){let e='failed';try{e=(await r.json()).error||e}catch{}throw new Error(e)}
+    for(const i of document.querySelectorAll('#setForm input[type=password]'))i.value='';
+    loadSet(true)}
+  catch(err){m.style.color='var(--rd)';m.textContent='Not sent: '+err.message;$('setSave').disabled=false}
+};
+$('setBtn').addEventListener('click',openSet);
+$('setX').addEventListener('click',closeSet);
+$('setSave').addEventListener('click',saveSet);
+$('setv').addEventListener('click',e=>{if(e.target.id==='setv')closeSet()});
+
 /* ---------- full log ---------- */
 let LOGNEXT='',logReq=0,logT=0;
 const logOpen=()=>!$('logv').hidden;
@@ -1097,7 +1195,7 @@ document.addEventListener('click',async e=>{
   const t=e.target.closest('[data-ip]');if(t&&!e.target.closest('a'))openDossier(t.dataset.ip);
 });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){if(!$('dos').hidden)closeDossier();else if(logOpen())closeLog()}
+  if(e.key==='Escape'){if(!$('dos').hidden)closeDossier();else if(setOpen())closeSet();else if(logOpen())closeLog()}
   if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('article[data-ip]')){e.preventDefault();openDossier(e.target.dataset.ip)}
 });
 
@@ -1226,7 +1324,7 @@ const live=st=>{
   if(PUBLIC){for(const id of ['unlockRow','demoBox'])$(id).hidden=true;$('credit').hidden=false;$('term').closest('.box').hidden=true;
     $('note').textContent='A real server, live. Every attack shown here hit a trap.'}
   B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];DEC=st.decoys||null;FAM=st.families||null;LIVE=true;drawBestiary();drawWall();drawBosses();drawDecoys();drawFamilies();drawReports();
-  if(!PUBLIC){$('logLink').hidden=false;if(location.hash==='#log')openLog()}
+  if(!PUBLIC){$('logLink').hidden=false;$('setBtn').hidden=false;if(location.hash==='#log')openLog()}
   LIVES=st.live||[];setReplay(S.replay,S.replayIp,st.replayInfo);if(!S.replay||!S.replay.length)play();drawLive();
   const es=new EventSource('api/events');
   es.addEventListener('ev',m=>{const d=JSON.parse(m.data);Object.assign(S,{now:d.now,seconds:d.seconds,bans:d.bans,ai:d.ai,community:d.community});onEvent(d.ev,true);logLive(d.ev)});
