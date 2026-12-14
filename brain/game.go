@@ -24,6 +24,7 @@ type Game struct {
 	MaxTrap    float64           `json:"maxTrap"`
 	Bait       bool              `json:"bait"`
 	Injection  bool              `json:"injection"`
+	Bosses     int               `json:"bosses"`
 	Unlocked   map[string]string `json:"unlocked"` // achievement id -> date
 
 	TodayDay string         `json:"todayDay"`
@@ -33,6 +34,8 @@ type Game struct {
 	WeekProg      map[string]float64 `json:"weekProg"`
 	WeekDone      map[string]bool    `json:"weekDone"`
 	WeekCountries map[string]bool    `json:"weekCountries"`
+
+	speciesFound int // filled from the bestiary before achievements are checked
 }
 
 func (g *Game) init() {
@@ -114,6 +117,8 @@ var achievements = []achDef{
 	{"iron_curtain", "Iron curtain", "100 IPs banned", 100, func(g *Game) float64 { return float64(g.Bans) }},
 	{"wall_of_ice", "Wall of ice", "1,000 IPs banned", 1000, func(g *Game) float64 { return float64(g.Bans) }},
 	{"stolen_time", "Stolen time", "1,000 hours wasted by bots", 1000, func(g *Game) float64 { return g.TarpitSec / 3600 }},
+	{"boss_fight", "Boss fight", "A human typed in the fake shell", 1, func(g *Game) float64 { return float64(g.Bosses) }},
+	{"zoologist", "Zoologist", "8 species in the bestiary", 8, func(g *Game) float64 { return float64(g.speciesFound) }},
 }
 
 // ---------- weekly challenges ----------
@@ -254,6 +259,8 @@ func (b *brain) weekly(id string, delta float64) {
 
 func (b *brain) checkAchievements() {
 	g := b.game()
+	g.speciesFound = len(b.S.Species)
+	g.speciesFound = len(b.S.Species)
 	for _, a := range achievements {
 		if g.Unlocked[a.ID] != "" || a.Prog(g) < a.Target {
 			continue

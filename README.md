@@ -134,11 +134,11 @@ Defending a server is more fun as a game. Every bot that falls into a trap earns
 | A weekly challenge | 200 to 400 |
 
 - **Levels and ranks**: from *Script Kiddie Hunter* through *Packet Ghoul*, *Ghost Operator* and *ICE Architect* to *Black Ice*.
-- **12 achievements**, such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials), *Not today* (a prompt injection blocked by the AI shell) and *Night shift* (100 attacks between 3 and 6 am). Locked ones show how far you are.
+- **14 achievements**, such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials), *Not today* (a prompt injection blocked by the AI shell) and *Night shift* (100 attacks between 3 and 6 am). Locked ones show how far you are.
 - **Three weekly challenges**, rotating every Monday, and a daily streak.
 - **Notifications** when you unlock an achievement, finish a challenge or level up.
 
-![Level and XP sources, weekly challenges and the 12 achievements](docs/images/gamification.png)
+![Level and XP sources, weekly challenges and the achievements](docs/images/gamification.png)
 
 ### Unlocks
 
@@ -158,6 +158,45 @@ Rewards are cosmetic only: every defense is on from level 1.
 ![Ranks and the unlocks panel with color themes, globe skins, sounds and effects](docs/images/unlocks.png)
 
 The brain computes XP on the server and keeps it in `/var/lib/atlas-ice/state.json`. Your choice of theme, skin and effects is saved in your browser.
+
+## Bestiary
+
+Every attacker becomes a collectible card, with a generated name such as *Hungry Crypto Miner #412*, its country, the time it lost in the tarpit, the passwords it tried and the commands it typed. What it does decides its species:
+
+| Rarity | Species |
+|--------|---------|
+| Legendary | Human Operator |
+| Epic | Prompt Whisperer |
+| Rare | Trace Eraser, Squatter, Credential Thief |
+| Uncommon | Crypto Miner, Botnet Recruiter, Tarpit Sleeper |
+| Common | Dropper, Recon Drone, Password Sprayer, Door Knocker |
+
+An attacker that does several things counts for every species it shows; its card wears the rarest. Each new species earns XP, and finding 8 of the 12 unlocks *Zoologist*.
+
+![The bestiary: 12 species to discover and the latest attacker cards](docs/images/bestiary.png)
+
+## Boss fights
+
+Scripts fire commands at a steady pace. People pause, think and change direction. When the brain sees that rhythm in the fake shell, a **boss** has arrived: an alarm sounds, the card becomes a legendary *Human Operator*, every command is worth double XP and the session is saved in the boss archive, where you can replay it.
+
+## Wall of shame
+
+Every week the dashboard collects the most tried passwords, the most patient bot, the most creative command, the most typed commands and the species of the week. Last week's wall stays one click away. **Download image** makes a 1200×630 picture ready for LinkedIn or a blog post, with addresses masked.
+
+![The wall of shame: top passwords, the most patient bot and the most creative command](docs/images/wall.png)
+
+## Public showcase
+
+Set `PUBLIC_PAGE=true` (the installer asks) to publish an anonymized, read-only version of the dashboard at `/atlas-ice/public/` on your dashboard domain, with no password. It shows the globe, the counters, the feed, the game, the bestiary and the wall of shame. It hides what could identify anyone: addresses are cut to their first two parts (`185.12.x.x`), links and addresses inside commands are masked, and the replays, boss archive and passwords on the cards stay private.
+
+To show it on your website:
+
+```html
+<iframe src="https://ice.example.com/atlas-ice/public/" title="Live honeypot"
+        style="width:100%;height:900px;border:0" loading="lazy"></iframe>
+```
+
+At most 300 visitors can watch live at the same time.
 
 ## Don't lock yourself out
 
@@ -200,6 +239,7 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `HOME_LAT` / `HOME_LON` | `43.46` / `11.88` | where your server sits on the globe |
 | `AUTO_UPDATE` | `true` | daily update check |
 | `AI_PROVIDER` / `AI_MODEL` | `deepseek` / `deepseek-chat` | the model behind the fake shell; change with `sudo atlas-ice reconfigure` |
+| `PUBLIC_PAGE` | `false` | anonymized public page at `/atlas-ice/public/` |
 | `AI_VALIDATE` | `true` (`false` with Ollama) | the anti prompt-injection check |
 
 ## Updates

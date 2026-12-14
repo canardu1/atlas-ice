@@ -42,6 +42,7 @@ type config struct {
 	Allow                                         []string
 	Geo, DashUser, DashPass, NodeName             string
 	HomeLat, HomeLon                              float64
+	Public                                        bool
 }
 
 func env(k, d string) string {
@@ -89,6 +90,7 @@ func loadConfig() config {
 		NodeName:        env("NODE_NAME", "Node"),
 		HomeLat:         envFloat("HOME_LAT", 43.46),
 		HomeLon:         envFloat("HOME_LON", 11.88),
+		Public:          env("PUBLIC_PAGE", "false") == "true",
 	}
 }
 
@@ -116,16 +118,21 @@ type Cmd struct {
 }
 
 type State struct {
-	Seconds   float64             `json:"seconds"`
-	Bans      int                 `json:"bans"`
-	AI        int                 `json:"ai"`
-	Stages    [3]int              `json:"stages"`
-	Countries map[string]*Country `json:"countries"`
-	Feed      []Event             `json:"feed"`
-	Replay    []Cmd               `json:"replay"`
-	ReplayIP  string              `json:"replayIp"`
-	Community int                 `json:"community"`
-	Game      *Game               `json:"game,omitempty"`
+	Seconds   float64                 `json:"seconds"`
+	Bans      int                     `json:"bans"`
+	AI        int                     `json:"ai"`
+	Stages    [3]int                  `json:"stages"`
+	Countries map[string]*Country     `json:"countries"`
+	Feed      []Event                 `json:"feed"`
+	Replay    []Cmd                   `json:"replay"`
+	ReplayIP  string                  `json:"replayIp"`
+	Community int                     `json:"community"`
+	Game      *Game                   `json:"game,omitempty"`
+	Profiles  map[string]*Profile     `json:"profiles,omitempty"`
+	Species   map[string]*SpeciesStat `json:"species,omitempty"`
+	Bosses    []BossFight             `json:"bosses,omitempty"`
+	Wall      *Wall                   `json:"wall,omitempty"`
+	LastWall  *Wall                   `json:"lastWall,omitempty"`
 }
 
 type Geo struct {
@@ -136,8 +143,10 @@ type Geo struct {
 }
 
 type session struct {
-	ip   string
-	cmds []Cmd
+	ip    string
+	cmds  []Cmd
+	times []time.Time
+	boss  bool
 }
 
 type pending struct {
@@ -161,12 +170,15 @@ type brain struct {
 	allowIPs  map[string]bool
 	allowNets []*net.IPNet
 
-	clients map[chan []byte]bool
+	clients       map[chan []byte]bool
+	publicClients map[chan []byte]bool
 
-	token     string
-	tokenExp  time.Time
-	started   bool
-	gameDirty bool
+	token         string
+	tokenExp      time.Time
+	started       bool
+	gameDirty     bool
+	bestiaryDirty bool
+	wallDirty     bool
 }
 
 func newBrain(cfg config) *brain {
@@ -175,7 +187,7 @@ func newBrain(cfg config) *brain {
 		S:    State{Countries: map[string]*Country{}},
 		open: map[string]int{}, sessions: map[string]*session{},
 		banned: map[string]bool{}, pushed: map[string]bool{}, geoQueue: map[string]bool{},
-		allowIPs: map[string]bool{}, clients: map[chan []byte]bool{},
+		allowIPs: map[string]bool{}, clients: map[chan []byte]bool{}, publicClients: map[chan []byte]bool{},
 	}
 	readJSON(filepath.Join(cfg.DataDir, "state.json"), &b.S)
 	readJSON(filepath.Join(cfg.DataDir, "geo.json"), &b.geo)
@@ -220,15 +232,45 @@ func (b *brain) nowOpen() int {
 
 // ---------- SSE ----------
 
-func (b *brain) send(kind string, data any) {
+func fanout(set map[chan []byte]bool, kind string, data any) {
+	if len(set) == 0 || data == nil {
+		return
+	}
 	j, _ := json.Marshal(data)
 	msg := []byte(fmt.Sprintf("event: %s\ndata: %s\n\n", kind, j))
-	for c := range b.clients {
+	for c := range set {
 		select {
 		case c <- msg:
 		default: // slow client: drop the message
 		}
 	}
+}
+
+// broadcast sends one payload to the private dashboard and another to the public page.
+func (b *brain) broadcast(kind string, private, public any) {
+	fanout(b.clients, kind, private)
+	fanout(b.publicClients, kind, public)
+}
+
+// send derives the public payload: masked events, nothing from the fake shell's sessions.
+func (b *brain) send(kind string, data any) {
+	var pub any
+	switch kind {
+	case "ev":
+		if m, ok := data.(map[string]any); ok {
+			c := map[string]any{}
+			for k, v := range m {
+				c[k] = v
+			}
+			if ev, ok := m["ev"].(Event); ok {
+				c["ev"] = publicEvent(ev)
+			}
+			pub = c
+		}
+	case "tick", "game", "toast":
+		pub = data
+	}
+	b.broadcast(kind, data, pub)
 }
 
 func (b *brain) counters() map[string]any {
@@ -319,6 +361,9 @@ func (b *brain) emit(ev Event) {
 		g = Geo{CC: "??", Name: "Unknown"}
 	}
 	ev.CC, ev.Country, ev.Lat, ev.Lon = g.CC, g.Name, g.Lat, g.Lon
+	if p := b.S.Profiles[ev.IP]; p != nil && g.CC != "??" {
+		p.CC, p.Country = g.CC, g.Name
+	}
 	b.S.Stages[ev.Stage-1]++
 	c := b.S.Countries[ev.CC]
 	if c == nil {
@@ -497,6 +542,7 @@ func (b *brain) onTarpit(line string) {
 		ip := clean(m[1])
 		b.open[ip]++
 		b.gameTrapped()
+		b.bestTrapped(ip)
 		b.event(1, ip, "trapped in the fake SSH banner")
 		return
 	}
@@ -510,6 +556,7 @@ func (b *brain) onTarpit(line string) {
 		}
 		b.S.Seconds += sec
 		b.gameTarpitClosed(sec)
+		b.bestTarpitClosed(ip, sec)
 		if sec >= 60 {
 			b.event(1, ip, "broke free after "+fmtDur(sec))
 		} else {
@@ -521,7 +568,7 @@ func (b *brain) onTarpit(line string) {
 func (b *brain) onShell(line string) {
 	var j struct {
 		Event struct {
-			Protocol, SourceIp, Status, ID, User, Password, Command, CommandOutput string
+			Protocol, SourceIp, Status, ID, User, Password, Command, CommandOutput, Client string
 		} `json:"event"`
 	}
 	if json.Unmarshal([]byte(line), &j) != nil {
@@ -537,6 +584,7 @@ func (b *brain) onShell(line string) {
 	switch e.Status {
 	case "Stateless":
 		if e.User != "" {
+			b.bestLogin(ip, e.User, e.Password, e.Client)
 			b.event(2, ip, fmt.Sprintf("tries login %s / %s", cut(e.User, 20), cut(e.Password, 20)))
 		}
 	case "Start":
@@ -558,7 +606,13 @@ func (b *brain) onShell(line string) {
 			out = out[:1200]
 		}
 		s.cmds = append(s.cmds, Cmd{Cmd: cut(e.Command, 200), Out: out})
+		s.times = append(s.times, time.Now())
 		b.gameCommand(e.Command, e.CommandOutput)
+		b.bestCommand(ip, e.Command, reInjection.MatchString(e.Command) && strings.TrimSpace(e.CommandOutput) == "command not found")
+		b.checkBoss(s)
+		if s.boss {
+			b.addXP("shell", 5) // boss fights are worth double
+		}
 		b.event(2, ip, "$ "+cut(e.Command, 90))
 		if len(s.cmds) >= b.cfg.BanAfterCmds {
 			go b.ban(ip, fmt.Sprintf("%d commands in the fake shell", len(s.cmds)))
@@ -566,6 +620,9 @@ func (b *brain) onShell(line string) {
 	case "End":
 		s := b.sessions[e.ID]
 		delete(b.sessions, e.ID)
+		if s != nil {
+			b.archiveBoss(s)
+		}
 		if s != nil && len(s.cmds) > 0 {
 			r := s.cmds
 			if len(r) > 12 {
@@ -782,21 +839,65 @@ func (b *brain) routes() http.Handler {
 			h(w, r)
 		}
 	}
-	mux.HandleFunc("/api/state", auth(func(w http.ResponseWriter, r *http.Request) {
-		b.mu.Lock()
-		out := map[string]any{
-			"seconds": b.S.Seconds, "bans": b.S.Bans, "ai": b.S.AI, "stages": b.S.Stages,
-			"countries": b.S.Countries, "feed": b.S.Feed, "replay": b.S.Replay, "replayIp": b.S.ReplayIP,
-			"community": b.S.Community, "now": b.nowOpen(), "version": version, "game": b.gameView(),
-			"home": map[string]any{"lat": b.cfg.HomeLat, "lon": b.cfg.HomeLon, "name": b.cfg.NodeName},
+	state := func(public bool) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			b.mu.Lock()
+			out := map[string]any{
+				"seconds": b.S.Seconds, "bans": b.S.Bans, "ai": b.S.AI, "stages": b.S.Stages,
+				"countries": b.S.Countries, "community": b.S.Community, "now": b.nowOpen(), "version": version,
+				"game": b.gameView(), "bestiary": b.bestiaryView(public), "walls": b.wallsView(public), "public": public,
+				"home": map[string]any{"lat": b.cfg.HomeLat, "lon": b.cfg.HomeLon, "name": b.cfg.NodeName},
+			}
+			if public {
+				feed := make([]Event, len(b.S.Feed))
+				for i, ev := range b.S.Feed {
+					feed[i] = publicEvent(ev)
+				}
+				out["feed"] = feed
+			} else {
+				out["feed"], out["replay"], out["replayIp"], out["bosses"] = b.S.Feed, b.S.Replay, b.S.ReplayIP, b.S.Bosses
+			}
+			j, _ := json.Marshal(out)
+			b.mu.Unlock()
+			w.Header().Set("content-type", "application/json")
+			w.Header().Set("cache-control", "no-store")
+			w.Write(j)
 		}
-		j, _ := json.Marshal(out)
-		b.mu.Unlock()
-		w.Header().Set("content-type", "application/json")
-		w.Header().Set("cache-control", "no-store")
-		w.Write(j)
+	}
+	mux.HandleFunc("/api/state", auth(state(false)))
+	mux.HandleFunc("/api/events", auth(b.stream(false)))
+	publicOn := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !b.cfg.Public {
+				http.NotFound(w, r)
+				return
+			}
+			h(w, r)
+		}
+	}
+	mux.HandleFunc("/public/api/state", publicOn(state(true)))
+	mux.HandleFunc("/public/api/events", publicOn(b.stream(true)))
+	mux.HandleFunc("/public/", publicOn(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/public/" && r.URL.Path != "/public/index.html" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("content-type", "text/html; charset=utf-8")
+		w.Write(indexHTML)
 	}))
-	mux.HandleFunc("/api/events", auth(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/", auth(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && r.URL.Path != "/index.html" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("content-type", "text/html; charset=utf-8")
+		w.Write(indexHTML)
+	}))
+	return mux
+}
+
+func (b *brain) stream(public bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
 		if !ok {
 			http.Error(w, "streaming unsupported", 500)
@@ -807,10 +908,19 @@ func (b *brain) routes() http.Handler {
 		h.Set("cache-control", "no-store")
 		h.Set("x-accel-buffering", "no")
 		ch := make(chan []byte, 64)
+		set := b.clients
+		if public {
+			set = b.publicClients
+		}
 		b.mu.Lock()
-		b.clients[ch] = true
+		if public && len(set) >= 300 {
+			b.mu.Unlock()
+			http.Error(w, "too many viewers, try again later", http.StatusServiceUnavailable)
+			return
+		}
+		set[ch] = true
 		b.mu.Unlock()
-		defer func() { b.mu.Lock(); delete(b.clients, ch); b.mu.Unlock() }()
+		defer func() { b.mu.Lock(); delete(set, ch); b.mu.Unlock() }()
 		io.WriteString(w, "retry: 3000\n\n")
 		fl.Flush()
 		ping := time.NewTicker(20 * time.Second)
@@ -827,16 +937,7 @@ func (b *brain) routes() http.Handler {
 				fl.Flush()
 			}
 		}
-	}))
-	mux.HandleFunc("/", auth(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" && r.URL.Path != "/index.html" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("content-type", "text/html; charset=utf-8")
-		w.Write(indexHTML)
-	}))
-	return mux
+	}
 }
 
 func every(d time.Duration, f func()) {
@@ -869,6 +970,14 @@ func main() {
 		if b.gameDirty {
 			b.gameDirty = false
 			b.send("game", b.gameView())
+		}
+		if b.bestiaryDirty {
+			b.bestiaryDirty = false
+			b.broadcast("bestiary", b.bestiaryView(false), b.bestiaryView(true))
+		}
+		if b.wallDirty {
+			b.wallDirty = false
+			b.broadcast("wall", b.wallsView(false), b.wallsView(true))
 		}
 		b.mu.Unlock()
 	})

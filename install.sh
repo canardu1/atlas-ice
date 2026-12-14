@@ -198,6 +198,8 @@ else
 fi
 ask NODE_NAME "Node name shown on the dashboard" "$D_NODE"
 ask AUTO_UPDATE "Update automatically from GitHub releases (true/false)" "$D_AUTO"
+D_PUBLIC="${PUBLIC_PAGE:-$(getv PUBLIC_PAGE "$CONF")}"; D_PUBLIC="${D_PUBLIC:-false}"
+ask PUBLIC_PAGE "Public showcase page, anonymized, at /atlas-ice/public/ (true/false)" "$D_PUBLIC"
 
 DASH_PORT="$(getv DASH_PORT "$CONF")"; DASH_PORT="${DASH_PORT:-8090}"
 DASH_USER="$(getv DASH_USER "$CONF")"; DASH_USER="${DASH_USER:-admin}"
@@ -318,6 +320,7 @@ AUTO_UPDATE=$AUTO_UPDATE
 AI_PROVIDER=$AI_PROVIDER
 AI_MODEL=$AI_MODEL
 AI_VALIDATE=$AI_VALIDATE
+PUBLIC_PAGE=$PUBLIC_PAGE
 LISTEN=127.0.0.1:$DASH_PORT
 DASH_PORT=$DASH_PORT
 DASH_USER=$DASH_USER
@@ -408,6 +411,7 @@ ${c_cyan}=============================== ATLAS//ICE is live ====================
   Never banned   ${ALLOWLIST:-nobody}
   Dashboard      ${DASH_URL:-ssh -L $DASH_PORT:127.0.0.1:$DASH_PORT root@this-server, then http://localhost:$DASH_PORT}
   Login          $DASH_USER / $DASH_PASS
+  Public page    $( [ "$PUBLIC_PAGE" = true ] && echo "${DASH_URL:+${DASH_URL}public/}${DASH_URL:-on, at /public/ of the dashboard}" || echo off )
   Auto-update    $AUTO_UPDATE
 
   If the Plesk firewall is on, open ports $TARPIT_PORT and $SHELL_PORT in
