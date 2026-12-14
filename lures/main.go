@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -488,11 +489,51 @@ func readRESP(br *bufio.Reader) ([]string, error) {
 	return args, nil
 }
 
+// redisKnown are real Redis 6.2 commands: those without their own case still answer +OK, as before.
+// Any other name gets the error a real Redis sends, since "+OK" to a made-up command is a honeypot tell.
+var redisKnown = map[string]bool{}
+
+func init() {
+	for _, c := range strings.Fields(`APPEND BGREWRITEAOF BGSAVE BITCOUNT BLPOP BRPOP CLIENT CLUSTER COMMAND CONFIG DBSIZE DEBUG DECR DECRBY DEL DISCARD
+		DUMP ECHO EVAL EVALSHA EXEC EXISTS EXPIRE EXPIREAT FLUSHALL FLUSHDB GET GETDEL GETEX GETRANGE GETSET HDEL HELLO HEXISTS HGET
+		HGETALL HINCRBY HKEYS HLEN HMGET HMSET HSET HSETNX HVALS INCR INCRBY INFO KEYS LASTSAVE LINDEX LLEN LPOP LPUSH LRANGE LREM
+		LSET LTRIM MEMORY MGET MIGRATE MODULE MONITOR MOVE MSET MULTI OBJECT PERSIST PEXPIRE PING PSUBSCRIBE PTTL PUBLISH QUIT
+		RANDOMKEY READONLY RENAME RENAMENX REPLICAOF RESET RESTORE ROLE RPOP RPUSH SADD SAVE SCAN SCARD SCRIPT SDIFF SELECT SET SETEX
+		SETNX SHUTDOWN SINTER SISMEMBER SLAVEOF SLOWLOG SMEMBERS SPOP SREM STRLEN SUBSCRIBE SWAPDB SYNC PSYNC TIME TOUCH TTL TYPE
+		UNLINK UNSUBSCRIBE WAIT WATCH XADD XLEN XRANGE ZADD ZCARD ZRANGE ZREM ZSCORE ACL AUTH LATENCY LOLWUT`) {
+		redisKnown[c] = true
+	}
+}
+
+// redisUnknown is Redis 6.2's reply to an unknown command name (server.c, processCommand).
+func redisUnknown(args []string) string {
+	rest := ""
+	for _, a := range args[1:] {
+		if len(rest) >= 128 {
+			break
+		}
+		if room := 128 - len(rest); len(a) > room {
+			a = a[:room]
+		}
+		rest += "`" + a + "`, "
+	}
+	name := args[0]
+	if len(name) > 128 {
+		name = name[:128]
+	}
+	msg := strings.NewReplacer("\r", " ", "\n", " ").Replace(fmt.Sprintf("unknown command `%s`, with args beginning with: %s", name, rest))
+	return "-ERR " + msg + "\r\n"
+}
+
+func bulk(s string) string { return fmt.Sprintf("$%d\r\n%s\r\n", len(s), s) }
+
 func redisConn(c net.Conn) {
 	defer c.Close()
 	ip, _, _ := net.SplitHostPort(c.RemoteAddr().String())
 	br := bufio.NewReaderSize(c, 4096)
 	store := map[string]string{"backup:billing": "1", "session:admin": "a8f3c1", "invoices:last": "2024-Q2"}
+	conf := map[string]string{"dir": "/var/lib/redis", "dbfilename": "dump.rdb", "requirepass": "", "protected-mode": "no",
+		"bind": "", "port": "6379", "save": "3600 1 300 100 60 10000", "appendonly": "no", "maxmemory": "0", "daemonize": "no"}
 	L.put("redis", ip, "connect", "")
 	for i := 0; i < 300; i++ {
 		c.SetDeadline(time.Now().Add(5 * time.Minute))
@@ -538,23 +579,73 @@ func redisConn(c net.Conn) {
 				}
 			}
 		case "CONFIG":
-			if len(args) > 2 && strings.EqualFold(args[1], "SET") {
+			switch {
+			case len(args) > 2 && strings.EqualFold(args[1], "SET"):
 				L.put("redis", ip, "config", strings.Join(args[2:], " "))
-			} else {
-				reply = "*2\r\n$3\r\ndir\r\n$14\r\n/var/lib/redis\r\n"
+				if len(args) > 3 {
+					if _, ok := conf[strings.ToLower(args[2])]; ok {
+						conf[strings.ToLower(args[2])] = args[3]
+					}
+				}
+			case len(args) > 2 && strings.EqualFold(args[1], "GET"):
+				var parts []string
+				for _, k := range []string{"dir", "dbfilename", "requirepass", "protected-mode", "bind", "port", "save", "appendonly", "maxmemory", "daemonize"} {
+					if ok, _ := path.Match(strings.ToLower(args[2]), k); ok {
+						parts = append(parts, bulk(k), bulk(conf[k]))
+					}
+				}
+				reply = fmt.Sprintf("*%d\r\n%s", len(parts), strings.Join(parts, ""))
+			}
+		case "AUTH":
+			switch {
+			case len(args) == 2:
+				reply = "-ERR AUTH <password> called without any password configured for the default user. Are you sure your configuration is correct?\r\n"
+			case len(args) == 3 && args[1] == "default":
+			case len(args) == 3:
+				reply = "-WRONGPASS invalid username-password pair or user is disabled.\r\n"
+			default:
+				reply = "-ERR wrong number of arguments for 'auth' command\r\n"
+			}
+			L.put("redis", ip, "cmd", line)
+		case "DBSIZE":
+			reply = fmt.Sprintf(":%d\r\n", len(store))
+		case "ECHO":
+			if len(args) == 2 {
+				reply = bulk(args[1])
+			}
+		case "EXISTS", "DEL", "UNLINK":
+			n := 0
+			for _, k := range args[1:] {
+				if _, ok := store[k]; ok {
+					n++
+					if cmd != "EXISTS" {
+						delete(store, k)
+					}
+				}
+			}
+			reply = fmt.Sprintf(":%d\r\n", n)
+		case "TYPE":
+			reply = "+none\r\n"
+			if len(args) > 1 {
+				if _, ok := store[args[1]]; ok {
+					reply = "+string\r\n"
+				}
 			}
 		case "FLUSHALL", "FLUSHDB":
 			L.put("redis", ip, "flush", cmd)
 			store = map[string]string{}
 		case "SLAVEOF", "REPLICAOF", "MODULE":
 			L.put("redis", ip, "module", line)
-		case "SAVE", "BGSAVE", "SELECT", "AUTH", "CLIENT", "QUIT":
+		case "SAVE", "BGSAVE", "SELECT", "CLIENT", "QUIT":
 			if cmd == "QUIT" {
 				c.Write([]byte(reply))
 				return
 			}
 		default:
 			L.put("redis", ip, "cmd", line)
+			if !redisKnown[cmd] {
+				reply = redisUnknown(args)
+			}
 		}
 		if _, err := c.Write([]byte(reply)); err != nil {
 			return
