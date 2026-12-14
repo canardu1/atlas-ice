@@ -678,9 +678,12 @@ const itr=n=>it(Math.round(n)),hrs=s=>(s/3600).toFixed(1)+' h';
 /* ---------- motion ---------- */
 // onSeen(el,fn): fn(el) once, the first time el is at least 15% on screen (also when it
 // was hidden and is shown later). One observer for the whole page.
+// "Seen" is 15% of the element, or a third of the screen for an element too tall to ever
+// show 15% of itself at once (12 family cards on a phone).
 const SEEN=new WeakMap(),SEEN_IO='IntersectionObserver' in window?new IntersectionObserver(es=>es.forEach(e=>{
-  if(!e.isIntersecting)return;const f=SEEN.get(e.target);SEEN_IO.unobserve(e.target);SEEN.delete(e.target);f&&f(e.target);
-}),{threshold:.15}):null;
+  if(!e.isIntersecting||(e.intersectionRatio<.15&&e.intersectionRect.height<.3*innerHeight))return;
+  const f=SEEN.get(e.target);SEEN_IO.unobserve(e.target);SEEN.delete(e.target);f&&f(e.target);
+}),{threshold:[0,.05,.1,.15]}):null;
 const onSeen=(el,fn)=>{if(!el)return;if(!SEEN_IO){fn(el);return}SEEN.set(el,fn);SEEN_IO.observe(el)};
 const offSeen=el=>{if(SEEN_IO&&SEEN.has(el)){SEEN_IO.unobserve(el);SEEN.delete(el)}};
 // scramble(el,ms): the text of el runs through random glyphs and lands on the real text.
@@ -718,6 +721,11 @@ const initReveal=()=>{
     [...el.querySelectorAll(':scope>*>*,:scope>summary~*')].forEach((c,i)=>c.style.setProperty('--i',Math.min(i,8)));
     if(STILL)el.classList.add('in');else onSeen(el,reveal);
   });
+  // a section jumped over (End, a fling, an anchor) is revealed as soon as it is above
+  // the screen, so scrolling back never finds it blank
+  if(STILL)return;let pend=false;
+  addEventListener('scroll',()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;
+    document.querySelectorAll('.rv:not(.in)').forEach(el=>{const r=el.getBoundingClientRect();if(r.height&&r.bottom<0){offSeen(el);el.classList.add('in')}})})},{passive:true});
 };
 const CALM={now:'no bots in the tarpit right now',time:'no time wasted yet',bans:'no bans yet',ai:'nobody in the fake shell yet',community:'no community reports yet'};
 const countTo=(el,v,fmt,calm)=>{
@@ -725,7 +733,7 @@ const countTo=(el,v,fmt,calm)=>{
   if(!v&&calm){cancelAnimationFrame(el._raf);el.classList.add('calm');el.textContent=calm;el._v=0;return}
   el.classList.remove('calm');
   const from=el._v||0;el._v=v;cancelAnimationFrame(el._raf);
-  if(!STILL&&from!==v&&!document.hidden){el.classList.remove('gl');void el.offsetWidth;el.classList.add('gl');clearTimeout(el._gl);el._gl=setTimeout(()=>el.classList.remove('gl'),320)}
+  if(!STILL&&fmt(from)!==fmt(v)&&!document.hidden){el.classList.remove('gl');void el.offsetWidth;el.classList.add('gl');clearTimeout(el._gl);el._gl=setTimeout(()=>el.classList.remove('gl'),320)}
   if(STILL||from===v||document.hidden){el.textContent=fmt(v);return}
   const t0=performance.now(),step=t=>{const k=Math.min(1,Math.max(0,(t-t0)/600));el.textContent=fmt(from+(v-from)*(1-(1-k)**3));if(k<1)el._raf=requestAnimationFrame(step)};
   el._raf=requestAnimationFrame(step);
