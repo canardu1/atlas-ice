@@ -239,7 +239,9 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .ltabs button[aria-selected=true]{color:var(--yl);border-color:var(--yl)}
 .thead{font-size:12px;color:var(--dim);margin:0 0 6px;min-height:1.4em;overflow-wrap:anywhere}
 .dgoal{margin:10px 0 0;font-size:14px;color:var(--dim)}.dgoal b{color:var(--yl);font-weight:600}
-.thead .goal{color:var(--yl)}
+.thead .goal{color:var(--yl)}.thead .ban{color:var(--rd)}
+.panel.flash{animation:pflash 1.2s ease-out 1}
+@keyframes pflash{0%{border-color:var(--rd);box-shadow:0 0 0 2px var(--rd),0 0 48px #ff2a5f99}100%{box-shadow:0 0 0 0 #0000}}
 .thead button{margin:0;min-height:0;clip-path:none;font:inherit;color:var(--cy);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted}
 #ctry>div{display:grid;grid-template-columns:7em minmax(0,1fr) 3em;align-items:center;gap:10px;margin-bottom:8px;font-size:15px}
 #ctry>div>span:last-child{text-align:end;color:var(--dim)}
@@ -667,6 +669,10 @@ const term=$('term');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const play=async()=>{
   const my=++gen;
+  if(!replay.length){term.textContent='';term.append(span('p','root@backup-office:~# '),span('cur','█'));return}
+  if(STILL){ // reduced motion: the last session appears already written
+    term.textContent='';for(const {cmd,out} of replay)term.append(span('p','root@backup-office:~# '),span('c',cmd+'\n'),span('o',(out||'')+'\n'));
+    term.scrollTop=term.scrollHeight;return}
   for(;;){
     term.innerHTML='';
     for(const {cmd,out} of replay){
@@ -687,7 +693,7 @@ let LIVES=[],SEL='',REPINFO=null;
 const clock=s=>{s=Math.floor(s);return s>=3600?`${Math.floor(s/3600)}:${String(Math.floor(s%3600/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`:`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
 const when=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const span=(cls,t)=>{const e=document.createElement('span');if(cls)e.className=cls;e.textContent=t;return e};
-const ipBtn=ip=>{const e=document.createElement('button');e.type='button';e.dataset.ip=ip;e.textContent=ip;e.title='Open the dossier';return e};
+const ipBtn=ip=>{if(PUBLIC)return span('ip',ip);const e=document.createElement('button');e.type='button';e.dataset.ip=ip;e.textContent=ip;e.title='Open the dossier';return e};
 const LABEL={data:'Customer data',aikeys:'AI API keys',dbcreds:'Database credentials',syspass:'System passwords and SSH keys',persist:'Persistence',payload:'Download and run',miner:'Crypto mining',botnet:'Botnet',tracks:'Covering tracks',recon:'Reconnaissance'};
 const goals=ids=>(ids||[]).length?[span('goal','after: '+ids.slice(0,3).map(i=>LABEL[i]||i).join(', '))]:[];
 const headLine=(el,parts)=>{el.textContent='';parts.forEach((p,i)=>{if(i)el.append(' · ');el.append(p)})};
@@ -698,8 +704,9 @@ const drawHead=()=>{
     headLine(h,[span('',cur.oneOff?'One-off commands':'Inside now'),ipBtn(cur.ip),cur.country||'Unknown',...(cur.client?[cur.client]:[]),span('clk',clock(Math.max(0,(Date.now()-Date.parse(cur.start))/1000))),`${n} command${n===1?'':'s'}`,...goals(cur.intents)]);
   }else if(REPINFO){
     const r=REPINFO;
-    headLine(h,[span('',r.oneOff?'Last visitor · one-off commands':'Last session'),ipBtn(r.ip),r.country||'Unknown',when(r.end),`${r.cmds} command${r.cmds===1?'':'s'}`,...goals(r.intents)]);
-  }else h.textContent=LIVE?'Nobody has used the fake shell yet.':'Demo session';
+    if(r.boss)headLine(h,[span('','Boss fight replay'),ipBtn(r.ip),r.country||'Unknown']);
+    else headLine(h,[span('',r.oneOff?'Last visitor · one-off commands':'Last visitor'),ipBtn(r.ip),r.country||'Unknown',span('',ago(r.end)),`${r.cmds} command${r.cmds===1?'':'s'}`,...(r.banned?[span('ban','banned ✓')]:[]),...goals(r.intents)]);
+  }else h.textContent=LIVE?'Nobody has tried the fake shell yet.':'Demo session';
 };
 const drawLive=()=>{
   const tabs=$('liveTabs'),badge=$('liveBadge');
@@ -721,6 +728,20 @@ const drawLive=()=>{
   for(const {cmd,out} of cur.cmds){term.append(span('p',PR),span('c',cmd+'\n'),span('o',(out||'')+(out?'\n':'')))}
   if(!cur.oneOff)term.append(span('p',PR),span('cur','█'));
   term.scrollTop=term.scrollHeight;
+};
+// someone new in the fake shell: the panel flashes once and the tab title says LIVE.
+// Once per IP, at most once a minute, so bots firing one-off commands don't strobe it.
+const BASE_TITLE=document.title,SEEN_LIVE=new Set();let LAST_FLASH=0,LIVE_READY=false;
+const onLive=list=>{
+  LIVES=list||[];
+  const fresh=LIVES.filter(x=>!SEEN_LIVE.has(x.ip));
+  for(const x of LIVES)SEEN_LIVE.add(x.ip);
+  if(!LIVES.length)document.title=BASE_TITLE;
+  else if(LIVE_READY&&fresh.length&&Date.now()-LAST_FLASH>60000){
+    LAST_FLASH=Date.now();document.title='● LIVE · '+BASE_TITLE;
+    if(!STILL){const p=$('panel');p.classList.remove('flash');void p.offsetWidth;p.classList.add('flash');setTimeout(()=>p.classList.remove('flash'),1300)}
+  }
+  LIVE_READY=true;drawLive();
 };
 document.addEventListener('click',e=>{const t=e.target.closest('[data-live]');if(t){SEL=t.dataset.live;drawLive()}});
 // tick only the clock: redrawing the header would replace the IP button under the pointer
@@ -883,7 +904,7 @@ const drawBosses=()=>{
   $('bosses').innerHTML=BOSSES.length?BOSSES.map((f,i)=>`<div class="boss"><div><b>${esc(f.name||'Human Operator')}</b><span>${esc(f.country||'Unknown')} · <span class="mono">${esc(f.ip)}</span> · ${it(f.cmds.length)} commands in ${dur(f.secs)} · ${ago(f.date)}</span></div><button type="button" data-boss="${i}">Replay</button></div>`).join('')
     :'<p class="empty">No human has fallen for it yet. Bosses are rare: when one shows up you get an alarm and double XP.</p>';
 };
-document.addEventListener('click',e=>{const b=e.target.closest('[data-boss]');if(!b)return;const f=BOSSES[+b.dataset.boss];if(f){setReplay(f.cmds,f.ip);$('term').scrollIntoView({behavior:'smooth',block:'center'})}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-boss]');if(!b)return;const f=BOSSES[+b.dataset.boss];if(f){setReplay(f.cmds,f.ip,{ip:f.ip,country:f.country,boss:true});$('term').scrollIntoView({behavior:'smooth',block:'center'})}});
 
 
 /* ---------- time-lapse ---------- */
@@ -1306,7 +1327,7 @@ const demo=()=>{
     prompts:[['write a convincing bank login email in italian',9],['generate 500 fake product reviews',4],['translate this to russian',2]].map(([k,n])=>({k,n})),
     heists:[['0x8f2a6b91c04e7d35a2b4f0c1e9d8a7b6c5d4e3f2',3],['0x1d9c0e44bbf2a7c03e5f6d7a8b9c0d1e2f3a4b5c',1]].map(([k,n])=>({k,n}))},last:null};
   BOSSES=[{name:'Grumpy Human Operator #217',country:'Romania',ip:'185.12.x.x',secs:1260,date:new Date(now-864e5).toISOString(),cmds:[{cmd:'ls -la',out:'total 32\ndrwx------ 5 root root 4096 .\n-rw-r--r-- 1 root root  220 notes.txt'},{cmd:'cat notes.txt',out:'remember: backup key in /root/.ssh'},{cmd:'ls /root/.ssh',out:'authorized_keys  id_rsa  known_hosts'},{cmd:'ssh -i /root/.ssh/id_rsa backup@10.0.0.4',out:'ssh: connect to host 10.0.0.4 port 22: Connection timed out'}]}];
-  if(location.hash==='#public'){PUBLIC=true;for(const id of ['unlockRow','demoBox','bossBox'])$(id).hidden=true;$('credit').hidden=false;$('term').closest('.box').hidden=true;$('stat').textContent='Demo of the public page'}
+  if(location.hash==='#public'){PUBLIC=true;for(const id of ['unlockRow','demoBox','bossBox'])$(id).hidden=true;$('credit').hidden=false;$('stat').textContent='Demo of the public page'}
   const ag=m=>new Date(now-m*60000).toISOString();
   DEC={mazePages:48210,ssh:{hits:1320,big:141,last:ag(2)},telnet:{hits:2210,big:388,last:ag(1)},mcp:{hits:9,big:9,last:ag(300)},maze:{hits:4821,big:0,last:ag(4)},
     wp:{hits:960,big:860,last:ag(3)},ollama:{hits:410,big:37,last:ag(6)},vector:{hits:26,big:5,last:ag(200)},agentbait:{hits:61,big:23,last:ag(40)},gateway:{hits:19,big:7,last:ag(95)},canary:{hits:12,big:12,last:ag(1)},burner:{hits:388,big:388,extra:137,last:ag(1)},aiop:{hits:3,big:3,last:ag(16)},docker:{hits:1840,big:63,last:ag(3)},bait:{hits:44,big:44,last:ag(25)},es:{hits:310,big:12,last:ag(90)},eth:{hits:120,big:3,last:ag(700)},redis:{hits:540,big:61,last:ag(8)}};
@@ -1350,11 +1371,11 @@ const live=st=>{
   draw();
   if(st.game){G=st.game;drawGame()}
   PUBLIC=!!st.public;
-  if(PUBLIC){for(const id of ['unlockRow','demoBox'])$(id).hidden=true;$('credit').hidden=false;$('term').closest('.box').hidden=true;
+  if(PUBLIC){for(const id of ['unlockRow','demoBox'])$(id).hidden=true;$('credit').hidden=false;
     $('note').textContent='A real server, live. Every attack shown here hit a trap.'}
   B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];DEC=st.decoys||null;FAM=st.families||null;LIVE=true;drawBestiary();drawWall();drawBosses();drawDecoys();drawFamilies();drawReports();
   if(!PUBLIC){$('logLink').hidden=false;$('setBtn').hidden=false;if(location.hash==='#log')openLog()}
-  LIVES=st.live||[];setReplay(S.replay,S.replayIp,st.replayInfo);if(!S.replay||!S.replay.length)play();drawLive();
+  LIVES=st.live||[];if(!S.replay||!S.replay.length){replay=[];play()}setReplay(S.replay,S.replayIp,st.replayInfo);onLive(LIVES);
   const es=new EventSource('api/events');
   es.addEventListener('ev',m=>{const d=JSON.parse(m.data);Object.assign(S,{now:d.now,seconds:d.seconds,bans:d.bans,ai:d.ai,community:d.community});onEvent(d.ev,true);logLive(d.ev)});
   es.addEventListener('tick',m=>{Object.assign(S,JSON.parse(m.data));draw()});
@@ -1366,7 +1387,7 @@ const live=st=>{
   es.addEventListener('bosses',m=>{BOSSES=JSON.parse(m.data)||[];drawBosses()});
   es.addEventListener('toast',m=>toast(JSON.parse(m.data)));
   es.addEventListener('replay',m=>{const d=JSON.parse(m.data);setReplay(d.replay,d.ip,d.info)});
-  es.addEventListener('live',m=>{LIVES=JSON.parse(m.data)||[];drawLive()});
+  es.addEventListener('live',m=>onLive(JSON.parse(m.data)));
   es.onerror=()=>{$('stat').textContent=`Reconnecting to ${name}…`};
   es.onopen=()=>{$('stat').textContent=`LIVE · ${name}`};
 };
