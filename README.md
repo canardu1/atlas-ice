@@ -149,6 +149,8 @@ Once a day the server checks this repository's latest **release**, not the `main
 
 ### Publishing a release (maintainers)
 
+On GitHub: *Releases › Draft a new release*, create a new tag such as `v1.0.1`, publish. Or from a terminal:
+
 ```bash
 git tag v1.0.1 && git push origin v1.0.1
 ```

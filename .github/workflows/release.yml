@@ -1,8 +1,11 @@
 name: Release
 
-# Push a tag like v1.0.0 to build the binaries and publish a release.
+# Publish a release (Releases > Draft a new release, new tag like v1.0.0)
+# or push a v* tag: the binaries are built and attached to the release.
 # Servers with auto-update enabled install it within a day.
 on:
+  release:
+    types: [published]
   push:
     tags: ["v*"]
 
@@ -15,6 +18,7 @@ jobs:
     env:
       GOTOOLCHAIN: auto
       CGO_ENABLED: "0"
+      TAG: ${{ github.event.release.tag_name || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -40,7 +44,6 @@ jobs:
       - name: Build and package
         run: |
           set -eu
-          TAG="${GITHUB_REF_NAME}"
           for ARCH in amd64 arm64; do
             PKG="atlas-ice-$TAG-linux-$ARCH"
             OUT="build/$PKG"
@@ -61,5 +64,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "ATLAS//ICE $GITHUB_REF_NAME" --generate-notes
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "ATLAS//ICE $TAG" --generate-notes
+          fi
