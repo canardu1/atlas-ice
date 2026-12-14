@@ -1,6 +1,6 @@
 package main
 
-// Time-lapse: the last 7 days of attacks that have a position, replayed on the globe.
+// Time-lapse: up to the last 7 days of attacks that have a position, replayed on the globe.
 // Kept in its own file (timelapse.json) so state.json stays small.
 
 import (
@@ -38,7 +38,11 @@ func (b *brain) tlTrim() {
 func (b *brain) tlView() map[string]any {
 	b.tlTrim()
 	now := time.Now().Unix()
-	return map[string]any{"from": now - int64(tlKeep.Seconds()), "to": now, "events": b.tl,
+	from := now - int64(tlKeep.Seconds())
+	if len(b.tl) > 0 && int64(b.tl[0][0]) > from {
+		from = int64(b.tl[0][0]) // start at the first attack: a young node has only hours of data
+	}
+	return map[string]any{"from": from, "to": now, "events": b.tl,
 		"home": map[string]any{"lat": b.cfg.HomeLat, "lon": b.cfg.HomeLon, "name": b.cfg.NodeName}}
 }
 

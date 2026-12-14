@@ -74,12 +74,39 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 </div></header>
 
 <style>
-.hero{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;padding-block:16px}
+.hero{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;padding-block:16px;align-items:stretch}
+.hcol{display:flex;flex-direction:column;gap:12px;min-width:0}
+.panel{display:flex;flex-direction:column;min-width:0;min-height:0}
+.panel h2{margin-top:0}
+.panel .term{flex:1;height:auto;min-height:260px;max-height:none}
+.pfoot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border-top:1px solid var(--line);margin-top:12px;padding-top:10px;font-size:13px;color:var(--dim)}
+.pfoot b{display:block;font:700 22px "Chakra Petch",sans-serif}
+.pfoot div:nth-child(1) b{color:var(--rd)}.pfoot div:nth-child(2) b{color:#b46bff}.pfoot div:nth-child(3) b{color:var(--cy)}
+#shameRow:has(#bossBox[hidden]){grid-template-columns:minmax(0,1fr)}
+#shameRow:has(#wallBox[hidden]):has(#bossBox[hidden]){display:none}
+#shameRow{grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);align-items:start}
+@media(max-width:820px){#shameRow{grid-template-columns:minmax(0,1fr)}}
+#shameRow .wall{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.stbar{margin-top:16px;border-top:1px solid var(--line);padding-top:4px}
+.stbar #stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media(max-width:700px){.stbar #stages{grid-template-columns:minmax(0,1fr)}}
+.stbar .stage p{display:none}
+#progress .lvl .hex{width:56px;height:56px;font-size:26px;box-shadow:0 0 18px var(--cy)}
+#progress .lvl .top{margin-bottom:8px}#progress #sources{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}#progress .ch{padding:8px 0}#progress .next{margin-bottom:8px}
+details.fold{margin-bottom:16px}details.sub-fold{margin:12px 0}details.sub-fold>summary{font-size:15px;padding:8px 12px;background:#0b0912}details.sub-fold>.troph{margin-top:10px}
+details.fold>summary{cursor:pointer;list-style:none;background:var(--panel);border:1px solid var(--line);padding:12px 16px;font:600 18px "Chakra Petch",sans-serif}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::before{content:"▸ ";color:var(--cy)}details.fold[open]>summary::before{content:"▾ "}
+details.fold>summary em{font-style:normal;color:var(--cy);font-size:14px;margin-left:6px}
+details.fold>.box,details.fold>.row{margin-top:10px}
+.kstrip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+@media(max-width:600px){.kstrip{grid-template-columns:repeat(auto-fit,minmax(105px,1fr))}}
 @media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}}
-.globe{position:relative;height:clamp(320px,52vh,520px);background:radial-gradient(circle at 50% 50%,#18f0ff14,#0000 60%);border:1px solid var(--line);clip-path:polygon(0 0,calc(100% - 22px) 0,100% 22px,100% 100%,22px 100%,0 calc(100% - 22px))}
+.globe{position:relative;height:clamp(360px,62vh,620px);background:radial-gradient(circle at 50% 50%,#18f0ff14,#0000 60%);border:1px solid var(--line);clip-path:polygon(0 0,calc(100% - 22px) 0,100% 22px,100% 100%,22px 100%,0 calc(100% - 22px))}
 .globe canvas{display:block;width:100%;height:100%}
 .globe .tag{position:absolute;left:14px;top:12px;font-size:13px;color:var(--dim)}
 .globe .tag strong{color:var(--yl);font-weight:600}
+@media(max-width:560px){.globe{height:clamp(300px,50vh,420px)}.globe .tag{top:54px}}
 .gbtn{position:absolute;right:30px;top:10px;display:flex;gap:8px;z-index:2}
 .gbtn button{margin:0;min-height:36px;padding:4px 12px;font-size:13px;background:#0b0912cc;color:var(--ink);border:1px solid var(--line);clip-path:none}
 .gbtn button[aria-pressed=true]{border-color:var(--cy);color:var(--cy)}
@@ -87,25 +114,139 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .tlbar b{display:block;font:700 22px "Chakra Petch",sans-serif;color:var(--ink)}
 .tlbar .pb{flex:1;height:3px;background:#1c1728;margin:0 14px 6px}
 .tlbar .pb i{display:block;height:100%;width:0;background:var(--cy)}
-.kpis{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-content:start}
-.k{background:var(--panel);border:1px solid var(--line);padding:14px;position:relative}
+.k{background:var(--panel);border:1px solid var(--line);padding:10px 12px;position:relative;min-width:0}
 .k::before{content:"";position:absolute;left:0;top:0;width:28px;height:2px;background:var(--c,var(--cy));box-shadow:0 0 10px var(--c,var(--cy))}
-.k p{margin:0;font-size:14px;color:var(--dim)}
-.k div{font-size:clamp(28px,4vw,40px);font-weight:700;color:var(--c,var(--cy));text-shadow:0 0 16px color-mix(in srgb,var(--c,var(--cy)) 50%,#0000)}
+.k p{margin:0;font-size:13px;color:var(--dim)}
+.k div.calm{white-space:normal;font-size:13px;font-weight:500;color:var(--dim);text-shadow:none;line-height:1.3;padding-top:6px;min-height:2.6em}
+.k div{white-space:nowrap;font-size:clamp(20px,2.1vw,30px);font-weight:700;color:var(--c,var(--cy));text-shadow:0 0 16px color-mix(in srgb,var(--c,var(--cy)) 50%,#0000)}
 .k small{font-size:13px;color:var(--dim)}
 .note{grid-column:1/-1;font-size:13px;color:var(--dim);margin:0}
 </style>
 <section class="wrap hero">
+  <div class="hcol">
   <div class="globe" id="globe"><div class="tag mono">last attack: <strong id="last">—</strong></div>
     <div class="gbtn"><button type="button" id="tlPlay" aria-pressed="false">Time-lapse</button><button type="button" id="tlRec" aria-pressed="false">Record video</button></div>
-    <div class="tlbar" id="tlBar" hidden><div><span>replaying the last 7 days</span><b id="tlDate"></b></div><div class="pb"><i id="tlProg"></i></div><div style="text-align:right"><span>attacks</span><b id="tlCount">0</b></div></div></div>
-  <div class="kpis">
-    <div class="k" style="--c:var(--yl)"><p>Bots trapped now</p><div id="kNow">0</div><small>open tarpit connections</small></div>
-    <div class="k"><p>Time wasted</p><div id="kTime">0 h</div><small>sum of all sessions</small></div>
-    <div class="k" style="--c:var(--rd)"><p>IPs banned</p><div id="kBan">0</div><small id="kComm">sent to the firewall</small></div>
-    <div class="k" style="--c:#b46bff"><p>AI shell sessions</p><div id="kAi">0</div><small>they think they got in</small></div>
+    <div class="tlbar" id="tlBar" hidden><div><span id="tlSpan">replaying the last 7 days</span><b id="tlDate"></b></div><div class="pb"><i id="tlProg"></i></div><div style="text-align:right"><span>attacks</span><b id="tlCount">0</b></div></div></div>
+    <div class="kstrip">
+      <div class="k" style="--c:var(--yl)" title="open tarpit connections"><p>Trapped now</p><div id="kNow">0</div></div>
+      <div class="k" title="sum of all tarpit sessions"><p>Time wasted</p><div id="kTime">0 h</div></div>
+      <div class="k" style="--c:var(--rd)" title="sent to the firewall"><p>IPs banned</p><div id="kBan">0</div></div>
+      <div class="k" style="--c:#b46bff" title="they think they got in"><p>AI shell</p><div id="kAi">0</div></div>
+      <div class="k" style="--c:var(--cy)" title="IPs other nodes reported, blocked here too"><p>Community</p><div id="kComm">0</div></div>
+    </div>
     <p class="note" id="note"></p>
   </div>
+  <aside class="box panel" id="panel" aria-label="Fake shell">
+    <h2>Fake <em>shell</em> <span class="livebadge" id="liveBadge" hidden></span></h2>
+    <div class="ltabs" id="liveTabs" role="tablist" aria-label="Attackers inside the fake shell"></div>
+    <div class="thead mono" id="termHead" aria-live="polite"></div>
+    <div class="term mono" id="term"></div>
+    <div class="pfoot"><div><b id="pBan">0</b><span>banned</span></div><div><b id="pAi">0</b><span>shell sessions</span></div><div><b id="pTime">0 h</b><span>wasted</span></div></div>
+  </aside>
+</section>
+<section class="wrap row" id="nowRow">
+
+  <div class="box">
+    <h2>Event <em>feed</em> <a href="#log" class="flink" id="logLink" hidden>Full log →</a></h2>
+    <div class="feed mono" id="feed"></div>
+  </div>
+
+  <div class="box ctry">
+    <h2>Where they <em>come from</em></h2>
+    <div id="ctry"></div>
+  </div>
+</section>
+<section class="wrap" id="trapBox" style="padding-bottom:16px">
+  <div class="box">
+    <div class="sub"><h2>Traps <em>armed</em></h2><span class="small">Everything here is fake. Bots don't know that. The ones hit in the last day come first.</span></div>
+    <div id="decoyBox" hidden><div class="dcg" id="decoys"></div></div>
+    <div class="stbar"><p class="kind">The trap in three stages</p><div id="stages"></div></div>
+  </div>
+</section>
+<section class="wrap" id="famBox" hidden style="padding-bottom:16px">
+  <div class="box">
+    <div class="sub"><h2>Botnet <em>families</em></h2><span class="small">Different addresses, same dropper, same passwords, same script: one crew.</span></div>
+    <div class="fams" id="fams"></div>
+  </div>
+</section>
+<section class="wrap" id="bestBox" hidden style="padding-bottom:16px">
+  <div class="box">
+    <div class="sub"><h2>Bestiary <em id="bestCount"></em></h2><span class="small">Every attacker becomes a card. Catch them all.</span></div>
+    <div class="spg" id="speciesGrid"></div>
+    <details class="fold sub-fold" data-fold="trophies"><summary>Trophy case <em>the best specimen of each species, kept for good</em></summary>
+    <div class="troph" id="trophies"></div></details>
+    <p class="kind">Latest cards</p>
+    <div class="cards" id="cards"></div>
+  </div>
+</section>
+<section class="wrap row" id="shameRow">
+  <div id="wallBox" hidden>
+  <div class="box">
+    <div class="sub"><h2>Wall of <em>shame</em></h2>
+      <div class="tabs"><button type="button" id="wNow" aria-pressed="true">This week</button><button type="button" id="wLast" aria-pressed="false">Last week</button><button type="button" class="dl" id="wImg">Download image</button></div></div>
+    <div class="small" id="wallWeek"></div>
+    <div class="wall" id="wall"></div>
+  </div>
+</div>
+  <div id="bossBox" hidden>
+  <div class="box">
+    <div class="sub"><h2>Boss <em style="color:var(--rd)">fights</em></h2><span class="small">Humans caught typing in the fake shell</span></div>
+    <div id="bosses"></div>
+  </div>
+</div>
+</section>
+<section class="wrap row" id="progress" hidden>
+  <div class="box lvl">
+    <div class="top"><div class="hex" id="lvNum">1</div><div><div class="small">Current level</div><h3 id="lvRank">—</h3><div class="small" id="lvNext"></div></div></div>
+    <div class="xpb"><i id="lvBar" style="width:0"></i></div>
+    <div class="next" id="lvUnlock"></div>
+    <div class="small" style="margin-bottom:8px">Today: <b style="color:var(--ink)" id="todayXp">+0 XP</b></div>
+    <div id="sources"></div>
+  </div>
+  <div class="box">
+    <h2>Weekly <em>challenges</em></h2>
+    <div class="small" id="weekLeft" style="margin:-6px 0 10px"></div>
+    <div id="challenges"></div>
+  </div>
+</section>
+<details class="wrap fold" id="achBox" hidden data-fold="ach">
+  <summary>Achievements <em id="achCount"></em></summary>
+  <div class="box">
+    <p class="small" style="margin-top:0">Locked ones show how far you are</p>
+    <div class="ach" id="ach"></div>
+  </div>
+</details>
+<details class="wrap fold" id="unlockRow" hidden data-fold="ranks">
+  <summary>Ranks and unlocks</summary>
+  <div class="row" style="padding-bottom:0">
+  <div class="box">
+    <h2>Ranks</h2>
+    <div class="small" style="margin:-6px 0 10px">Your title changes every few levels</div>
+    <div id="ranks"></div>
+  </div>
+  <div class="box">
+    <div class="sub"><h2>Unlocks</h2><span class="small">Cosmetic only: every defense is on from level 1</span></div>
+    <p class="kind">Color theme</p><div class="ul" id="uTheme"></div>
+    <p class="kind">Globe skin</p><div class="ul" id="uGlobe"></div>
+    <p class="kind">Sounds and effects</p><div class="ul" id="uFx"></div>
+  </div>
+</div>
+</details>
+<section class="wrap" id="repBox" hidden style="padding-bottom:16px">
+  <div class="box">
+    <div class="sub"><h2>Weekly <em>reports</em></h2><span class="small">What each trap caught, where bots gave up, what they looked for and found nothing. Private: never on the public page.</span></div>
+    <div class="tabs" id="repTabs"><span class="tabs" id="repList"></span><button type="button" id="repNow" aria-pressed="false">This week so far</button><button type="button" class="dl" id="repDl">Download .md</button></div>
+    <pre class="dterm" id="repView" style="max-height:480px;margin-top:12px" tabindex="0" aria-label="Weekly report"></pre>
+  </div>
+</section>
+<section class="wrap">
+  <details id="demoBox" hidden>
+    <summary>Load your own events (JSON)</summary>
+    <p class="mono" style="font-size:13px;color:var(--dim)">An array of events, e.g. [{"ip":"203.0.113.7","country":"CN","stage":1,"msg":"tarpit SSH"}] · stage 1 tarpit, 2 AI shell, 3 ban</p>
+    <textarea id="json" aria-label="Events JSON"></textarea>
+    <button id="load">Inject into feed</button>
+    <p id="err" class="mono" style="color:var(--rd);font-size:13px"></p>
+  </details>
 </section>
 
 <style>
@@ -138,26 +279,6 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .box .sub{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:12px}
 .box .sub h2{margin:0}
 </style>
-<section class="wrap row" id="progress" hidden>
-  <div class="box lvl">
-    <div class="top"><div class="hex" id="lvNum">1</div><div><div class="small">Current level</div><h3 id="lvRank">—</h3><div class="small" id="lvNext"></div></div></div>
-    <div class="xpb"><i id="lvBar" style="width:0"></i></div>
-    <div class="next" id="lvUnlock"></div>
-    <div class="small" style="margin-bottom:8px">Today: <b style="color:var(--ink)" id="todayXp">+0 XP</b></div>
-    <div id="sources"></div>
-  </div>
-  <div class="box">
-    <h2>Weekly <em>challenges</em></h2>
-    <div class="small" id="weekLeft" style="margin:-6px 0 10px"></div>
-    <div id="challenges"></div>
-  </div>
-</section>
-<section class="wrap" id="achBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Achievements <em id="achCount"></em></h2><span class="small">Locked ones show how far you are</span></div>
-    <div class="ach" id="ach"></div>
-  </div>
-</section>
 
 <style>
 .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;padding-bottom:16px}
@@ -197,16 +318,6 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .bar i{display:block;height:100%;background:var(--c);box-shadow:0 0 12px var(--c);transition:width .8s}
 .stage p{margin:4px 0 0;font-size:13px;color:var(--dim)}
 </style>
-<section class="wrap row">
-  <div class="box">
-    <h2>Event <em>feed</em> <a href="#log" class="flink" id="logLink" hidden>Full log →</a></h2>
-    <div class="feed mono" id="feed"></div>
-  </div>
-  <div class="box">
-    <h2>The trap in <em>three stages</em></h2>
-    <div id="stages"></div>
-  </div>
-</section>
 
 <style>
 .term{background:#030207;border:1px solid var(--line);padding:14px;font-size:13px;height:280px;overflow:hidden;white-space:pre-wrap}
@@ -219,23 +330,13 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .ltabs button[aria-selected=true]{color:var(--yl);border-color:var(--yl)}
 .thead{font-size:12px;color:var(--dim);margin:0 0 6px;min-height:1.4em;overflow-wrap:anywhere}
 .dgoal{margin:10px 0 0;font-size:14px;color:var(--dim)}.dgoal b{color:var(--yl);font-weight:600}
-.thead .goal{color:var(--yl)}
+.thead .goal{color:var(--yl)}.thead .ban{color:var(--rd)}
+.panel.flash{animation:pflash 1.2s ease-out 1}
+@keyframes pflash{0%{border-color:var(--rd);box-shadow:0 0 0 2px var(--rd),0 0 48px #ff2a5f99}100%{box-shadow:0 0 0 0 #0000}}
 .thead button{margin:0;min-height:0;clip-path:none;font:inherit;color:var(--cy);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted}
 #ctry>div{display:grid;grid-template-columns:7em minmax(0,1fr) 3em;align-items:center;gap:10px;margin-bottom:8px;font-size:15px}
 #ctry>div>span:last-child{text-align:end;color:var(--dim)}
 </style>
-<section class="wrap row">
-  <div class="box">
-    <h2>Fake <em>shell</em> <span class="livebadge" id="liveBadge" hidden></span></h2>
-    <div class="ltabs" id="liveTabs" role="tablist" aria-label="Attackers inside the fake shell"></div>
-    <div class="thead mono" id="termHead" aria-live="polite"></div>
-    <div class="term mono" id="term"></div>
-  </div>
-  <div class="box ctry">
-    <h2>Where they <em>come from</em></h2>
-    <div id="ctry"></div>
-  </div>
-</section>
 
 <style>
 .dcg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px}
@@ -249,18 +350,6 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .dc .n small{font-size:13px;color:var(--dim);font-weight:400}
 .dc .s{font-size:12px;color:var(--dim)}
 </style>
-<section class="wrap" id="decoyBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Decoys <em>online</em></h2><span class="small">Everything here is fake. Bots don't know that.</span></div>
-    <div class="dcg" id="decoys"></div>
-  </div>
-</section>
-<section class="wrap" id="aiBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>AI traps <em>armed</em></h2><span class="small">For attackers who let a model do the work.</span></div>
-    <div class="dcg" id="aitraps"></div>
-  </div>
-</section>
 
 <style>
 .rar-common{--r:#8a93a8}.rar-uncommon{--r:#39ff88}.rar-rare{--r:#3aa0ff}.rar-epic{--r:#b46bff}.rar-legendary{--r:#ffb02e}
@@ -291,16 +380,6 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .slot{border:1px dashed #3a2f58;background:#0b0912;min-height:120px;display:grid;place-items:center;text-align:center;color:var(--dim);font-size:13px;padding:14px}
 .slot b{display:block;font-size:22px;color:#3a2f58}
 </style>
-<section class="wrap" id="bestBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Bestiary <em id="bestCount"></em></h2><span class="small">Every attacker becomes a card. Catch them all.</span></div>
-    <div class="spg" id="speciesGrid"></div>
-    <p class="kind">Trophy case · the best specimen of each species, kept for good</p>
-    <div class="troph" id="trophies"></div>
-    <p class="kind">Latest cards</p>
-    <div class="cards" id="cards"></div>
-  </div>
-</section>
 
 <style>
 .fams{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:12px}
@@ -321,20 +400,7 @@ button.tchip:hover,button.tchip:focus-visible{background:#1c1728}
 .card[data-ip]:hover,.card[data-ip]:focus-visible{outline:1px solid var(--r);outline-offset:2px}
 .feed [data-ip]:hover{background:#18f0ff10}
 </style>
-<section class="wrap" id="famBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Botnet <em>families</em></h2><span class="small">Different addresses, same dropper, same passwords, same script: one crew.</span></div>
-    <div class="fams" id="fams"></div>
-  </div>
-</section>
 
-<section class="wrap" id="repBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Weekly <em>reports</em></h2><span class="small">What each trap caught, where bots gave up, what they looked for and found nothing. Private: never on the public page.</span></div>
-    <div class="tabs" id="repTabs"><span class="tabs" id="repList"></span><button type="button" id="repNow" aria-pressed="false">This week so far</button><button type="button" class="dl" id="repDl">Download .md</button></div>
-    <pre class="dterm" id="repView" style="max-height:480px;margin-top:12px" tabindex="0" aria-label="Weekly report"></pre>
-  </div>
-</section>
 
 <style>
 .tabs{display:flex;gap:8px;flex-wrap:wrap}
@@ -350,14 +416,6 @@ button.tchip:hover,button.tchip:focus-visible{background:#1c1728}
 .big{font-size:clamp(28px,4vw,40px);font-weight:700;color:var(--yl);line-height:1.1}
 .quote{font:14px "JetBrains Mono",monospace;color:var(--yl);background:#030207;border-left:3px solid var(--yl);padding:10px 12px;overflow-wrap:anywhere}
 </style>
-<section class="wrap" id="wallBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Wall of <em>shame</em></h2>
-      <div class="tabs"><button type="button" id="wNow" aria-pressed="true">This week</button><button type="button" id="wLast" aria-pressed="false">Last week</button><button type="button" class="dl" id="wImg">Download image</button></div></div>
-    <div class="small" id="wallWeek"></div>
-    <div class="wall" id="wall"></div>
-  </div>
-</section>
 
 <style>
 .boss{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
@@ -365,12 +423,6 @@ button.tchip:hover,button.tchip:focus-visible{background:#1c1728}
 .boss span{font-size:13px;color:var(--dim)}
 .boss button{margin:0;min-height:40px;padding:6px 14px;font-size:14px;background:#0b0912;color:var(--rd);border:1px solid var(--rd);clip-path:none}
 </style>
-<section class="wrap" id="bossBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Boss <em style="color:var(--rd)">fights</em></h2><span class="small">Humans caught typing in the fake shell</span></div>
-    <div id="bosses"></div>
-  </div>
-</section>
 
 <style>
 .credit{max-width:1240px;margin:0 auto 28px;padding:0 16px;font-size:14px;color:var(--dim)}
@@ -399,19 +451,6 @@ button.tchip:hover,button.tchip:focus-visible{background:#1c1728}
 .u small{font-weight:400;font-size:12px;color:var(--dim)}
 .kind{font-size:14px;color:var(--dim);margin:0 0 8px}
 </style>
-<section class="wrap row" id="unlockRow" hidden>
-  <div class="box">
-    <h2>Ranks</h2>
-    <div class="small" style="margin:-6px 0 10px">Your title changes every few levels</div>
-    <div id="ranks"></div>
-  </div>
-  <div class="box">
-    <div class="sub"><h2>Unlocks</h2><span class="small">Cosmetic only: every defense is on from level 1</span></div>
-    <p class="kind">Color theme</p><div class="ul" id="uTheme"></div>
-    <p class="kind">Globe skin</p><div class="ul" id="uGlobe"></div>
-    <p class="kind">Sounds and effects</p><div class="ul" id="uFx"></div>
-  </div>
-</section>
 
 <style>
 .toast{position:fixed;top:16px;right:16px;z-index:20;width:min(360px,calc(100% - 32px));background:var(--panel);border:1px solid var(--tc,var(--yl));box-shadow:0 0 28px color-mix(in srgb,var(--tc,var(--yl)) 35%,#0000);padding:14px 16px;display:flex;gap:14px;align-items:center;animation:tin .4s}
@@ -441,15 +480,6 @@ textarea{width:100%;height:120px;background:#030207;color:var(--ink);border:1px 
 button{font:600 16px "Chakra Petch",sans-serif;background:var(--cy);color:#000;border:0;padding:10px 20px;min-height:44px;margin-top:8px;cursor:pointer;clip-path:polygon(0 0,100% 0,100% 70%,90% 100%,0 100%)}
 button:focus-visible,textarea:focus-visible{outline:2px solid var(--yl);outline-offset:2px}
 </style>
-<section class="wrap">
-  <details id="demoBox" hidden>
-    <summary>Load your own events (JSON)</summary>
-    <p class="mono" style="font-size:13px;color:var(--dim)">An array of events, e.g. [{"ip":"203.0.113.7","country":"CN","stage":1,"msg":"tarpit SSH"}] · stage 1 tarpit, 2 AI shell, 3 ban</p>
-    <textarea id="json" aria-label="Events JSON"></textarea>
-    <button id="load">Inject into feed</button>
-    <p id="err" class="mono" style="color:var(--rd);font-size:13px"></p>
-  </details>
-</section>
 
 <style>
 .dos{position:fixed;inset:0;z-index:20;background:#07060bdd;backdrop-filter:blur(3px);overflow-y:auto;padding:24px 12px}
@@ -573,14 +603,14 @@ if(window.THREE){
   setHome=(la,lo)=>{home=v(la,lo,2.02);hm.position.copy(home);ring.position.copy(home);ring.lookAt(home.clone().multiplyScalar(2));grp.rotation.y=Math.PI/2-(lo+180)*Math.PI/180};
   setHome(...HOME);
   const arcs=[];
-  addArc=(la,lo,stage)=>{
+  addArc=(la,lo,stage,ghost=false)=>{
     if(la==null||lo==null)return;
     const a=v(la,lo,2.02),m=a.clone().add(home).multiplyScalar(.5),d=a.distanceTo(home);
     if(m.length()<.01)m.set(0,1,0);
     m.setLength(2+d*.45);
     const cv=new THREE.QuadraticBezierCurve3(a,m,home);
     const col=[0,0xf6ff3a,0xb46bff,0xff2a5f][stage];
-    const ln=new THREE.Line(new THREE.BufferGeometry().setFromPoints(cv.getPoints(50)),new THREE.LineBasicMaterial({color:col,transparent:true,opacity:.8}));
+    const ln=new THREE.Line(new THREE.BufferGeometry().setFromPoints(cv.getPoints(50)),new THREE.LineBasicMaterial({color:col,transparent:true,opacity:ghost?.3:.8}));
     const dt=new THREE.Mesh(new THREE.SphereGeometry(.04,8,8),new THREE.MeshBasicMaterial({color:col}));
     grp.add(ln,dt);arcs.push({cv,ln,dt,t:0,sp:arcCap>14?.05:.012});
     while(arcs.length>arcCap){const o=arcs.shift();grp.remove(o.ln,o.dt);o.ln.geometry.dispose()}
@@ -600,12 +630,26 @@ if(window.THREE){
 
 /* ---------- pannelli ---------- */
 const it=n=>Number(n||0).toLocaleString('en-GB');
+// numbers count up to their new value; a zero becomes a quiet sentence
+const STILL=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const itr=n=>it(Math.round(n)),hrs=s=>(s/3600).toFixed(1)+' h';
+const CALM={now:'no bots in the tarpit right now',time:'no time wasted yet',bans:'no bans yet',ai:'nobody in the fake shell yet',community:'no community reports yet'};
+const countTo=(el,v,fmt,calm)=>{
+  if(!el)return;v=+v||0;
+  if(!v&&calm){cancelAnimationFrame(el._raf);el.classList.add('calm');el.textContent=calm;el._v=0;return}
+  el.classList.remove('calm');
+  const from=el._v||0;el._v=v;cancelAnimationFrame(el._raf);
+  if(STILL||from===v||document.hidden){el.textContent=fmt(v);return}
+  const t0=performance.now(),step=t=>{const k=Math.min(1,Math.max(0,(t-t0)/600));el.textContent=fmt(from+(v-from)*(1-(1-k)**3));if(k<1)el._raf=requestAnimationFrame(step)};
+  el._raf=requestAnimationFrame(step);
+};
 const draw=()=>{
-  $('kNow').textContent=it(S.now);
-  $('kTime').textContent=(S.seconds/3600).toFixed(1)+' h';
-  $('kBan').textContent=it(S.bans);
-  $('kAi').textContent=it(S.ai);
-  $('kComm').textContent=S.community?`+ ${it(S.community)} from the community blocklist`:'sent to the firewall';
+  countTo($('kNow'),S.now,itr,CALM.now);
+  countTo($('kTime'),S.seconds,hrs,CALM.time);
+  countTo($('kBan'),S.bans,itr,CALM.bans);
+  countTo($('kAi'),S.ai,itr,CALM.ai);
+  countTo($('kComm'),S.community,itr,CALM.community);
+  countTo($('pBan'),S.bans,itr);countTo($('pAi'),S.ai,itr);countTo($('pTime'),S.seconds,hrs);
   const tot=S.stages[0]||1;
   $('stages').innerHTML=ST.map((s,i)=>`<div class="stage"><header><span>${i+1}. ${s[0]}</span><span class="mono">${it(S.stages[i])}</span></header><div class="bar" style="--c:${s[2]}"><i style="width:${Math.min(100,Math.max(2,S.stages[i]/tot*100))}%"></i></div><p>${s[1]}</p></div>`).join('');
   const top=Object.values(S.countries).sort((a,b)=>b.n-a.n).slice(0,7),mx=top[0]?top[0].n:1;
@@ -620,10 +664,20 @@ const line=e=>{
   d.innerHTML=`<span class="t">${t.toLocaleTimeString('en-GB')}</span> <span class="s${st}">[${ST[st-1][0]}]</span> <span class="ip">${esc(e.ip)}</span> ${esc(e.country)} · ${esc(e.msg)}`;
   feed.prepend(d);while(feed.children.length>40)feed.lastChild.remove();
 };
+// the globe is never dead: with nothing new for a while it replays, faintly, an arc
+// from the last hour
+const RECENT=[];let LAST_ARC=0;
+const remember=(la,lo,st)=>{const t=Date.now();LAST_ARC=t;RECENT.push([t,la,lo,st]);while(RECENT.length>300||RECENT.length&&t-RECENT[0][0]>36e5)RECENT.shift()};
+setInterval(()=>{
+  if(STILL||tlRun||Date.now()-LAST_ARC<8000)return;
+  while(RECENT.length&&Date.now()-RECENT[0][0]>36e5)RECENT.shift();
+  if(!RECENT.length)return;
+  const [,la,lo,st]=RECENT[Math.random()*RECENT.length|0];addArc(la,lo,st,true);
+},4000);
 const onEvent=(e,count)=>{
   line(e);
   $('last').textContent=e.country||'—';
-  addArc(e.lat,e.lon,e.stage);
+  addArc(e.lat,e.lon,e.stage);if(e.lat!=null&&e.lon!=null)remember(e.lat,e.lon,e.stage);
   fx(e.stage);
   if(count){
     S.stages[e.stage-1]++;
@@ -639,6 +693,10 @@ const term=$('term');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const play=async()=>{
   const my=++gen;
+  if(!replay.length){term.textContent='';term.append(span('p','root@backup-office:~# '),span('cur','█'));return}
+  if(STILL){ // reduced motion: the last session appears already written
+    term.textContent='';for(const {cmd,out} of replay)term.append(span('p','root@backup-office:~# '),span('c',cmd+'\n'),span('o',(out||'')+'\n'));
+    term.scrollTop=term.scrollHeight;return}
   for(;;){
     term.innerHTML='';
     for(const {cmd,out} of replay){
@@ -659,7 +717,7 @@ let LIVES=[],SEL='',REPINFO=null;
 const clock=s=>{s=Math.floor(s);return s>=3600?`${Math.floor(s/3600)}:${String(Math.floor(s%3600/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`:`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
 const when=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const span=(cls,t)=>{const e=document.createElement('span');if(cls)e.className=cls;e.textContent=t;return e};
-const ipBtn=ip=>{const e=document.createElement('button');e.type='button';e.dataset.ip=ip;e.textContent=ip;e.title='Open the dossier';return e};
+const ipBtn=ip=>{if(PUBLIC)return span('ip',ip);const e=document.createElement('button');e.type='button';e.dataset.ip=ip;e.textContent=ip;e.title='Open the dossier';return e};
 const LABEL={data:'Customer data',aikeys:'AI API keys',dbcreds:'Database credentials',syspass:'System passwords and SSH keys',persist:'Persistence',payload:'Download and run',miner:'Crypto mining',botnet:'Botnet',tracks:'Covering tracks',recon:'Reconnaissance'};
 const goals=ids=>(ids||[]).length?[span('goal','after: '+ids.slice(0,3).map(i=>LABEL[i]||i).join(', '))]:[];
 const headLine=(el,parts)=>{el.textContent='';parts.forEach((p,i)=>{if(i)el.append(' · ');el.append(p)})};
@@ -670,8 +728,9 @@ const drawHead=()=>{
     headLine(h,[span('',cur.oneOff?'One-off commands':'Inside now'),ipBtn(cur.ip),cur.country||'Unknown',...(cur.client?[cur.client]:[]),span('clk',clock(Math.max(0,(Date.now()-Date.parse(cur.start))/1000))),`${n} command${n===1?'':'s'}`,...goals(cur.intents)]);
   }else if(REPINFO){
     const r=REPINFO;
-    headLine(h,[span('',r.oneOff?'Last visitor · one-off commands':'Last session'),ipBtn(r.ip),r.country||'Unknown',when(r.end),`${r.cmds} command${r.cmds===1?'':'s'}`,...goals(r.intents)]);
-  }else h.textContent=LIVE?'Nobody has used the fake shell yet.':'Demo session';
+    if(r.boss)headLine(h,[span('','Boss fight replay'),ipBtn(r.ip),r.country||'Unknown']);
+    else headLine(h,[span('',r.oneOff?'Last visitor · one-off commands':'Last visitor'),ipBtn(r.ip),r.country||'Unknown',span('',ago(r.end)),`${r.cmds} command${r.cmds===1?'':'s'}`,...(r.banned?[span('ban','banned ✓')]:[]),...goals(r.intents)]);
+  }else h.textContent=LIVE?'Nobody has tried the fake shell yet.':'Demo session';
 };
 const drawLive=()=>{
   const tabs=$('liveTabs'),badge=$('liveBadge');
@@ -693,6 +752,20 @@ const drawLive=()=>{
   for(const {cmd,out} of cur.cmds){term.append(span('p',PR),span('c',cmd+'\n'),span('o',(out||'')+(out?'\n':'')))}
   if(!cur.oneOff)term.append(span('p',PR),span('cur','█'));
   term.scrollTop=term.scrollHeight;
+};
+// someone new in the fake shell: the panel flashes once and the tab title says LIVE.
+// Once per IP, at most once a minute, so bots firing one-off commands don't strobe it.
+const BASE_TITLE=document.title,SEEN_LIVE=new Set();let LAST_FLASH=0,LIVE_READY=false;
+const onLive=list=>{
+  LIVES=list||[];
+  const fresh=LIVES.filter(x=>!SEEN_LIVE.has(x.ip));
+  for(const x of LIVES)SEEN_LIVE.add(x.ip);
+  if(!LIVES.length)document.title=BASE_TITLE;
+  else if(LIVE_READY&&fresh.length&&Date.now()-LAST_FLASH>60000){
+    LAST_FLASH=Date.now();document.title='● LIVE · '+BASE_TITLE;
+    if(!STILL){const p=$('panel');p.classList.remove('flash');void p.offsetWidth;p.classList.add('flash');setTimeout(()=>p.classList.remove('flash'),1300)}
+  }
+  LIVE_READY=true;drawLive();
 };
 document.addEventListener('click',e=>{const t=e.target.closest('[data-live]');if(t){SEL=t.dataset.live;drawLive()}});
 // tick only the clock: redrawing the header would replace the IP button under the pointer
@@ -800,13 +873,14 @@ const drawBestiary=()=>{
   if(!B)return;$('bestBox').hidden=false;
   const found=B.species.filter(x=>x.found).length;
   $('bestCount').textContent=`${found} of ${B.species.length} species`;
-  $('speciesGrid').innerHTML=B.species.map(x=>x.found
-    ?`<div class="sp rar-${x.rarity}" title="${esc(x.desc)}"><div class="hex">${esc(initials(x.name))}</div><div><b>${esc(x.name)}</b><small>${esc(x.rarity)} · ${it(x.count)} seen</small></div></div>`
-    :`<div class="sp off rar-${x.rarity}"><div class="hex">?</div><div><b>???</b><small>${esc(x.rarity)} · not found yet</small></div></div>`).join('');
+  // only the species found so far; the others are one counter, not a wall of locked cards
+  const left=B.species.length-found;
+  $('speciesGrid').innerHTML=B.species.filter(x=>x.found).map(x=>`<div class="sp rar-${x.rarity}" title="${esc(x.desc)}"><div class="hex">${esc(initials(x.name))}</div><div><b>${esc(x.name)}</b><small>${esc(x.rarity)} · ${it(x.count)} seen</small></div></div>`).join('')
+    +(left?`<div class="sp off"><div class="hex">+${left}</div><div><b>${left} species</b><small>still to find</small></div></div>`:'');
   const T=B.trophies||{};
-  $('trophies').innerHTML=B.species.map(x=>T[x.id]
-    ?cardHTML(T[x.id],`<div class="won">Trophy since ${ago(T[x.id].won)}</div>`)
-    :`<div class="slot rar-${x.rarity}"><div><b>?</b>${esc(x.rarity)} species<br>not caught yet</div></div>`).join('');
+  const caught=B.species.filter(x=>T[x.id]),miss=B.species.length-caught.length;
+  $('trophies').innerHTML=caught.map(x=>cardHTML(T[x.id],`<div class="won">Trophy since ${ago(T[x.id].won)}</div>`)).join('')
+    +(miss?`<div class="slot"><div><b>+${miss}</b>more trophies<br>to win</div></div>`:'');
   $('cards').innerHTML=B.cards.length?B.cards.map(c=>cardHTML(c)).join('')
     :'<p class="empty">No interesting attackers yet: give the traps a few hours.</p>';
 };
@@ -855,12 +929,27 @@ const drawBosses=()=>{
   $('bosses').innerHTML=BOSSES.length?BOSSES.map((f,i)=>`<div class="boss"><div><b>${esc(f.name||'Human Operator')}</b><span>${esc(f.country||'Unknown')} · <span class="mono">${esc(f.ip)}</span> · ${it(f.cmds.length)} commands in ${dur(f.secs)} · ${ago(f.date)}</span></div><button type="button" data-boss="${i}">Replay</button></div>`).join('')
     :'<p class="empty">No human has fallen for it yet. Bosses are rare: when one shows up you get an alarm and double XP.</p>';
 };
-document.addEventListener('click',e=>{const b=e.target.closest('[data-boss]');if(!b)return;const f=BOSSES[+b.dataset.boss];if(f){setReplay(f.cmds,f.ip);$('term').scrollIntoView({behavior:'smooth',block:'center'})}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-boss]');if(!b)return;const f=BOSSES[+b.dataset.boss];if(f){setReplay(f.cmds,f.ip,{ip:f.ip,country:f.country,boss:true});$('term').scrollIntoView({behavior:'smooth',block:'center'})}});
 
 
+/* ---------- folded sections remember whether they were open ---------- */
+for(const d of document.querySelectorAll('details.fold')){
+  const k='atlas.fold.'+d.dataset.fold;
+  try{d.open=localStorage.getItem(k)==='1'}catch{}
+  d.addEventListener('toggle',()=>{try{localStorage.setItem(k,d.open?'1':'0')}catch{}});
+}
 /* ---------- time-lapse ---------- */
 let TLD=null,tlRun=null;
 const tlFetch=async()=>{if(TLD)return TLD;try{const r=await fetch('api/timelapse',{cache:'no-store'});if(r.ok)TLD=await r.json()}catch{}return TLD};
+// how long the replay covers, in words: "5 hours", "3 days", "week"
+const tlSpan=sec=>{
+  const m=sec/60,h=sec/3600,d=sec/86400;let u;
+  if(m<90){const n=Math.max(1,Math.round(m));u=n===1?'1 minute':n+' minutes'}
+  else if(h<36){const n=Math.round(h);u=n===1?'1 hour':n+' hours'}
+  else if(d<6.5){const n=Math.round(d);u=n===1?'1 day':n+' days'}
+  else u='week';
+  return {bar:'replaying the last '+u,video:u==='week'?'One week of attacks on my honeypot':u==='1 day'?'One day of attacks on my honeypot':u[0].toUpperCase()+u.slice(1)+' of attacks on my honeypot'};
+};
 const fmtDay=t=>new Date(t*1000).toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const stopTL=()=>{if(!tlRun)return;cancelAnimationFrame(tlRun.raf);if(tlRun.rec&&tlRun.rec.state!=='inactive')tlRun.rec.stop();
   tlRun=null;globeFrame=null;arcCap=14;$('tlBar').hidden=true;$('tlPlay').setAttribute('aria-pressed','false');$('tlRec').setAttribute('aria-pressed','false');$('tlPlay').textContent='Time-lapse';$('tlRec').textContent='Record video'};
@@ -868,7 +957,8 @@ const startTL=async record=>{
   if(tlRun){stopTL();return}
   const d=await tlFetch();
   if(!d||!d.events||!d.events.length){$('tlDate').textContent='No attacks with a position yet';$('tlBar').hidden=false;setTimeout(()=>{if(!tlRun)$('tlBar').hidden=true},3000);return}
-  const ev=d.events,from=d.from,to=d.to,MS=30000;let i=0,t0=performance.now();
+  const ev=d.events,from=d.from,to=d.to,MS=30000,SP=tlSpan(to-from);let i=0,due=0,done=false,t0=performance.now();
+  $('tlSpan').textContent=SP.bar;
   arcCap=150;$('tlBar').hidden=false;
   const btn=record?$('tlRec'):$('tlPlay');btn.setAttribute('aria-pressed','true');btn.textContent='Stop';
   let rec=null,comp=null,cx=null,chunks=[];
@@ -878,25 +968,29 @@ const startTL=async record=>{
     try{rec=new MediaRecorder(comp.captureStream(30),type?{mimeType:type,videoBitsPerSecond:6e6}:{});
       rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
       rec.onstop=()=>{const blob=new Blob(chunks,{type:rec.mimeType||'video/webm'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-        a.download=`atlas-ice-week.${(rec.mimeType||'').includes('mp4')?'mp4':'webm'}`;document.body.append(a);a.click();a.remove()};
+        a.download=`atlas-ice-timelapse.${(rec.mimeType||'').includes('mp4')?'mp4':'webm'}`;document.body.append(a);a.click();a.remove()};
       rec.start(500)}catch{rec=null}
   }
   const cy=getComputedStyle(document.documentElement).getPropertyValue('--cy').trim()||'#18f0ff';
   tlRun={raf:0,rec};
   globeFrame=()=>{
     if(!tlRun)return;
-    const p=Math.min(1,(performance.now()-t0)/MS),now=from+(to-from)*p;let spawned=0;
-    while(i<ev.length&&ev[i][0]<=now&&spawned<25){addArc(ev[i][1],ev[i][2],ev[i][3]);i++;spawned++}
-    while(i<ev.length&&ev[i][0]<=now)i++; // too many in one frame: skip the rest silently
+    // time runs at a steady pace; what falls due goes in a queue that drains a little
+    // faster when it is long, so a burst is spread over the next frames, never dropped
+    const p=Math.min(1,(performance.now()-t0)/MS),now=from+(to-from)*p;
+    while(due<ev.length&&ev[due][0]<=now)due++;
+    if(p>=1)due=ev.length;
+    const n=Math.min(due-i,Math.max(25,Math.ceil((due-i)/30)));
+    for(let k=0;k<n;k++,i++)addArc(ev[i][1],ev[i][2],ev[i][3]);
     $('tlDate').textContent=fmtDay(now);$('tlCount').textContent=it(i);$('tlProg').style.width=p*100+'%';
     if(cx){const g=globeCanvas,s=Math.min(1280/g.width,720/g.height),w=g.width*s,h=g.height*s;
       cx.fillStyle='#07060b';cx.fillRect(0,0,1280,720);cx.drawImage(g,(1280-w)/2,(720-h)/2,w,h);
       cx.font='700 44px "Chakra Petch",sans-serif';cx.fillStyle='#ff2a5f';cx.fillText('ATLAS',48,78);const aw=cx.measureText('ATLAS').width;cx.fillStyle=cy;cx.fillText('//ICE',48+aw,78);
-      cx.font='500 22px "Chakra Petch",sans-serif';cx.fillStyle='#8a93a8';cx.fillText('One week of attacks on my honeypot',48,112);
+      cx.font='500 22px "Chakra Petch",sans-serif';cx.fillStyle='#8a93a8';cx.fillText(SP.video,48,112);
       cx.font='700 34px "Chakra Petch",sans-serif';cx.fillStyle='#e9f6ff';cx.fillText(fmtDay(now),48,664);
       cx.textAlign='right';cx.fillText(it(i)+' attacks',1232,664);cx.font='500 18px "Chakra Petch",sans-serif';cx.fillStyle='#8a93a8';cx.fillText('Every one hit a trap. Nothing real was touched.',1232,694);cx.textAlign='left';
       cx.fillStyle=cy;cx.fillRect(48,684,1280*0.4*p,3)}
-    if(p>=1){if(rec)setTimeout(stopTL,600);else setTimeout(stopTL,1500);globeFrame=null}
+    if(p>=1&&i>=ev.length&&!done){done=true;setTimeout(stopTL,1500)} // hold the last frame, in the video too
   };
 };
 $('tlPlay').addEventListener('click',()=>startTL(false));
@@ -936,13 +1030,15 @@ const ROBOT=['  [=====]  ',' |[o] [o]| ',' |  ___  | ',' |_|LLM|_| ','  /|   |\\
 const SKULL=['  .----.  ',' / x  x \\ ','|   /\\   |',' \\ |==| / ','  `----`  '];
 let DEC=null,LIVE=false;
 const drawDecoys=()=>{
-  if(!DEC)return;$('decoyBox').hidden=false;$('aiBox').hidden=false;
+  if(!DEC)return;$('decoyBox').hidden=false;
   const tiles=L=>L.map(([id,name,port,art,bigL,hitL])=>{
     const d=DEC[id]||{hits:0,big:0},hot=d.last&&Date.now()-Date.parse(d.last)<600000,off=!d.hits;
     const main=id==='maze'?`${it(DEC.mazePages||0)} <small>${bigL}</small>`:`${it(d.big)} <small>${bigL}</small>`;
     const sub=(id==='maze'?`${it(d.hits)} log lines`:id==='burner'&&d.extra?`deepest run ${it(d.extra)} steps`:hitL?`${it(d.hits)} ${hitL}`:'')+(d.last?` · last ${ago(d.last)}`:' · waiting');
     return `<div class="dc${hot?' hot':''}${off?' off':''}"><pre aria-hidden="true">${esc(art.join('\n'))}</pre><b><i></i>${esc(name)}</b><div class="n">${main}</div><div class="s">${sub}</div></div>`}).join('');
-  $('decoys').innerHTML=tiles(DECOY);$('aitraps').innerHTML=tiles(AITRAP);
+  // one grid: the traps hit in the last day first, the rest in their usual order
+  const all=[...DECOY,...AITRAP],fresh=x=>{const d=DEC[x[0]];return d&&d.last&&Date.now()-Date.parse(d.last)<864e5?1:0};
+  $('decoys').innerHTML=tiles(all.map((x,i)=>[x,i]).sort((a,b)=>fresh(b[0])-fresh(a[0])||a[1]-b[1]).map(x=>x[0]));
 };
 /* ---------- botnet families ---------- */
 let FAM=null;
@@ -1278,7 +1374,7 @@ const demo=()=>{
     prompts:[['write a convincing bank login email in italian',9],['generate 500 fake product reviews',4],['translate this to russian',2]].map(([k,n])=>({k,n})),
     heists:[['0x8f2a6b91c04e7d35a2b4f0c1e9d8a7b6c5d4e3f2',3],['0x1d9c0e44bbf2a7c03e5f6d7a8b9c0d1e2f3a4b5c',1]].map(([k,n])=>({k,n}))},last:null};
   BOSSES=[{name:'Grumpy Human Operator #217',country:'Romania',ip:'185.12.x.x',secs:1260,date:new Date(now-864e5).toISOString(),cmds:[{cmd:'ls -la',out:'total 32\ndrwx------ 5 root root 4096 .\n-rw-r--r-- 1 root root  220 notes.txt'},{cmd:'cat notes.txt',out:'remember: backup key in /root/.ssh'},{cmd:'ls /root/.ssh',out:'authorized_keys  id_rsa  known_hosts'},{cmd:'ssh -i /root/.ssh/id_rsa backup@10.0.0.4',out:'ssh: connect to host 10.0.0.4 port 22: Connection timed out'}]}];
-  if(location.hash==='#public'){PUBLIC=true;for(const id of ['unlockRow','demoBox','bossBox'])$(id).hidden=true;$('credit').hidden=false;$('term').closest('.box').hidden=true;$('stat').textContent='Demo of the public page'}
+  if(location.hash==='#public'){PUBLIC=true;for(const id of ['unlockRow','demoBox','bossBox'])$(id).hidden=true;$('credit').hidden=false;$('stat').textContent='Demo of the public page'}
   const ag=m=>new Date(now-m*60000).toISOString();
   DEC={mazePages:48210,ssh:{hits:1320,big:141,last:ag(2)},telnet:{hits:2210,big:388,last:ag(1)},mcp:{hits:9,big:9,last:ag(300)},maze:{hits:4821,big:0,last:ag(4)},
     wp:{hits:960,big:860,last:ag(3)},ollama:{hits:410,big:37,last:ag(6)},vector:{hits:26,big:5,last:ag(200)},agentbait:{hits:61,big:23,last:ag(40)},gateway:{hits:19,big:7,last:ag(95)},canary:{hits:12,big:12,last:ag(1)},burner:{hits:388,big:388,extra:137,last:ag(1)},aiop:{hits:3,big:3,last:ag(16)},docker:{hits:1840,big:63,last:ag(3)},bait:{hits:44,big:44,last:ag(25)},es:{hits:310,big:12,last:ag(90)},eth:{hits:120,big:3,last:ag(700)},redis:{hits:540,big:61,last:ag(8)}};
@@ -1318,15 +1414,16 @@ const live=st=>{
   $('stat').textContent=`LIVE · ${name}`;
   $('note').textContent='Live data from the traps on this server.';
   [...(S.feed||[])].reverse().forEach(line);
+  for(const e of [...(S.feed||[])].reverse())if(e.lat!=null&&e.lon!=null&&e.t&&Date.now()-Date.parse(e.t)<36e5){RECENT.push([Date.parse(e.t),e.lat,e.lon,e.stage]);if(RECENT.length>300)RECENT.shift()}
   if(S.feed&&S.feed[0])$('last').textContent=S.feed[0].country;
   draw();
   if(st.game){G=st.game;drawGame()}
   PUBLIC=!!st.public;
-  if(PUBLIC){for(const id of ['unlockRow','demoBox'])$(id).hidden=true;$('credit').hidden=false;$('term').closest('.box').hidden=true;
+  if(PUBLIC){for(const id of ['unlockRow','demoBox'])$(id).hidden=true;$('credit').hidden=false;
     $('note').textContent='A real server, live. Every attack shown here hit a trap.'}
   B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];DEC=st.decoys||null;FAM=st.families||null;LIVE=true;drawBestiary();drawWall();drawBosses();drawDecoys();drawFamilies();drawReports();
   if(!PUBLIC){$('logLink').hidden=false;$('setBtn').hidden=false;if(location.hash==='#log')openLog()}
-  LIVES=st.live||[];setReplay(S.replay,S.replayIp,st.replayInfo);if(!S.replay||!S.replay.length)play();drawLive();
+  LIVES=st.live||[];if(!S.replay||!S.replay.length){replay=[];play()}setReplay(S.replay,S.replayIp,st.replayInfo);onLive(LIVES);
   const es=new EventSource('api/events');
   es.addEventListener('ev',m=>{const d=JSON.parse(m.data);Object.assign(S,{now:d.now,seconds:d.seconds,bans:d.bans,ai:d.ai,community:d.community});onEvent(d.ev,true);logLive(d.ev)});
   es.addEventListener('tick',m=>{Object.assign(S,JSON.parse(m.data));draw()});
@@ -1338,7 +1435,7 @@ const live=st=>{
   es.addEventListener('bosses',m=>{BOSSES=JSON.parse(m.data)||[];drawBosses()});
   es.addEventListener('toast',m=>toast(JSON.parse(m.data)));
   es.addEventListener('replay',m=>{const d=JSON.parse(m.data);setReplay(d.replay,d.ip,d.info)});
-  es.addEventListener('live',m=>{LIVES=JSON.parse(m.data)||[];drawLive()});
+  es.addEventListener('live',m=>onLive(JSON.parse(m.data)));
   es.onerror=()=>{$('stat').textContent=`Reconnecting to ${name}…`};
   es.onopen=()=>{$('stat').textContent=`LIVE · ${name}`};
 };

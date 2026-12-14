@@ -602,6 +602,9 @@ func maskIP(ip string) string {
 
 func sanitize(s string) string {
 	s = reURL.ReplaceAllString(s, "[link]")
+	s = hideHosts(s, downloadHosts(s)) // bare hosts after wget/curl/tftp: the bots' malware servers
+	s = maskKeys(s)
+	s = reEmail.ReplaceAllString(s, "[email]")
 	s = reIPv4.ReplaceAllString(s, "$1.$2.x.x")
 	return cut(s, 80)
 }
