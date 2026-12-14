@@ -179,10 +179,11 @@ type pending struct {
 }
 
 type brain struct {
-	cfg config
-	mu  sync.Mutex
-	S   State
-	geo map[string]Geo
+	cfg  config
+	hist *history // the full event log (history.go)
+	mu   sync.Mutex
+	S    State
+	geo  map[string]Geo
 
 	open     map[string]int
 	sessions map[string]*session
@@ -215,7 +216,7 @@ type brain struct {
 
 func newBrain(cfg config) *brain {
 	b := &brain{
-		cfg: cfg, geo: map[string]Geo{},
+		cfg: cfg, geo: map[string]Geo{}, hist: newHistory(filepath.Join(cfg.DataDir, "events")),
 		S:    State{Countries: map[string]*Country{}},
 		open: map[string]int{}, sessions: map[string]*session{},
 		banned: map[string]bool{}, pushed: map[string]bool{}, geoQueue: map[string]bool{},
@@ -411,6 +412,7 @@ func (b *brain) emit(ev Event) {
 		b.S.Countries[ev.CC] = c
 	}
 	c.N++
+	b.hist.add(ev)
 	b.S.Feed = append([]Event{ev}, b.S.Feed...)
 	if len(b.S.Feed) > 40 {
 		b.S.Feed = b.S.Feed[:40]
@@ -1019,6 +1021,7 @@ func (b *brain) routes() http.Handler {
 		}
 	}
 	mux.HandleFunc("/api/state", auth(state(false)))
+	mux.HandleFunc("/api/history", auth(b.historyAPI))
 	b.intelRoutes(mux, auth)
 	b.weeklyRoutes(mux, auth)
 	mux.HandleFunc("/api/events", auth(b.stream(false)))
@@ -1157,6 +1160,8 @@ func main() {
 	go b.pollDecisions()
 	every(10*time.Second, b.pollDecisions)
 	every(30*time.Second, b.save)
+	b.hist.prune(time.Now())
+	every(time.Hour, func() { b.hist.prune(time.Now()) })
 	every(30*time.Second, func() {
 		b.mu.Lock()
 		b.weekTick(time.Now().UTC())

@@ -167,6 +167,14 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .feed{height:300px;overflow:hidden;font-size:13px;display:flex;flex-direction:column;gap:3px}
 .feed div{flex:none;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:in .4s}
 @keyframes in{from{opacity:0;transform:translateX(-8px)}}
+.flink{font-size:13px;font-weight:500;color:var(--cy);margin-left:10px;vertical-align:middle}
+#logv{z-index:19}
+.logbar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.logbar input,.logbar select{font:13px "JetBrains Mono",monospace;background:#030207;color:var(--ink);border:1px solid var(--line);padding:8px 10px;min-height:40px}
+.logbar input{flex:1 1 260px}
+.loglist{font-size:13px;max-height:65vh;overflow-y:auto;border:1px solid var(--line);background:#030207;padding:8px}
+.loglist div{line-height:1.5;padding:1px 0;overflow-wrap:anywhere}
+.loglist [data-ip]:hover{background:#18f0ff10}
 .t{color:var(--dim)}.s1{color:var(--yl)}.s2{color:#b46bff}.s3{color:var(--rd)}.ip{color:var(--cy)}
 .stage{margin-bottom:14px}
 .stage header{all:unset;display:flex;justify-content:space-between;font-size:15px}
@@ -176,7 +184,7 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 </style>
 <section class="wrap row">
   <div class="box">
-    <h2>Event <em>feed</em></h2>
+    <h2>Event <em>feed</em> <a href="#log" class="flink" id="logLink" hidden>Full log →</a></h2>
     <div class="feed mono" id="feed"></div>
   </div>
   <div class="box">
@@ -468,6 +476,17 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--yl);outline-
 }
 </style>
 <div class="dos" id="dos" hidden role="dialog" aria-modal="true" aria-labelledby="dosName"><div class="dosIn" id="dosIn"></div></div>
+<div class="dos" id="logv" hidden role="dialog" aria-modal="true" aria-labelledby="logTitle"><div class="dosIn">
+  <div class="hd" style="display:flex;justify-content:space-between;align-items:center"><h3 id="logTitle" style="margin:0">Full <em>log</em></h3><button type="button" class="x" id="logX">Close</button></div>
+  <form class="logbar" id="logForm" role="search" onsubmit="return false">
+    <input type="search" id="logQ" placeholder="Search IP, command, password, country" aria-label="Search the log">
+    <select id="logStage" aria-label="Stage"><option value="0">All stages</option><option value="1">Tarpit</option><option value="2">Decoy</option><option value="3">Ban</option></select>
+    <select id="logDay" aria-label="Day"><option value="">All days</option></select>
+  </form>
+  <p class="mono" id="logInfo" style="font-size:13px;color:var(--dim);margin:0 0 8px" aria-live="polite"></p>
+  <div class="loglist mono" id="logList"></div>
+  <p style="margin:10px 0 0"><button type="button" class="x" id="logMore" hidden>Load older</button></p>
+</div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -1016,6 +1035,45 @@ const drawDossier=d=>{
       <button type="button" class="sec" id="dosCopy">Copy as text</button><button type="button" class="sec" id="dosPrint">Print / save as PDF</button></div>
       <div id="dosMsg" role="status">${ab.enabled?'The comment names no host of yours and quotes nothing the attacker typed.':'Set ABUSEIPDB_KEY (sudo atlas-ice reconfigure) to report from here.'}</div></div>`;
 };
+/* ---------- full log ---------- */
+let LOGNEXT='',logReq=0,logT=0;
+const logOpen=()=>!$('logv').hidden;
+const logWhen=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const logRow=e=>{
+  const st=Math.min(3,Math.max(1,+e.stage||1)),d=document.createElement('div');
+  if(e.ip)d.dataset.ip=e.ip;
+  d.innerHTML=`<span class="t">${esc(logWhen(e.t))}</span> <span class="s${st}">[${ST[st-1][0]}]</span> <span class="ip">${esc(e.ip)}</span> ${esc(e.country)} · ${esc(e.msg)}`;
+  return d;
+};
+const logFilter=()=>({q:$('logQ').value.trim(),stage:+$('logStage').value,day:$('logDay').value});
+const logMatches=e=>{const f=logFilter();
+  return (!f.stage||+e.stage===f.stage)&&(!f.day||(e.t||'').slice(0,10)===f.day)&&(!f.q||`${e.ip} ${e.msg} ${e.country}`.toLowerCase().includes(f.q.toLowerCase()))};
+const logCount=()=>{const n=$('logList').children.length,f=logFilter();
+  $('logInfo').textContent=n?`${n} event${n===1?'':'s'} shown${LOGNEXT?' · more below':''} · kept 90 days`:(f.q||f.stage||f.day?'Nothing matches.':'No events yet: the log starts with this version.')};
+const loadLog=async more=>{
+  const my=++logReq,f=logFilter(),qs=new URLSearchParams({q:f.q,stage:f.stage,day:f.day,limit:'200'});
+  if(more&&LOGNEXT)qs.set('cursor',LOGNEXT);
+  $('logInfo').textContent='Loading…';
+  let j;try{const r=await fetch('api/history?'+qs,{cache:'no-store'});if(!r.ok)throw 0;j=await r.json()}catch{if(my===logReq)$('logInfo').textContent='Could not load the log.';return}
+  if(my!==logReq)return;
+  const list=$('logList');if(!more)list.textContent='';
+  for(const e of j.events||[])list.append(logRow(e));
+  LOGNEXT=j.next||'';$('logMore').hidden=!LOGNEXT;
+  const sel=$('logDay'),cur=sel.value;
+  if(sel.options.length-1!==(j.days||[]).length){sel.length=1;for(const d of j.days||[]){const o=document.createElement('option');o.value=d;o.textContent=new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});sel.append(o)}sel.value=cur}
+  logCount();
+};
+const openLog=()=>{if(PUBLIC||!LIVE)return;$('logv').hidden=false;document.body.style.overflow='hidden';loadLog(false);$('logQ').focus()};
+const closeLog=()=>{$('logv').hidden=true;document.body.style.overflow='';if(location.hash==='#log')history.replaceState(null,'',location.pathname+location.search);$('logLink').focus()};
+const logLive=e=>{if(logOpen()&&logMatches(e)){$('logList').prepend(logRow(e));logCount()}};
+$('logQ').addEventListener('input',()=>{clearTimeout(logT);logT=setTimeout(()=>loadLog(false),300)});
+for(const id of ['logStage','logDay'])$(id).addEventListener('change',()=>loadLog(false));
+$('logMore').addEventListener('click',()=>loadLog(true));
+$('logX').addEventListener('click',closeLog);
+$('logv').addEventListener('click',e=>{if(e.target.id==='logv')closeLog()});
+addEventListener('hashchange',()=>{if(location.hash==='#log')openLog()});
+$('logLink').addEventListener('click',e=>{e.preventDefault();history.replaceState(null,'','#log');openLog()});
+
 const openDossier=async ip=>{
   if(PUBLIC||!ip)return;
   dosBack=document.activeElement;
@@ -1024,7 +1082,7 @@ const openDossier=async ip=>{
   if(!d)d=LIVE?{ip,name:'No data for this IP',species:'Unknown',rarity:'common',seenOnly:true,timeline:[],node:''}:demoDossier(ip);
   DOS=d;drawDossier(d);$('dos').hidden=false;document.body.style.overflow='hidden';$('dosX').focus();
 };
-const closeDossier=()=>{$('dos').hidden=true;document.body.style.overflow='';DOS=null;if(dosBack&&dosBack.focus)dosBack.focus()};
+const closeDossier=()=>{$('dos').hidden=true;document.body.style.overflow=logOpen()?'hidden':'';DOS=null;if(dosBack&&dosBack.focus)dosBack.focus()};
 document.addEventListener('click',async e=>{
   if(e.target.id==='dos'||e.target.id==='dosX')return closeDossier();
   if(e.target.id==='dosPrint')return print();
@@ -1039,7 +1097,7 @@ document.addEventListener('click',async e=>{
   const t=e.target.closest('[data-ip]');if(t&&!e.target.closest('a'))openDossier(t.dataset.ip);
 });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&!$('dos').hidden)closeDossier();
+  if(e.key==='Escape'){if(!$('dos').hidden)closeDossier();else if(logOpen())closeLog()}
   if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('article[data-ip]')){e.preventDefault();openDossier(e.target.dataset.ip)}
 });
 
@@ -1168,9 +1226,10 @@ const live=st=>{
   if(PUBLIC){for(const id of ['unlockRow','demoBox'])$(id).hidden=true;$('credit').hidden=false;$('term').closest('.box').hidden=true;
     $('note').textContent='A real server, live. Every attack shown here hit a trap.'}
   B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];DEC=st.decoys||null;FAM=st.families||null;LIVE=true;drawBestiary();drawWall();drawBosses();drawDecoys();drawFamilies();drawReports();
+  if(!PUBLIC){$('logLink').hidden=false;if(location.hash==='#log')openLog()}
   LIVES=st.live||[];setReplay(S.replay,S.replayIp,st.replayInfo);if(!S.replay||!S.replay.length)play();drawLive();
   const es=new EventSource('api/events');
-  es.addEventListener('ev',m=>{const d=JSON.parse(m.data);Object.assign(S,{now:d.now,seconds:d.seconds,bans:d.bans,ai:d.ai,community:d.community});onEvent(d.ev,true)});
+  es.addEventListener('ev',m=>{const d=JSON.parse(m.data);Object.assign(S,{now:d.now,seconds:d.seconds,bans:d.bans,ai:d.ai,community:d.community});onEvent(d.ev,true);logLive(d.ev)});
   es.addEventListener('tick',m=>{Object.assign(S,JSON.parse(m.data));draw()});
   es.addEventListener('game',m=>{G=JSON.parse(m.data);drawGame();if(PUBLIC)$('unlockRow').hidden=true});
   es.addEventListener('bestiary',m=>{B=JSON.parse(m.data);drawBestiary()});
