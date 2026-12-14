@@ -126,7 +126,7 @@ details.fold>.box,details.fold>.row{margin-top:10px}
   <div class="hcol">
   <div class="globe" id="globe"><div class="tag mono">last attack: <strong id="last">—</strong></div>
     <div class="gbtn"><button type="button" id="tlPlay" aria-pressed="false">Time-lapse</button><button type="button" id="tlRec" aria-pressed="false">Record video</button></div>
-    <div class="tlbar" id="tlBar" hidden><div><span>replaying the last 7 days</span><b id="tlDate"></b></div><div class="pb"><i id="tlProg"></i></div><div style="text-align:right"><span>attacks</span><b id="tlCount">0</b></div></div></div>
+    <div class="tlbar" id="tlBar" hidden><div><span id="tlSpan">replaying the last 7 days</span><b id="tlDate"></b></div><div class="pb"><i id="tlProg"></i></div><div style="text-align:right"><span>attacks</span><b id="tlCount">0</b></div></div></div>
     <div class="kstrip">
       <div class="k" style="--c:var(--yl)" title="open tarpit connections"><p>Trapped now</p><div id="kNow">0</div></div>
       <div class="k" title="sum of all tarpit sessions"><p>Time wasted</p><div id="kTime">0 h</div></div>
@@ -603,14 +603,14 @@ if(window.THREE){
   setHome=(la,lo)=>{home=v(la,lo,2.02);hm.position.copy(home);ring.position.copy(home);ring.lookAt(home.clone().multiplyScalar(2));grp.rotation.y=Math.PI/2-(lo+180)*Math.PI/180};
   setHome(...HOME);
   const arcs=[];
-  addArc=(la,lo,stage)=>{
+  addArc=(la,lo,stage,ghost=false)=>{
     if(la==null||lo==null)return;
     const a=v(la,lo,2.02),m=a.clone().add(home).multiplyScalar(.5),d=a.distanceTo(home);
     if(m.length()<.01)m.set(0,1,0);
     m.setLength(2+d*.45);
     const cv=new THREE.QuadraticBezierCurve3(a,m,home);
     const col=[0,0xf6ff3a,0xb46bff,0xff2a5f][stage];
-    const ln=new THREE.Line(new THREE.BufferGeometry().setFromPoints(cv.getPoints(50)),new THREE.LineBasicMaterial({color:col,transparent:true,opacity:.8}));
+    const ln=new THREE.Line(new THREE.BufferGeometry().setFromPoints(cv.getPoints(50)),new THREE.LineBasicMaterial({color:col,transparent:true,opacity:ghost?.3:.8}));
     const dt=new THREE.Mesh(new THREE.SphereGeometry(.04,8,8),new THREE.MeshBasicMaterial({color:col}));
     grp.add(ln,dt);arcs.push({cv,ln,dt,t:0,sp:arcCap>14?.05:.012});
     while(arcs.length>arcCap){const o=arcs.shift();grp.remove(o.ln,o.dt);o.ln.geometry.dispose()}
@@ -664,10 +664,20 @@ const line=e=>{
   d.innerHTML=`<span class="t">${t.toLocaleTimeString('en-GB')}</span> <span class="s${st}">[${ST[st-1][0]}]</span> <span class="ip">${esc(e.ip)}</span> ${esc(e.country)} · ${esc(e.msg)}`;
   feed.prepend(d);while(feed.children.length>40)feed.lastChild.remove();
 };
+// the globe is never dead: with nothing new for a while it replays, faintly, an arc
+// from the last hour
+const RECENT=[];let LAST_ARC=0;
+const remember=(la,lo,st)=>{const t=Date.now();LAST_ARC=t;RECENT.push([t,la,lo,st]);while(RECENT.length>300||RECENT.length&&t-RECENT[0][0]>36e5)RECENT.shift()};
+setInterval(()=>{
+  if(STILL||tlRun||Date.now()-LAST_ARC<8000)return;
+  while(RECENT.length&&Date.now()-RECENT[0][0]>36e5)RECENT.shift();
+  if(!RECENT.length)return;
+  const [,la,lo,st]=RECENT[Math.random()*RECENT.length|0];addArc(la,lo,st,true);
+},4000);
 const onEvent=(e,count)=>{
   line(e);
   $('last').textContent=e.country||'—';
-  addArc(e.lat,e.lon,e.stage);
+  addArc(e.lat,e.lon,e.stage);if(e.lat!=null&&e.lon!=null)remember(e.lat,e.lon,e.stage);
   fx(e.stage);
   if(count){
     S.stages[e.stage-1]++;
@@ -931,6 +941,15 @@ for(const d of document.querySelectorAll('details.fold')){
 /* ---------- time-lapse ---------- */
 let TLD=null,tlRun=null;
 const tlFetch=async()=>{if(TLD)return TLD;try{const r=await fetch('api/timelapse',{cache:'no-store'});if(r.ok)TLD=await r.json()}catch{}return TLD};
+// how long the replay covers, in words: "5 hours", "3 days", "week"
+const tlSpan=sec=>{
+  const m=sec/60,h=sec/3600,d=sec/86400;let u;
+  if(m<90){const n=Math.max(1,Math.round(m));u=n===1?'1 minute':n+' minutes'}
+  else if(h<36){const n=Math.round(h);u=n===1?'1 hour':n+' hours'}
+  else if(d<6.5){const n=Math.round(d);u=n===1?'1 day':n+' days'}
+  else u='week';
+  return {bar:'replaying the last '+u,video:u==='week'?'One week of attacks on my honeypot':u==='1 day'?'One day of attacks on my honeypot':u[0].toUpperCase()+u.slice(1)+' of attacks on my honeypot'};
+};
 const fmtDay=t=>new Date(t*1000).toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const stopTL=()=>{if(!tlRun)return;cancelAnimationFrame(tlRun.raf);if(tlRun.rec&&tlRun.rec.state!=='inactive')tlRun.rec.stop();
   tlRun=null;globeFrame=null;arcCap=14;$('tlBar').hidden=true;$('tlPlay').setAttribute('aria-pressed','false');$('tlRec').setAttribute('aria-pressed','false');$('tlPlay').textContent='Time-lapse';$('tlRec').textContent='Record video'};
@@ -938,7 +957,8 @@ const startTL=async record=>{
   if(tlRun){stopTL();return}
   const d=await tlFetch();
   if(!d||!d.events||!d.events.length){$('tlDate').textContent='No attacks with a position yet';$('tlBar').hidden=false;setTimeout(()=>{if(!tlRun)$('tlBar').hidden=true},3000);return}
-  const ev=d.events,from=d.from,to=d.to,MS=30000;let i=0,t0=performance.now();
+  const ev=d.events,from=d.from,to=d.to,MS=30000,SP=tlSpan(to-from);let i=0,due=0,done=false,t0=performance.now();
+  $('tlSpan').textContent=SP.bar;
   arcCap=150;$('tlBar').hidden=false;
   const btn=record?$('tlRec'):$('tlPlay');btn.setAttribute('aria-pressed','true');btn.textContent='Stop';
   let rec=null,comp=null,cx=null,chunks=[];
@@ -948,25 +968,29 @@ const startTL=async record=>{
     try{rec=new MediaRecorder(comp.captureStream(30),type?{mimeType:type,videoBitsPerSecond:6e6}:{});
       rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
       rec.onstop=()=>{const blob=new Blob(chunks,{type:rec.mimeType||'video/webm'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-        a.download=`atlas-ice-week.${(rec.mimeType||'').includes('mp4')?'mp4':'webm'}`;document.body.append(a);a.click();a.remove()};
+        a.download=`atlas-ice-timelapse.${(rec.mimeType||'').includes('mp4')?'mp4':'webm'}`;document.body.append(a);a.click();a.remove()};
       rec.start(500)}catch{rec=null}
   }
   const cy=getComputedStyle(document.documentElement).getPropertyValue('--cy').trim()||'#18f0ff';
   tlRun={raf:0,rec};
   globeFrame=()=>{
     if(!tlRun)return;
-    const p=Math.min(1,(performance.now()-t0)/MS),now=from+(to-from)*p;let spawned=0;
-    while(i<ev.length&&ev[i][0]<=now&&spawned<25){addArc(ev[i][1],ev[i][2],ev[i][3]);i++;spawned++}
-    while(i<ev.length&&ev[i][0]<=now)i++; // too many in one frame: skip the rest silently
+    // time runs at a steady pace; what falls due goes in a queue that drains a little
+    // faster when it is long, so a burst is spread over the next frames, never dropped
+    const p=Math.min(1,(performance.now()-t0)/MS),now=from+(to-from)*p;
+    while(due<ev.length&&ev[due][0]<=now)due++;
+    if(p>=1)due=ev.length;
+    const n=Math.min(due-i,Math.max(25,Math.ceil((due-i)/30)));
+    for(let k=0;k<n;k++,i++)addArc(ev[i][1],ev[i][2],ev[i][3]);
     $('tlDate').textContent=fmtDay(now);$('tlCount').textContent=it(i);$('tlProg').style.width=p*100+'%';
     if(cx){const g=globeCanvas,s=Math.min(1280/g.width,720/g.height),w=g.width*s,h=g.height*s;
       cx.fillStyle='#07060b';cx.fillRect(0,0,1280,720);cx.drawImage(g,(1280-w)/2,(720-h)/2,w,h);
       cx.font='700 44px "Chakra Petch",sans-serif';cx.fillStyle='#ff2a5f';cx.fillText('ATLAS',48,78);const aw=cx.measureText('ATLAS').width;cx.fillStyle=cy;cx.fillText('//ICE',48+aw,78);
-      cx.font='500 22px "Chakra Petch",sans-serif';cx.fillStyle='#8a93a8';cx.fillText('One week of attacks on my honeypot',48,112);
+      cx.font='500 22px "Chakra Petch",sans-serif';cx.fillStyle='#8a93a8';cx.fillText(SP.video,48,112);
       cx.font='700 34px "Chakra Petch",sans-serif';cx.fillStyle='#e9f6ff';cx.fillText(fmtDay(now),48,664);
       cx.textAlign='right';cx.fillText(it(i)+' attacks',1232,664);cx.font='500 18px "Chakra Petch",sans-serif';cx.fillStyle='#8a93a8';cx.fillText('Every one hit a trap. Nothing real was touched.',1232,694);cx.textAlign='left';
       cx.fillStyle=cy;cx.fillRect(48,684,1280*0.4*p,3)}
-    if(p>=1){if(rec)setTimeout(stopTL,600);else setTimeout(stopTL,1500);globeFrame=null}
+    if(p>=1&&i>=ev.length&&!done){done=true;setTimeout(stopTL,1500)} // hold the last frame, in the video too
   };
 };
 $('tlPlay').addEventListener('click',()=>startTL(false));
@@ -1390,6 +1414,7 @@ const live=st=>{
   $('stat').textContent=`LIVE · ${name}`;
   $('note').textContent='Live data from the traps on this server.';
   [...(S.feed||[])].reverse().forEach(line);
+  for(const e of [...(S.feed||[])].reverse())if(e.lat!=null&&e.lon!=null&&e.t&&Date.now()-Date.parse(e.t)<36e5){RECENT.push([Date.parse(e.t),e.lat,e.lon,e.stage]);if(RECENT.length>300)RECENT.shift()}
   if(S.feed&&S.feed[0])$('last').textContent=S.feed[0].country;
   draw();
   if(st.game){G=st.game;drawGame()}
