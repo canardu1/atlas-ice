@@ -82,6 +82,23 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .pfoot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border-top:1px solid var(--line);margin-top:12px;padding-top:10px;font-size:13px;color:var(--dim)}
 .pfoot b{display:block;font:700 22px "Chakra Petch",sans-serif}
 .pfoot div:nth-child(1) b{color:var(--rd)}.pfoot div:nth-child(2) b{color:#b46bff}.pfoot div:nth-child(3) b{color:var(--cy)}
+#shameRow:has(#bossBox[hidden]){grid-template-columns:minmax(0,1fr)}
+#shameRow:has(#wallBox[hidden]):has(#bossBox[hidden]){display:none}
+#shameRow{grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);align-items:start}
+@media(max-width:820px){#shameRow{grid-template-columns:minmax(0,1fr)}}
+#shameRow .wall{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.stbar{margin-top:16px;border-top:1px solid var(--line);padding-top:4px}
+.stbar #stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media(max-width:700px){.stbar #stages{grid-template-columns:minmax(0,1fr)}}
+.stbar .stage p{display:none}
+#progress .lvl .hex{width:56px;height:56px;font-size:26px;box-shadow:0 0 18px var(--cy)}
+#progress .lvl .top{margin-bottom:8px}#progress #sources{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}#progress .ch{padding:8px 0}#progress .next{margin-bottom:8px}
+details.fold{margin-bottom:16px}details.sub-fold{margin:12px 0}details.sub-fold>summary{font-size:15px;padding:8px 12px;background:#0b0912}details.sub-fold>.troph{margin-top:10px}
+details.fold>summary{cursor:pointer;list-style:none;background:var(--panel);border:1px solid var(--line);padding:12px 16px;font:600 18px "Chakra Petch",sans-serif}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::before{content:"▸ ";color:var(--cy)}details.fold[open]>summary::before{content:"▾ "}
+details.fold>summary em{font-style:normal;color:var(--cy);font-size:14px;margin-left:6px}
+details.fold>.box,details.fold>.row{margin-top:10px}
 .kstrip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 @media(max-width:600px){.kstrip{grid-template-columns:repeat(auto-fit,minmax(105px,1fr))}}
 @media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}}
@@ -127,6 +144,110 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
     <div class="pfoot"><div><b id="pBan">0</b><span>banned</span></div><div><b id="pAi">0</b><span>shell sessions</span></div><div><b id="pTime">0 h</b><span>wasted</span></div></div>
   </aside>
 </section>
+<section class="wrap row" id="nowRow">
+
+  <div class="box">
+    <h2>Event <em>feed</em> <a href="#log" class="flink" id="logLink" hidden>Full log →</a></h2>
+    <div class="feed mono" id="feed"></div>
+  </div>
+
+  <div class="box ctry">
+    <h2>Where they <em>come from</em></h2>
+    <div id="ctry"></div>
+  </div>
+</section>
+<section class="wrap" id="trapBox" style="padding-bottom:16px">
+  <div class="box">
+    <div class="sub"><h2>Traps <em>armed</em></h2><span class="small">Everything here is fake. Bots don't know that. The ones hit in the last day come first.</span></div>
+    <div id="decoyBox" hidden><div class="dcg" id="decoys"></div></div>
+    <div class="stbar"><p class="kind">The trap in three stages</p><div id="stages"></div></div>
+  </div>
+</section>
+<section class="wrap" id="famBox" hidden style="padding-bottom:16px">
+  <div class="box">
+    <div class="sub"><h2>Botnet <em>families</em></h2><span class="small">Different addresses, same dropper, same passwords, same script: one crew.</span></div>
+    <div class="fams" id="fams"></div>
+  </div>
+</section>
+<section class="wrap" id="bestBox" hidden style="padding-bottom:16px">
+  <div class="box">
+    <div class="sub"><h2>Bestiary <em id="bestCount"></em></h2><span class="small">Every attacker becomes a card. Catch them all.</span></div>
+    <div class="spg" id="speciesGrid"></div>
+    <details class="fold sub-fold" data-fold="trophies"><summary>Trophy case <em>the best specimen of each species, kept for good</em></summary>
+    <div class="troph" id="trophies"></div></details>
+    <p class="kind">Latest cards</p>
+    <div class="cards" id="cards"></div>
+  </div>
+</section>
+<section class="wrap row" id="shameRow">
+  <div id="wallBox" hidden>
+  <div class="box">
+    <div class="sub"><h2>Wall of <em>shame</em></h2>
+      <div class="tabs"><button type="button" id="wNow" aria-pressed="true">This week</button><button type="button" id="wLast" aria-pressed="false">Last week</button><button type="button" class="dl" id="wImg">Download image</button></div></div>
+    <div class="small" id="wallWeek"></div>
+    <div class="wall" id="wall"></div>
+  </div>
+</div>
+  <div id="bossBox" hidden>
+  <div class="box">
+    <div class="sub"><h2>Boss <em style="color:var(--rd)">fights</em></h2><span class="small">Humans caught typing in the fake shell</span></div>
+    <div id="bosses"></div>
+  </div>
+</div>
+</section>
+<section class="wrap row" id="progress" hidden>
+  <div class="box lvl">
+    <div class="top"><div class="hex" id="lvNum">1</div><div><div class="small">Current level</div><h3 id="lvRank">—</h3><div class="small" id="lvNext"></div></div></div>
+    <div class="xpb"><i id="lvBar" style="width:0"></i></div>
+    <div class="next" id="lvUnlock"></div>
+    <div class="small" style="margin-bottom:8px">Today: <b style="color:var(--ink)" id="todayXp">+0 XP</b></div>
+    <div id="sources"></div>
+  </div>
+  <div class="box">
+    <h2>Weekly <em>challenges</em></h2>
+    <div class="small" id="weekLeft" style="margin:-6px 0 10px"></div>
+    <div id="challenges"></div>
+  </div>
+</section>
+<details class="wrap fold" id="achBox" hidden data-fold="ach">
+  <summary>Achievements <em id="achCount"></em></summary>
+  <div class="box">
+    <p class="small" style="margin-top:0">Locked ones show how far you are</p>
+    <div class="ach" id="ach"></div>
+  </div>
+</details>
+<details class="wrap fold" id="unlockRow" hidden data-fold="ranks">
+  <summary>Ranks and unlocks</summary>
+  <div class="row" style="padding-bottom:0">
+  <div class="box">
+    <h2>Ranks</h2>
+    <div class="small" style="margin:-6px 0 10px">Your title changes every few levels</div>
+    <div id="ranks"></div>
+  </div>
+  <div class="box">
+    <div class="sub"><h2>Unlocks</h2><span class="small">Cosmetic only: every defense is on from level 1</span></div>
+    <p class="kind">Color theme</p><div class="ul" id="uTheme"></div>
+    <p class="kind">Globe skin</p><div class="ul" id="uGlobe"></div>
+    <p class="kind">Sounds and effects</p><div class="ul" id="uFx"></div>
+  </div>
+</div>
+</details>
+<section class="wrap" id="repBox" hidden style="padding-bottom:16px">
+  <div class="box">
+    <div class="sub"><h2>Weekly <em>reports</em></h2><span class="small">What each trap caught, where bots gave up, what they looked for and found nothing. Private: never on the public page.</span></div>
+    <div class="tabs" id="repTabs"><span class="tabs" id="repList"></span><button type="button" id="repNow" aria-pressed="false">This week so far</button><button type="button" class="dl" id="repDl">Download .md</button></div>
+    <pre class="dterm" id="repView" style="max-height:480px;margin-top:12px" tabindex="0" aria-label="Weekly report"></pre>
+  </div>
+</section>
+<section class="wrap">
+  <details id="demoBox" hidden>
+    <summary>Load your own events (JSON)</summary>
+    <p class="mono" style="font-size:13px;color:var(--dim)">An array of events, e.g. [{"ip":"203.0.113.7","country":"CN","stage":1,"msg":"tarpit SSH"}] · stage 1 tarpit, 2 AI shell, 3 ban</p>
+    <textarea id="json" aria-label="Events JSON"></textarea>
+    <button id="load">Inject into feed</button>
+    <p id="err" class="mono" style="color:var(--rd);font-size:13px"></p>
+  </details>
+</section>
 
 <style>
 .lvl .top{display:flex;align-items:center;gap:18px;margin-bottom:14px}
@@ -158,26 +279,6 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .box .sub{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:12px}
 .box .sub h2{margin:0}
 </style>
-<section class="wrap row" id="progress" hidden>
-  <div class="box lvl">
-    <div class="top"><div class="hex" id="lvNum">1</div><div><div class="small">Current level</div><h3 id="lvRank">—</h3><div class="small" id="lvNext"></div></div></div>
-    <div class="xpb"><i id="lvBar" style="width:0"></i></div>
-    <div class="next" id="lvUnlock"></div>
-    <div class="small" style="margin-bottom:8px">Today: <b style="color:var(--ink)" id="todayXp">+0 XP</b></div>
-    <div id="sources"></div>
-  </div>
-  <div class="box">
-    <h2>Weekly <em>challenges</em></h2>
-    <div class="small" id="weekLeft" style="margin:-6px 0 10px"></div>
-    <div id="challenges"></div>
-  </div>
-</section>
-<section class="wrap" id="achBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Achievements <em id="achCount"></em></h2><span class="small">Locked ones show how far you are</span></div>
-    <div class="ach" id="ach"></div>
-  </div>
-</section>
 
 <style>
 .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;padding-bottom:16px}
@@ -217,16 +318,6 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .bar i{display:block;height:100%;background:var(--c);box-shadow:0 0 12px var(--c);transition:width .8s}
 .stage p{margin:4px 0 0;font-size:13px;color:var(--dim)}
 </style>
-<section class="wrap row">
-  <div class="box">
-    <h2>Event <em>feed</em> <a href="#log" class="flink" id="logLink" hidden>Full log →</a></h2>
-    <div class="feed mono" id="feed"></div>
-  </div>
-  <div class="box">
-    <h2>The trap in <em>three stages</em></h2>
-    <div id="stages"></div>
-  </div>
-</section>
 
 <style>
 .term{background:#030207;border:1px solid var(--line);padding:14px;font-size:13px;height:280px;overflow:hidden;white-space:pre-wrap}
@@ -246,12 +337,6 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 #ctry>div{display:grid;grid-template-columns:7em minmax(0,1fr) 3em;align-items:center;gap:10px;margin-bottom:8px;font-size:15px}
 #ctry>div>span:last-child{text-align:end;color:var(--dim)}
 </style>
-<section class="wrap row">
-  <div class="box ctry">
-    <h2>Where they <em>come from</em></h2>
-    <div id="ctry"></div>
-  </div>
-</section>
 
 <style>
 .dcg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px}
@@ -265,18 +350,6 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .dc .n small{font-size:13px;color:var(--dim);font-weight:400}
 .dc .s{font-size:12px;color:var(--dim)}
 </style>
-<section class="wrap" id="decoyBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Decoys <em>online</em></h2><span class="small">Everything here is fake. Bots don't know that.</span></div>
-    <div class="dcg" id="decoys"></div>
-  </div>
-</section>
-<section class="wrap" id="aiBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>AI traps <em>armed</em></h2><span class="small">For attackers who let a model do the work.</span></div>
-    <div class="dcg" id="aitraps"></div>
-  </div>
-</section>
 
 <style>
 .rar-common{--r:#8a93a8}.rar-uncommon{--r:#39ff88}.rar-rare{--r:#3aa0ff}.rar-epic{--r:#b46bff}.rar-legendary{--r:#ffb02e}
@@ -307,16 +380,6 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .slot{border:1px dashed #3a2f58;background:#0b0912;min-height:120px;display:grid;place-items:center;text-align:center;color:var(--dim);font-size:13px;padding:14px}
 .slot b{display:block;font-size:22px;color:#3a2f58}
 </style>
-<section class="wrap" id="bestBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Bestiary <em id="bestCount"></em></h2><span class="small">Every attacker becomes a card. Catch them all.</span></div>
-    <div class="spg" id="speciesGrid"></div>
-    <p class="kind">Trophy case · the best specimen of each species, kept for good</p>
-    <div class="troph" id="trophies"></div>
-    <p class="kind">Latest cards</p>
-    <div class="cards" id="cards"></div>
-  </div>
-</section>
 
 <style>
 .fams{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:12px}
@@ -337,20 +400,7 @@ button.tchip:hover,button.tchip:focus-visible{background:#1c1728}
 .card[data-ip]:hover,.card[data-ip]:focus-visible{outline:1px solid var(--r);outline-offset:2px}
 .feed [data-ip]:hover{background:#18f0ff10}
 </style>
-<section class="wrap" id="famBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Botnet <em>families</em></h2><span class="small">Different addresses, same dropper, same passwords, same script: one crew.</span></div>
-    <div class="fams" id="fams"></div>
-  </div>
-</section>
 
-<section class="wrap" id="repBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Weekly <em>reports</em></h2><span class="small">What each trap caught, where bots gave up, what they looked for and found nothing. Private: never on the public page.</span></div>
-    <div class="tabs" id="repTabs"><span class="tabs" id="repList"></span><button type="button" id="repNow" aria-pressed="false">This week so far</button><button type="button" class="dl" id="repDl">Download .md</button></div>
-    <pre class="dterm" id="repView" style="max-height:480px;margin-top:12px" tabindex="0" aria-label="Weekly report"></pre>
-  </div>
-</section>
 
 <style>
 .tabs{display:flex;gap:8px;flex-wrap:wrap}
@@ -366,14 +416,6 @@ button.tchip:hover,button.tchip:focus-visible{background:#1c1728}
 .big{font-size:clamp(28px,4vw,40px);font-weight:700;color:var(--yl);line-height:1.1}
 .quote{font:14px "JetBrains Mono",monospace;color:var(--yl);background:#030207;border-left:3px solid var(--yl);padding:10px 12px;overflow-wrap:anywhere}
 </style>
-<section class="wrap" id="wallBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Wall of <em>shame</em></h2>
-      <div class="tabs"><button type="button" id="wNow" aria-pressed="true">This week</button><button type="button" id="wLast" aria-pressed="false">Last week</button><button type="button" class="dl" id="wImg">Download image</button></div></div>
-    <div class="small" id="wallWeek"></div>
-    <div class="wall" id="wall"></div>
-  </div>
-</section>
 
 <style>
 .boss{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
@@ -381,12 +423,6 @@ button.tchip:hover,button.tchip:focus-visible{background:#1c1728}
 .boss span{font-size:13px;color:var(--dim)}
 .boss button{margin:0;min-height:40px;padding:6px 14px;font-size:14px;background:#0b0912;color:var(--rd);border:1px solid var(--rd);clip-path:none}
 </style>
-<section class="wrap" id="bossBox" hidden style="padding-bottom:16px">
-  <div class="box">
-    <div class="sub"><h2>Boss <em style="color:var(--rd)">fights</em></h2><span class="small">Humans caught typing in the fake shell</span></div>
-    <div id="bosses"></div>
-  </div>
-</section>
 
 <style>
 .credit{max-width:1240px;margin:0 auto 28px;padding:0 16px;font-size:14px;color:var(--dim)}
@@ -415,19 +451,6 @@ button.tchip:hover,button.tchip:focus-visible{background:#1c1728}
 .u small{font-weight:400;font-size:12px;color:var(--dim)}
 .kind{font-size:14px;color:var(--dim);margin:0 0 8px}
 </style>
-<section class="wrap row" id="unlockRow" hidden>
-  <div class="box">
-    <h2>Ranks</h2>
-    <div class="small" style="margin:-6px 0 10px">Your title changes every few levels</div>
-    <div id="ranks"></div>
-  </div>
-  <div class="box">
-    <div class="sub"><h2>Unlocks</h2><span class="small">Cosmetic only: every defense is on from level 1</span></div>
-    <p class="kind">Color theme</p><div class="ul" id="uTheme"></div>
-    <p class="kind">Globe skin</p><div class="ul" id="uGlobe"></div>
-    <p class="kind">Sounds and effects</p><div class="ul" id="uFx"></div>
-  </div>
-</section>
 
 <style>
 .toast{position:fixed;top:16px;right:16px;z-index:20;width:min(360px,calc(100% - 32px));background:var(--panel);border:1px solid var(--tc,var(--yl));box-shadow:0 0 28px color-mix(in srgb,var(--tc,var(--yl)) 35%,#0000);padding:14px 16px;display:flex;gap:14px;align-items:center;animation:tin .4s}
@@ -457,15 +480,6 @@ textarea{width:100%;height:120px;background:#030207;color:var(--ink);border:1px 
 button{font:600 16px "Chakra Petch",sans-serif;background:var(--cy);color:#000;border:0;padding:10px 20px;min-height:44px;margin-top:8px;cursor:pointer;clip-path:polygon(0 0,100% 0,100% 70%,90% 100%,0 100%)}
 button:focus-visible,textarea:focus-visible{outline:2px solid var(--yl);outline-offset:2px}
 </style>
-<section class="wrap">
-  <details id="demoBox" hidden>
-    <summary>Load your own events (JSON)</summary>
-    <p class="mono" style="font-size:13px;color:var(--dim)">An array of events, e.g. [{"ip":"203.0.113.7","country":"CN","stage":1,"msg":"tarpit SSH"}] · stage 1 tarpit, 2 AI shell, 3 ban</p>
-    <textarea id="json" aria-label="Events JSON"></textarea>
-    <button id="load">Inject into feed</button>
-    <p id="err" class="mono" style="color:var(--rd);font-size:13px"></p>
-  </details>
-</section>
 
 <style>
 .dos{position:fixed;inset:0;z-index:20;background:#07060bdd;backdrop-filter:blur(3px);overflow-y:auto;padding:24px 12px}
@@ -849,13 +863,14 @@ const drawBestiary=()=>{
   if(!B)return;$('bestBox').hidden=false;
   const found=B.species.filter(x=>x.found).length;
   $('bestCount').textContent=`${found} of ${B.species.length} species`;
-  $('speciesGrid').innerHTML=B.species.map(x=>x.found
-    ?`<div class="sp rar-${x.rarity}" title="${esc(x.desc)}"><div class="hex">${esc(initials(x.name))}</div><div><b>${esc(x.name)}</b><small>${esc(x.rarity)} · ${it(x.count)} seen</small></div></div>`
-    :`<div class="sp off rar-${x.rarity}"><div class="hex">?</div><div><b>???</b><small>${esc(x.rarity)} · not found yet</small></div></div>`).join('');
+  // only the species found so far; the others are one counter, not a wall of locked cards
+  const left=B.species.length-found;
+  $('speciesGrid').innerHTML=B.species.filter(x=>x.found).map(x=>`<div class="sp rar-${x.rarity}" title="${esc(x.desc)}"><div class="hex">${esc(initials(x.name))}</div><div><b>${esc(x.name)}</b><small>${esc(x.rarity)} · ${it(x.count)} seen</small></div></div>`).join('')
+    +(left?`<div class="sp off"><div class="hex">+${left}</div><div><b>${left} species</b><small>still to find</small></div></div>`:'');
   const T=B.trophies||{};
-  $('trophies').innerHTML=B.species.map(x=>T[x.id]
-    ?cardHTML(T[x.id],`<div class="won">Trophy since ${ago(T[x.id].won)}</div>`)
-    :`<div class="slot rar-${x.rarity}"><div><b>?</b>${esc(x.rarity)} species<br>not caught yet</div></div>`).join('');
+  const caught=B.species.filter(x=>T[x.id]),miss=B.species.length-caught.length;
+  $('trophies').innerHTML=caught.map(x=>cardHTML(T[x.id],`<div class="won">Trophy since ${ago(T[x.id].won)}</div>`)).join('')
+    +(miss?`<div class="slot"><div><b>+${miss}</b>more trophies<br>to win</div></div>`:'');
   $('cards').innerHTML=B.cards.length?B.cards.map(c=>cardHTML(c)).join('')
     :'<p class="empty">No interesting attackers yet: give the traps a few hours.</p>';
 };
@@ -907,6 +922,12 @@ const drawBosses=()=>{
 document.addEventListener('click',e=>{const b=e.target.closest('[data-boss]');if(!b)return;const f=BOSSES[+b.dataset.boss];if(f){setReplay(f.cmds,f.ip,{ip:f.ip,country:f.country,boss:true});$('term').scrollIntoView({behavior:'smooth',block:'center'})}});
 
 
+/* ---------- folded sections remember whether they were open ---------- */
+for(const d of document.querySelectorAll('details.fold')){
+  const k='atlas.fold.'+d.dataset.fold;
+  try{d.open=localStorage.getItem(k)==='1'}catch{}
+  d.addEventListener('toggle',()=>{try{localStorage.setItem(k,d.open?'1':'0')}catch{}});
+}
 /* ---------- time-lapse ---------- */
 let TLD=null,tlRun=null;
 const tlFetch=async()=>{if(TLD)return TLD;try{const r=await fetch('api/timelapse',{cache:'no-store'});if(r.ok)TLD=await r.json()}catch{}return TLD};
@@ -985,13 +1006,15 @@ const ROBOT=['  [=====]  ',' |[o] [o]| ',' |  ___  | ',' |_|LLM|_| ','  /|   |\\
 const SKULL=['  .----.  ',' / x  x \\ ','|   /\\   |',' \\ |==| / ','  `----`  '];
 let DEC=null,LIVE=false;
 const drawDecoys=()=>{
-  if(!DEC)return;$('decoyBox').hidden=false;$('aiBox').hidden=false;
+  if(!DEC)return;$('decoyBox').hidden=false;
   const tiles=L=>L.map(([id,name,port,art,bigL,hitL])=>{
     const d=DEC[id]||{hits:0,big:0},hot=d.last&&Date.now()-Date.parse(d.last)<600000,off=!d.hits;
     const main=id==='maze'?`${it(DEC.mazePages||0)} <small>${bigL}</small>`:`${it(d.big)} <small>${bigL}</small>`;
     const sub=(id==='maze'?`${it(d.hits)} log lines`:id==='burner'&&d.extra?`deepest run ${it(d.extra)} steps`:hitL?`${it(d.hits)} ${hitL}`:'')+(d.last?` · last ${ago(d.last)}`:' · waiting');
     return `<div class="dc${hot?' hot':''}${off?' off':''}"><pre aria-hidden="true">${esc(art.join('\n'))}</pre><b><i></i>${esc(name)}</b><div class="n">${main}</div><div class="s">${sub}</div></div>`}).join('');
-  $('decoys').innerHTML=tiles(DECOY);$('aitraps').innerHTML=tiles(AITRAP);
+  // one grid: the traps hit in the last day first, the rest in their usual order
+  const all=[...DECOY,...AITRAP],fresh=x=>{const d=DEC[x[0]];return d&&d.last&&Date.now()-Date.parse(d.last)<864e5?1:0};
+  $('decoys').innerHTML=tiles(all.map((x,i)=>[x,i]).sort((a,b)=>fresh(b[0])-fresh(a[0])||a[1]-b[1]).map(x=>x[0]));
 };
 /* ---------- botnet families ---------- */
 let FAM=null;
