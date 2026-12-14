@@ -36,12 +36,9 @@ jobs:
         run: |
           set -eu
           mkdir -p upstream dist
-          git clone --quiet "$ENDLESSH_REPO" upstream/endlessh-go
-          git -C upstream/endlessh-go checkout --quiet "$ENDLESSH_REF"
           git clone --quiet "$BEELZEBUB_REPO" upstream/beelzebub
           git -C upstream/beelzebub checkout --quiet "$BEELZEBUB_REF"
           # Corresponding source for the GPL-3.0 binaries we ship.
-          git -C upstream/endlessh-go archive --format=tar.gz --prefix="endlessh-go/" -o "$PWD/dist/endlessh-go-source.tar.gz" HEAD
           git -C upstream/beelzebub archive --format=tar.gz --prefix="beelzebub/" -o "$PWD/dist/beelzebub-source.tar.gz" HEAD
 
       - name: Build and package
@@ -51,12 +48,11 @@ jobs:
             PKG="atlas-ice-$TAG-linux-$ARCH"
             OUT="build/$PKG"
             mkdir -p "$OUT/bin"
-            (cd upstream/endlessh-go && GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$OUT/bin/endlessh" .)
+            (cd tarpit && GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w -X main.version=$TAG" -o "$GITHUB_WORKSPACE/$OUT/bin/atlas-ice-tarpit" .)
             (cd upstream/beelzebub && GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$OUT/bin/beelzebub" .)
             (cd brain && GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w -X main.version=$TAG" -o "$GITHUB_WORKSPACE/$OUT/bin/atlas-ice-brain" .)
             cp -r install.sh uninstall.sh versions.env config systemd scripts README.md LICENSE THIRD_PARTY_NOTICES.md "$OUT/"
             mkdir -p "$OUT/licenses"
-            cp upstream/endlessh-go/LICENSE "$OUT/licenses/endlessh-go-LICENSE"
             cp upstream/beelzebub/LICENSE "$OUT/licenses/beelzebub-LICENSE"
             echo "$TAG" > "$OUT/VERSION"
             tar -C build -czf "dist/$PKG.tar.gz" "$PKG"

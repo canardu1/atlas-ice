@@ -1,5 +1,5 @@
-# ATLAS//ICE tarpit (endlessh-go glog files)
+# ATLAS//ICE tarpit (endlessh-compatible log lines). Installed only with TARPIT_BAN=true.
 filenames:
-  - /var/log/atlas-ice/tarpit/*.log.INFO.*
+  - /var/log/atlas-ice/tarpit/tarpit.log
 labels:
   type: endlessh

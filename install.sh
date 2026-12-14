@@ -9,7 +9,7 @@
 #   --version V  install release tag V instead of the latest
 #
 # Settings can also be passed as environment variables (sudo -E or VAR=x before bash):
-#   TARPIT_PORT SHELL_PORT ALLOWLIST DASH_DOMAIN NODE_NAME AUTO_UPDATE
+#   TARPIT_PORT SHELL_PORT ALLOWLIST DASH_DOMAIN NODE_NAME AUTO_UPDATE QUICKSAND TARPIT_BAN
 #   AI_PROVIDER (deepseek|openai|ollama|none) AI_MODEL OPEN_AI_SECRET_KEY (API key) OLLAMA_INSTALL (yes|no)
 set -Eeuo pipefail
 
@@ -149,7 +149,7 @@ while :; do
   done
   [ "$TARPIT_PORT" != "$SHELL_PORT" ] || { warn "The two ports must differ."; ok=0; }
   for p in "$TARPIT_PORT" "$SHELL_PORT"; do
-    if port_busy "$p" && ! ss -Hltnp "sport = :$p" 2>/dev/null | grep -qE 'endlessh|beelzebub'; then
+    if port_busy "$p" && ! ss -Hltnp "sport = :$p" 2>/dev/null | grep -qE 'atlas-ice|endlessh|beelzebub'; then
       warn "Port $p is already in use by another program."; ok=0
     fi
   done
@@ -157,6 +157,10 @@ while :; do
   [ "$TTY" -eq 1 ] || die "Fix the ports (TARPIT_PORT / SHELL_PORT) and run again."
   D_TARPIT="$TARPIT_PORT"; D_SHELL="$SHELL_PORT"
 done
+D_QUICK="${QUICKSAND:-$(getv QUICKSAND "$CONF")}"; D_QUICK="${D_QUICK:-true}"
+ask QUICKSAND "Quicksand: slow the tarpit down for bots that come back (true/false)" "$D_QUICK"
+D_TBAN="${TARPIT_BAN:-$(getv TARPIT_BAN "$CONF")}"; D_TBAN="${D_TBAN:-false}"
+ask TARPIT_BAN "Also ban IPs that scan the tarpit? (false keeps more bots playing; true is stricter)" "$D_TBAN"
 ask ALLOWLIST "Never ban these (IPs, CIDRs or dynamic-DNS hostnames, comma separated)" "$D_ALLOW"
 # ----- AI behind the fake shell
 default_model() { case "$1" in openai) echo gpt-4o-mini ;; deepseek) echo deepseek-chat ;; ollama) echo qwen2.5:1.5b ;; *) echo "" ;; esac; }
@@ -201,6 +205,7 @@ ask AUTO_UPDATE "Update automatically from GitHub releases (true/false)" "$D_AUT
 D_PUBLIC="${PUBLIC_PAGE:-$(getv PUBLIC_PAGE "$CONF")}"; D_PUBLIC="${D_PUBLIC:-false}"
 ask PUBLIC_PAGE "Public showcase page, anonymized, at /atlas-ice/public/ (true/false)" "$D_PUBLIC"
 
+TARPIT_STEPS="${TARPIT_STEPS:-$(getv TARPIT_STEPS "$CONF")}"; TARPIT_STEPS="${TARPIT_STEPS:-10s,30s,60s}"
 DASH_PORT="$(getv DASH_PORT "$CONF")"; DASH_PORT="${DASH_PORT:-8090}"
 DASH_USER="$(getv DASH_USER "$CONF")"; DASH_USER="${DASH_USER:-admin}"
 DASH_PASS="$(getv DASH_PASS "$SECRETS")"; DASH_PASS="${DASH_PASS:-$(rand 16)}"
@@ -230,9 +235,14 @@ CS_LISTEN="${CS_LISTEN:-127.0.0.1:8099}"
 CS_URL="http://${CS_LISTEN/0.0.0.0/127.0.0.1}"
 
 cscli hub update >/dev/null
-cscli collections install crowdsecurity/linux crowdsecurity/sshd crowdsecurity/endlessh >/dev/null
+cscli collections install crowdsecurity/linux crowdsecurity/sshd >/dev/null
 mkdir -p /etc/crowdsec/acquis.d
-install -m 644 "$SRC/config/crowdsec/acquis-atlas-ice.yaml" /etc/crowdsec/acquis.d/atlas-ice.yaml
+if [ "$TARPIT_BAN" = true ]; then
+  cscli collections install crowdsecurity/endlessh >/dev/null
+  install -m 644 "$SRC/config/crowdsec/acquis-atlas-ice.yaml" /etc/crowdsec/acquis.d/atlas-ice.yaml
+else
+  rm -f /etc/crowdsec/acquis.d/atlas-ice.yaml
+fi
 
 cscli machines add atlas-ice-brain --password "$CS_MACHINE_PASSWORD" -f /dev/null --force >/dev/null
 cscli bouncers delete atlas-ice-dashboard >/dev/null 2>&1 || true
@@ -317,6 +327,9 @@ ALLOWLIST=$ALLOWLIST
 DASH_DOMAIN=$DASH_DOMAIN
 NODE_NAME=$NODE_NAME
 AUTO_UPDATE=$AUTO_UPDATE
+QUICKSAND=$QUICKSAND
+TARPIT_STEPS=$TARPIT_STEPS
+TARPIT_BAN=$TARPIT_BAN
 AI_PROVIDER=$AI_PROVIDER
 AI_MODEL=$AI_MODEL
 AI_VALIDATE=$AI_VALIDATE
@@ -406,7 +419,7 @@ cat <<EOF
 
 ${c_cyan}=============================== ATLAS//ICE is live ===============================${c_off}
   Version        $VERSION
-  Tarpit         port $TARPIT_PORT
+  Tarpit         port $TARPIT_PORT · quicksand $QUICKSAND · bans for tarpit scanners $TARPIT_BAN
   AI shell       port $SHELL_PORT · ${AI_PROVIDER}${AI_MODEL:+ ($AI_MODEL)}${NOKEY}
   Never banned   ${ALLOWLIST:-nobody}
   Dashboard      ${DASH_URL:-ssh -L $DASH_PORT:127.0.0.1:$DASH_PORT root@this-server, then http://localhost:$DASH_PORT}

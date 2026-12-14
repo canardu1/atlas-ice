@@ -117,6 +117,7 @@ var achievements = []achDef{
 	{"iron_curtain", "Iron curtain", "100 IPs banned", 100, func(g *Game) float64 { return float64(g.Bans) }},
 	{"wall_of_ice", "Wall of ice", "1,000 IPs banned", 1000, func(g *Game) float64 { return float64(g.Bans) }},
 	{"stolen_time", "Stolen time", "1,000 hours wasted by bots", 1000, func(g *Game) float64 { return g.TarpitSec / 3600 }},
+	{"quicksand", "Quicksand", "A bot stuck in the tarpit for 24 hours", 1, func(g *Game) float64 { return flag(g.MaxTrap >= 24*3600) }},
 	{"boss_fight", "Boss fight", "A human typed in the fake shell", 1, func(g *Game) float64 { return float64(g.Bosses) }},
 	{"zoologist", "Zoologist", "8 species in the bestiary", 8, func(g *Game) float64 { return float64(g.speciesFound) }},
 }
@@ -329,6 +330,12 @@ func (b *brain) gameCommand(cmd, out string) {
 	}
 	b.weekly("cmds", 1)
 	b.checkAchievements()
+}
+
+// a returning bot sinks deeper: a little bonus for each one
+func (b *brain) gameQuicksand() {
+	b.rollDay(time.Now())
+	b.addXP("tarpit", 10)
 }
 
 func (b *brain) gameBan() {

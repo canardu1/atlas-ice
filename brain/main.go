@@ -177,6 +177,7 @@ type brain struct {
 	token         string
 	tokenExp      time.Time
 	started       bool
+	tl            []tlPoint
 	gameDirty     bool
 	bestiaryDirty bool
 	wallDirty     bool
@@ -192,6 +193,7 @@ func newBrain(cfg config) *brain {
 	}
 	readJSON(filepath.Join(cfg.DataDir, "state.json"), &b.S)
 	readJSON(filepath.Join(cfg.DataDir, "geo.json"), &b.geo)
+	b.tlLoad()
 	if b.S.Countries == nil {
 		b.S.Countries = map[string]*Country{}
 	}
@@ -221,6 +223,7 @@ func (b *brain) save() {
 	_ = os.MkdirAll(b.cfg.DataDir, 0o750)
 	writeJSON(filepath.Join(b.cfg.DataDir, "state.json"), b.S)
 	writeJSON(filepath.Join(b.cfg.DataDir, "geo.json"), b.geo)
+	b.tlSave()
 }
 
 func (b *brain) nowOpen() int {
@@ -365,6 +368,7 @@ func (b *brain) emit(ev Event) {
 	if p := b.S.Profiles[ev.IP]; p != nil && g.CC != "??" {
 		p.CC, p.Country = g.CC, g.Name
 	}
+	b.tlRecord(ev)
 	b.S.Stages[ev.Stage-1]++
 	c := b.S.Countries[ev.CC]
 	if c == nil {
@@ -501,6 +505,7 @@ func (t *tailer) poll() {
 var (
 	reAccept = regexp.MustCompile(`ACCEPT host=(\S+) port=\d+`)
 	reClose  = regexp.MustCompile(`CLOSE host=(\S+) port=\d+ time=([\d.]+)`)
+	reVisit  = regexp.MustCompile(`visit=(\d+) interval=(\S+)`)
 )
 
 func fmtDur(s float64) string {
@@ -510,8 +515,11 @@ func fmtDur(s float64) string {
 	return fmt.Sprintf("%d min", int(s/60+0.5))
 }
 
-// newest endlessh-go (glog) INFO file, e.g. endlessh.host.user.log.INFO.20261213-190000.1
+// the tarpit's log: tarpit.log (ATLAS//ICE tarpit), or the newest endlessh-go glog INFO file
 func (b *brain) newestTarpitLog() string {
+	if p := filepath.Join(b.cfg.EndlesshDir, "tarpit.log"); fileExists(p) {
+		return p
+	}
 	ents, err := os.ReadDir(b.cfg.EndlesshDir)
 	if err != nil {
 		return ""
@@ -544,7 +552,12 @@ func (b *brain) onTarpit(line string) {
 		b.open[ip]++
 		b.gameTrapped()
 		b.bestTrapped(ip)
-		b.event(1, ip, "trapped in the fake SSH banner")
+		msg := "trapped in the fake SSH banner"
+		if v := reVisit.FindStringSubmatch(line); v != nil && v[1] != "1" {
+			msg = fmt.Sprintf("back for visit %s: quicksand, a line every %s", v[1], v[2])
+			b.gameQuicksand()
+		}
+		b.event(1, ip, msg)
 		return
 	}
 	if m := reClose.FindStringSubmatch(line); m != nil {
@@ -876,6 +889,16 @@ func (b *brain) routes() http.Handler {
 			h(w, r)
 		}
 	}
+	timelapse := func(w http.ResponseWriter, r *http.Request) {
+		b.mu.Lock()
+		j, _ := json.Marshal(b.tlView())
+		b.mu.Unlock()
+		w.Header().Set("content-type", "application/json")
+		w.Header().Set("cache-control", "no-store")
+		w.Write(j)
+	}
+	mux.HandleFunc("/api/timelapse", auth(timelapse))
+	mux.HandleFunc("/public/api/timelapse", publicOn(timelapse))
 	mux.HandleFunc("/public/api/state", publicOn(state(true)))
 	mux.HandleFunc("/public/api/events", publicOn(b.stream(true)))
 	mux.HandleFunc("/public/", publicOn(func(w http.ResponseWriter, r *http.Request) {
@@ -994,4 +1017,9 @@ func main() {
 	srv := &http.Server{Addr: cfg.Listen, Handler: b.routes(), ReadHeaderTimeout: 10 * time.Second}
 	log.Printf("ATLAS//ICE brain %s listening on %s", version, cfg.Listen)
 	log.Fatal(srv.ListenAndServe())
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.Mode().IsRegular()
 }

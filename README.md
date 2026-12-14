@@ -21,9 +21,9 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
       │ :2222                    │ :2223
       ▼                          ▼
    tarpit                     AI shell
-   endlessh-go                Beelzebub + LLM
-   one banner line            weak passwords work,
-   every 10 s, for hours      an LLM plays a real server
+   endless banner             Beelzebub + LLM
+   one line every 10 s,       weak passwords work,
+   slower when they return    an LLM plays a real server
       │ logs                     │ logs (JSON)
       └────────────┬─────────────┘
                    ▼
@@ -35,9 +35,9 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 
 | Stage | What happens to the bot |
 |-------|-------------------------|
-| **1. Tarpit** | It connects to the fake SSH port and waits for a banner that never ends. Bots stay stuck for minutes or hours. |
+| **1. Tarpit** | It connects to the fake SSH port and waits for a banner that never ends. Bots stay stuck for minutes or hours, and longer each time they come back (quicksand). |
 | **2. AI shell** | It "guesses" a weak password and lands in a convincing Ubuntu shell: the backup server of a small accounting firm, with bait files and downloads that never finish. Every command and answer is logged. |
-| **3. Ban** | After `BAN_AFTER_CMDS` commands, or when the session ends, the brain asks CrowdSec to ban the IP everywhere. CrowdSec also bans tarpit scanners and SSH brute force on its own, and shares what it sees with the CrowdSec community. |
+| **3. Ban** | After `BAN_AFTER_CMDS` commands, or when the session ends, the brain asks CrowdSec to ban the IP everywhere. CrowdSec also bans SSH brute force on your real SSH (and, if you want, tarpit scanners) on its own, and shares what it sees with the CrowdSec community. |
 
 Everything is defensive: the traps waste the attackers' time and record what they do. They never attack back. Most attacking IPs are themselves infected machines, so ATLAS//ICE only reports and blocks.
 
@@ -61,6 +61,8 @@ The installer asks a few questions (press Enter to accept the default):
 |----------|---------|
 | Tarpit port | `2222` |
 | AI shell port | `2223` |
+| Quicksand (slower for returning bots) | `true` |
+| Ban IPs that scan the tarpit | `false` |
 | Never ban these | the IP you are connected from |
 | AI for the fake shell | `deepseek` (or `openai`, `ollama`, `none`) |
 | API key / model | asked only when they apply |
@@ -81,7 +83,7 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 1. Downloads the latest release for your CPU and checks its SHA-256.
 2. Installs CrowdSec and its iptables firewall bouncer from the official repository, if they are missing. A fresh CrowdSec gets its local API on `127.0.0.1:8099`, so it never collides with Plesk. An existing CrowdSec is reused as it is.
 3. Creates the `atlas-ice` system user and three hardened systemd services: read-only system, no root, memory limits.
-4. Adds the tarpit log to CrowdSec, registers the brain with CrowdSec and creates the `atlas-ice` allowlist.
+4. Registers the brain with CrowdSec, creates the `atlas-ice` allowlist and, with `TARPIT_BAN=true`, adds the tarpit log to CrowdSec.
 5. On Plesk, if you gave a domain: adds the dashboard to that domain's nginx directives, then checks the config and rolls back if nginx rejects it.
 6. Turns on the allowlist sync (every 5 minutes) and the daily update check.
 
@@ -94,6 +96,18 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 | `/etc/atlas-ice/beelzebub/ssh-static.yaml` | the canned-answers shell used with `AI_PROVIDER=none` |
 | `/var/log/atlas-ice/` | trap logs (14 days) |
 | `/var/lib/atlas-ice/` | dashboard state |
+
+## Quicksand
+
+The tarpit remembers every IP for a week. The first visit gets a line every 10 seconds, the second every 30, from the third on every 60: the more a bot insists, the deeper it sinks. Returning bots show up in the feed as *back for visit 3: quicksand*, earn you a small bonus, and a bot that stays 24 hours unlocks the *Quicksand* achievement.
+
+Change the steps with `TARPIT_STEPS=10s,30s,60s` in `/etc/atlas-ice/atlas-ice.env`, or turn quicksand off with `QUICKSAND=false`, then `sudo atlas-ice restart`.
+
+### Should the tarpit ban?
+
+The tarpit and the AI shell are separate ports, so a bot stuck in the tarpit does not stop others from reaching the shell. A ban, though, closes **every** port to that IP: if tarpit scanners are banned, a bot that knocks on the tarpit first never gets to see the fake shell.
+
+That is why `TARPIT_BAN` is `false` by default: the tarpit only wastes time and keeps the game going, while bans come from the fake shell (after `BAN_AFTER_CMDS` commands) and from brute force against your real SSH. Set it to `true` to also ban anyone who knocks on the tarpit 5 times in 5 minutes: stricter, but fewer visitors for the AI shell.
 
 ## Choosing the AI behind the fake shell
 
@@ -118,6 +132,12 @@ It listens only on `127.0.0.1:8090` and asks for a password (`sudo atlas-ice pas
 - **Anywhere:** use an SSH tunnel, `ssh -L 8090:127.0.0.1:8090 you@server`, then open `http://localhost:8090`.
 
 Opened without a backend, for example as a static file, the page runs in demo mode with simulated traffic.
+
+## Time-lapse
+
+**Time-lapse** on the globe replays the last 7 days of attacks in 30 seconds, with the date and a running count. **Record video** does the same and downloads it as a 1280×720 video (MP4 where the browser can make one, WebM otherwise), ready for LinkedIn or a blog post. The brain keeps the positions of the last week in `/var/lib/atlas-ice/timelapse.json`.
+
+![A week of attacks replayed on the globe](docs/images/timelapse.gif)
 
 ## Gamification
 
@@ -256,6 +276,8 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `GEO` | `ip-api` | geolocation for the globe (`off` to disable); ip-api.com is free for non-commercial use |
 | `HOME_LAT` / `HOME_LON` | `43.46` / `11.88` | where your server sits on the globe |
 | `AUTO_UPDATE` | `true` | daily update check |
+| `QUICKSAND` | `true` | slower tarpit for returning bots |
+| `TARPIT_BAN` | `false` | also ban IPs that scan the tarpit (see Quicksand) |
 | `AI_PROVIDER` / `AI_MODEL` | `deepseek` / `deepseek-chat` | the model behind the fake shell; change with `sudo atlas-ice reconfigure` |
 | `PUBLIC_PAGE` | `false` | anonymized public page at `/atlas-ice/public/` |
 | `AI_VALIDATE` | `true` (`false` with Ollama) | the anti prompt-injection check |
@@ -277,7 +299,7 @@ On GitHub: *Releases › Draft a new release*, create a new tag such as `v1.0.1`
 git tag v1.0.1 && git push origin v1.0.1
 ```
 
-The `Release` workflow builds endlessh-go, Beelzebub and the brain for amd64 and arm64 and publishes the archives with checksums and upstream sources. To move to a newer endlessh-go or Beelzebub, change `versions.env` and tag a release.
+The `Release` workflow builds the tarpit, the brain and Beelzebub for amd64 and arm64 and publishes the archives with checksums and Beelzebub's source. To move to a newer Beelzebub, change `versions.env` and tag a release.
 
 Protect this repository like the servers it updates: use 2FA on GitHub and protect `v*` tags.
 
@@ -311,6 +333,6 @@ CrowdSec, and Ollama if the installer added it, stay installed. Remove them with
 
 ## Credits and license
 
-ATLAS//ICE is MIT-licensed. It builds on [endlessh-go](https://github.com/shizunge/endlessh-go) and [Beelzebub](https://github.com/mariocandela/beelzebub) (GPL-3.0) and [CrowdSec](https://github.com/crowdsecurity/crowdsec) (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+ATLAS//ICE is MIT-licensed. It builds on [Beelzebub](https://github.com/mariocandela/beelzebub) (GPL-3.0) and [CrowdSec](https://github.com/crowdsecurity/crowdsec) (MIT). The tarpit is its own, inspired by [endlessh](https://github.com/skeeto/endlessh) and [endlessh-go](https://github.com/shizunge/endlessh-go). Map data: Natural Earth. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Made by [Atlastech](https://www.atlastech.it).

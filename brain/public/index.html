@@ -9,6 +9,7 @@
 <style>
 :root{color-scheme:dark;--bg:#07060b;--panel:#100d18;--ink:#e9f6ff;--dim:#8a93a8;--cy:#18f0ff;--rd:#ff2a5f;--yl:#f6ff3a;--line:#2a2140}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Chakra Petch",system-ui,sans-serif;overflow-x:clip}
 body::after{content:"";position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,#0000 0 2px,#ffffff06 2px 3px);z-index:9}
 h1,h2{font-weight:700;line-height:1.05;margin:0}
@@ -54,6 +55,13 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .globe canvas{display:block;width:100%;height:100%}
 .globe .tag{position:absolute;left:14px;top:12px;font-size:13px;color:var(--dim)}
 .globe .tag strong{color:var(--yl);font-weight:600}
+.gbtn{position:absolute;right:30px;top:10px;display:flex;gap:8px;z-index:2}
+.gbtn button{margin:0;min-height:36px;padding:4px 12px;font-size:13px;background:#0b0912cc;color:var(--ink);border:1px solid var(--line);clip-path:none}
+.gbtn button[aria-pressed=true]{border-color:var(--cy);color:var(--cy)}
+.tlbar{position:absolute;left:14px;right:14px;bottom:12px;display:flex;justify-content:space-between;align-items:flex-end;gap:10px;font:13px "JetBrains Mono",monospace;color:var(--dim);pointer-events:none}
+.tlbar b{display:block;font:700 22px "Chakra Petch",sans-serif;color:var(--ink)}
+.tlbar .pb{flex:1;height:3px;background:#1c1728;margin:0 14px 6px}
+.tlbar .pb i{display:block;height:100%;width:0;background:var(--cy)}
 .kpis{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-content:start}
 .k{background:var(--panel);border:1px solid var(--line);padding:14px;position:relative}
 .k::before{content:"";position:absolute;left:0;top:0;width:28px;height:2px;background:var(--c,var(--cy));box-shadow:0 0 10px var(--c,var(--cy))}
@@ -63,7 +71,9 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .note{grid-column:1/-1;font-size:13px;color:var(--dim);margin:0}
 </style>
 <section class="wrap hero">
-  <div class="globe" id="globe"><div class="tag mono">last attack: <strong id="last">—</strong></div></div>
+  <div class="globe" id="globe"><div class="tag mono">last attack: <strong id="last">—</strong></div>
+    <div class="gbtn"><button type="button" id="tlPlay" aria-pressed="false">Time-lapse</button><button type="button" id="tlRec" aria-pressed="false">Record video</button></div>
+    <div class="tlbar" id="tlBar" hidden><div><span>replaying the last 7 days</span><b id="tlDate"></b></div><div class="pb"><i id="tlProg"></i></div><div style="text-align:right"><span>attacks</span><b id="tlCount">0</b></div></div></div>
   <div class="kpis">
     <div class="k" style="--c:var(--yl)"><p>Bots trapped now</p><div id="kNow">0</div><small>open tarpit connections</small></div>
     <div class="k"><p>Time wasted</p><div id="kTime">0 h</div><small>sum of all sessions</small></div>
@@ -319,7 +329,7 @@ let S={now:0,seconds:0,bans:0,ai:0,stages:[0,0,0],countries:{},community:0,feed:
 let HOME=[43.46,11.88];
 
 /* ---------- globo ---------- */
-let addArc=()=>{},setHome=()=>{},setSkin=()=>{};
+let addArc=()=>{},setHome=()=>{},setSkin=()=>{},globeFrame=null,globeCanvas=null,arcCap=14;
 const g=$('globe');
 if(window.THREE){
   const R=new THREE.WebGLRenderer({antialias:true,alpha:true});
@@ -330,17 +340,19 @@ if(window.THREE){
   grp.add(new THREE.Mesh(new THREE.SphereGeometry(1.98,48,48),new THREE.MeshBasicMaterial({color:0x07060b})));
   const wireM=new THREE.LineBasicMaterial({color:0x18f0ff,transparent:true,opacity:.12});
   grp.add(new THREE.LineSegments(new THREE.WireframeGeometry(new THREE.SphereGeometry(2,24,16)),wireM));
-  const pts=[];for(let la=-80;la<=80;la+=4)for(let lo=-180;lo<180;lo+=4)if(Math.random()<.35)pts.push(v(la,lo,2.01));
-  const ptM=new THREE.PointsMaterial({color:0x18f0ff,size:.025,transparent:true,opacity:.45});
+  // land mask: 240x120 cells of 1.5 degrees, one bit each (Natural Earth 110m land, public domain)
+  const LAND='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj/z////3EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/++f///wcAAPADgAEAAOADAAAAAAAAAAAAAAAg3N4f/v///wcAAB8AAAAAAAA4AAAAAAAAAAAAAAADAOAH/P///wcAAA4AAAAAAAAwAAAAAAAAAAAAAAC8cQwBAP///wcAAAAAAIAHAMD/DwDwAAAAAAAAAOAAAAAAAPz//wMAAAAAAGAAAPz/AQAAAAAAAAAAAOBdc/MDAPj//wEAAAAAABjAwP///z9gAAAAA4AAAED8A/P/AOD//wEAAAAAADjg/v///z//HwCAAPj/A0/8X4PwB/D//wAAAOA/AADh/v///////wM+A/7///8Pw56BB+D/DwAAAPz/Y+zf/f//////////N/D///////+Bf/D/AQAAAP7/x////v//////////GP7//////7/wJ+AfAH4AAD9++P//////////////AOD//////88GH8AfAAwAwJ////////////////9/APz//////wNxDIAPAAAA8M///////////////98/APzf/////wHwAwAGAAAA+M///////////////+ADAPAB+P///wHwMwAAAAAA8A//////////////ZBgAAIACgP///wPgfwAAAAAQAAf///////////8fAA4AACAAAP///z/gfwAAAAAwYMf///////////8PAB8AAAQAAP7////5/wMAAABoQOj///////////8DAA8AAAAAgPz////5/wcAAADs+P////////////9/AAcAAAAAAPj////7/wMAAADg+f////////////9/AAEAAAAAAPj/////zwAAAAAw/v////////////+/AAAAAAAAAPD/////Gw4AAACg//////////////8fAAAAAAAAAOD/////HxAAAADA//////////////8fAAAAAAAAAOD//////wAAAACA//9P/vj///////8PAAAAAAAAAOD/////EwAAAACA//wHfPz////////HAAAAAAAAAOD/////AQAAAAD8g/EH8Pj////////gAAAAAAAAAOD/////AAAAAAD8Aebn+fH//////z8AAAAAAAAAAOD///9/AAAAAAD8AGT8//H//////xpgAAAAAAAAAMD///8/AAAAAAD8AMT8//H/////fzggAAAAAAAAAID///8fAAAAAABwdAD8/////////zE4AAAAAAAAAID///8fAAAAAACwfwBD/////////zA/AAAAAAAAAAD+//8PAAAAAAD4fwAA/////////wAHAAAAAAAAAAD8//8DAAAAAAD8/2OA/////////4EAAAAAAAAAAADo//8DAAAAAAD8/+///////////wEAAAAAAAAAAADo/wkCAAAAAAD+//////z//////wEAAAAAAAAAAADYfwACAAAAAID///8///n//////wEAAAAAAAAAAACgfwAWAAAAAMD///9//+H//////wAAAAAAAAAAAAAgfwAAAAAAAMD///9//jPg////fwAAAAAAAAAAAAAAfgAAAAAAAOD//////H/A////PwEAAAAAAAAAAAAAfAAIAAAAAOD//////f/A/+f/BwAAAAAAAAAAAAAAfDBwAAAAAOD/////+X8A/sN/AAAAAAAAAAAAAAAA+DgAAwAAAOD/////+T8A/oB/AwAAAAAAAAAAAAAA4B8AAAAAAOD/////8x8AfoB/AAMAAAAAAAAAAAAAgPwAAAAAAOD/////8wcAPoD+AAEAAAAAAAAAAAAAAPgBAAAAAOD/////7wEAHAD+AQEAAAAAAAAAAAAAAMAAAAAAAOD/////PwAAHAD8AQQAAAAAAAAAAAAAAICAAgAAAMD/////HwMAGADgAAoAAAAAAAAAAAAAAADBfgAAAID//////wMAGABAAAAAAAAAAAAAAAAAAADy/wAAAID//////wEAIAAGAAwAAAAAAAAAAAAAAADw/wEAAAD//////wEAIAAIAAgAAAAAAAAAAAAAAADw/x8AAAD8+P///wAAAAAZYAAAAAAAAAAAAAAAAADg/z8AAAAAwP///wAAAAAbMAAAAAAAAAAAAAAAAADw/z8AAAAAwP//fwAAAAAWfAAAAAAAAAAAAAAAAAD4/38AAAAAwP//HwAAAAAcficAAAAAAAAAAAAAAAD8//8BAAAAwP//DwAAAAAYPiABAAAAAAAAAAAAAAD8//8DAAAAwP//BwAAAAA4vgEaAAAAAAAAAAAAAAD8//8/AAAAgP//BwAAAABwEBL+AAAAAAAAAAAAAAD8////AAAAAP//AwAAAABgAADwAQAAAAAAAAAAAAD8////AQAAAP//AwAAAADABADyAwEAAAAAAAAAAAD4////AQAAAP7/AwAAAAAAHADwBgQAAAAAAAAAAADw////AAAAAP7/BwAAAAAAAAQADAAAAAAAAAAAAADw//9/AAAAAP7/BwAAAAAAAAAAAAAAAAAAAAAAAADg//9/AAAAAP7/BwAAAAAAAICHAAAAAAAAAAAAAADg//8/AAAAAP//BwEAAAAAANDHAAAAAAAAAAAAAADA//8/AAAAAP//hwMAAAAAAPjHAQAAAAAAAAAAAAAA//8/AAAAAP//4QEAAAAAAPzfAQAAAAAAAAAAAAAA/v8/AAAAAP//4AEAAAAAAP7/AwAAAAAAAAAAAAAA/v8fAAAAAP5/wAAAAAAAgP//ByAAAAAAAAAAAAAA/v8fAAAAAP7/4AAAAAAA4P//D0AAAAAAAAAAAAAA/v8HAAAAAPz/4AAAAAAA8P//HwAAAAAAAAAAAAAA/v8AAAAAAPx/YAAAAAAA8P//PwAAAAAAAAAAAAAA/v8AAAAAAPw/AAAAAAAA8P//PwAAAAAAAAAAAAAA/v8AAAAAAPw/AAAAAAAA8P//PwAAAAAAAAAAAAAA/38AAAAAAPgfAAAAAAAA4P//PwAAAAAAAAAAAAAA/z8AAAAAAPAPAAAAAAAA4P//PwAAAAAAAAAAAAAA/x8AAAAAAPAHAAAAAAAA4B/+PwAAAAAAAAAAAAAA/w8AAAAAAPABAAAAAAAA4Af0HwAAAAAAAAAAAAAA/wMAAAAAAAAAAAAAAAAAAADwDwAIAAAAAAAAAACA/wMAAAAAAAAAAAAAAAAAAADgDwAQAAAAAAAAAACA/wEAAAAAAAAAAAAAAAAAAADAAgBwAAAAAAAAAACAfwAAAAAAAAAAAAAAAAAAAAAAAAAwAAAAAAAAAACAHwAAAAAAAAAAAAAAAAAAAAAABgAQAAAAAAAAAACAHwAAAAAAAAAAAAAAAAAAAAAABgAMAAAAAAAAAADADwAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAAAAAADABwAAAAAAAAAAAAAAAAAAAAAAAIADAAAAAAAAAADADwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADABwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAgwEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACABwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAAAAAAAAAAADwAAAR4Pv4HAAAAAAAAAAAAAAAACAAAAAAAAAAA4P8/4P//////BwAAAAAAAAAAAAAAPwAAAAAAAADg//8//P///////wMAAAAAAAAAAACAewAAAADI/v////8///////////8BAAAAAAAAABAAeAAAAID///////////////////8DAAAAAAAe4P//fwAAAMD//////////////////38AAADA////////BwAAAPz//////////////////x8AAEDz//////8/AAAA8P///////////////////x8AABj///////8PAIAH/////////////////////38AAADA//////8/gPAD4P///////////////////wcAAAD+////////P4Dx/////////////////////w8AAAD8//////////////////////////////////8A/wMA/v//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////';
+  const pts=[];{const bin=atob(LAND);for(let i=0;i<240*120;i++)if(bin.charCodeAt(i>>3)>>(i&7)&1){const x=i%240,y=i/240|0;pts.push(v(90-(y+.5)*1.5,-180+(x+.5)*1.5,2.01))}}
+  const ptM=new THREE.PointsMaterial({color:0x18f0ff,size:.032,transparent:true,opacity:.75});
   grp.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(pts),ptM));
   let holo=false;
   setSkin=id=>{holo=id==='hologlobe';
     wireM.color.set(holo?0xb46bff:0x18f0ff);wireM.opacity=holo?.3:.12;wireM.blending=ptM.blending=holo?THREE.AdditiveBlending:THREE.NormalBlending;
-    ptM.color.set(holo?0xff7be5:0x18f0ff);ptM.size=holo?.04:.025;wireM.needsUpdate=ptM.needsUpdate=true};
+    ptM.color.set(holo?0xff7be5:0x18f0ff);ptM.size=holo?.04:.032;wireM.needsUpdate=ptM.needsUpdate=true};
   let home=v(...HOME,2.02);
   const hm=new THREE.Mesh(new THREE.SphereGeometry(.07,16,16),new THREE.MeshBasicMaterial({color:0xf6ff3a}));grp.add(hm);
   const ring=new THREE.Mesh(new THREE.RingGeometry(.1,.13,32),new THREE.MeshBasicMaterial({color:0xf6ff3a,side:2,transparent:true}));grp.add(ring);
-  setHome=(la,lo)=>{home=v(la,lo,2.02);hm.position.copy(home);ring.position.copy(home);ring.lookAt(home.clone().multiplyScalar(2));grp.rotation.y=-(lo+90)*Math.PI/180+Math.PI};
+  setHome=(la,lo)=>{home=v(la,lo,2.02);hm.position.copy(home);ring.position.copy(home);ring.lookAt(home.clone().multiplyScalar(2));grp.rotation.y=Math.PI/2-(lo+180)*Math.PI/180};
   setHome(...HOME);
   const arcs=[];
   addArc=(la,lo,stage)=>{
@@ -352,18 +364,19 @@ if(window.THREE){
     const col=[0,0xf6ff3a,0xb46bff,0xff2a5f][stage];
     const ln=new THREE.Line(new THREE.BufferGeometry().setFromPoints(cv.getPoints(50)),new THREE.LineBasicMaterial({color:col,transparent:true,opacity:.8}));
     const dt=new THREE.Mesh(new THREE.SphereGeometry(.04,8,8),new THREE.MeshBasicMaterial({color:col}));
-    grp.add(ln,dt);arcs.push({cv,ln,dt,t:0});
-    if(arcs.length>14){const o=arcs.shift();grp.remove(o.ln,o.dt);o.ln.geometry.dispose()}
+    grp.add(ln,dt);arcs.push({cv,ln,dt,t:0,sp:arcCap>14?.05:.012});
+    while(arcs.length>arcCap){const o=arcs.shift();grp.remove(o.ln,o.dt);o.ln.geometry.dispose()}
   };
   const size=()=>{const w=g.clientWidth,h=g.clientHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()};
   const ro=new ResizeObserver(size);ro.observe(g);size();
   const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
   const loop=()=>{
     if(!still)grp.rotation.y+=.0015;
-    if(holo)ptM.opacity=.45+.25*Math.sin(performance.now()/400);
+    if(holo)ptM.opacity=.6+.25*Math.sin(performance.now()/400);
     const k=1+(performance.now()/600%1)*1.5;ring.scale.set(k,k,k);ring.material.opacity=1-(k-1)/1.5;
-    for(const a of arcs){a.t=Math.min(a.t+.012,1);a.dt.position.copy(a.cv.getPoint(a.t));a.ln.material.opacity=Math.max(.15,a.ln.material.opacity-.003)}
-    R.render(sc,cam);requestAnimationFrame(loop)};
+    for(const a of arcs){a.t=Math.min(a.t+a.sp,1);a.dt.position.copy(a.cv.getPoint(a.t));a.ln.material.opacity=Math.max(.15,a.ln.material.opacity-a.sp/4)}
+    R.render(sc,cam);if(globeFrame)globeFrame();requestAnimationFrame(loop)};
+  globeCanvas=R.domElement;
   loop();
 }
 
@@ -577,6 +590,51 @@ const drawBosses=()=>{
 };
 document.addEventListener('click',e=>{const b=e.target.closest('[data-boss]');if(!b)return;const f=BOSSES[+b.dataset.boss];if(f){setReplay(f.cmds,f.ip);$('term').scrollIntoView({behavior:'smooth',block:'center'})}});
 
+
+/* ---------- time-lapse ---------- */
+let TLD=null,tlRun=null;
+const tlFetch=async()=>{if(TLD)return TLD;try{const r=await fetch('api/timelapse',{cache:'no-store'});if(r.ok)TLD=await r.json()}catch{}return TLD};
+const fmtDay=t=>new Date(t*1000).toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const stopTL=()=>{if(!tlRun)return;cancelAnimationFrame(tlRun.raf);if(tlRun.rec&&tlRun.rec.state!=='inactive')tlRun.rec.stop();
+  tlRun=null;globeFrame=null;arcCap=14;$('tlBar').hidden=true;$('tlPlay').setAttribute('aria-pressed','false');$('tlRec').setAttribute('aria-pressed','false');$('tlPlay').textContent='Time-lapse';$('tlRec').textContent='Record video'};
+const startTL=async record=>{
+  if(tlRun){stopTL();return}
+  const d=await tlFetch();
+  if(!d||!d.events||!d.events.length){$('tlDate').textContent='No attacks with a position yet';$('tlBar').hidden=false;setTimeout(()=>{if(!tlRun)$('tlBar').hidden=true},3000);return}
+  const ev=d.events,from=d.from,to=d.to,MS=30000;let i=0,t0=performance.now();
+  arcCap=150;$('tlBar').hidden=false;
+  const btn=record?$('tlRec'):$('tlPlay');btn.setAttribute('aria-pressed','true');btn.textContent='Stop';
+  let rec=null,comp=null,cx=null,chunks=[];
+  if(record&&globeCanvas&&window.MediaRecorder){
+    comp=document.createElement('canvas');comp.width=1280;comp.height=720;cx=comp.getContext('2d');
+    const type=['video/mp4;codecs=avc1','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'';
+    try{rec=new MediaRecorder(comp.captureStream(30),type?{mimeType:type,videoBitsPerSecond:6e6}:{});
+      rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+      rec.onstop=()=>{const blob=new Blob(chunks,{type:rec.mimeType||'video/webm'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+        a.download=`atlas-ice-week.${(rec.mimeType||'').includes('mp4')?'mp4':'webm'}`;document.body.append(a);a.click();a.remove()};
+      rec.start(500)}catch{rec=null}
+  }
+  const cy=getComputedStyle(document.documentElement).getPropertyValue('--cy').trim()||'#18f0ff';
+  tlRun={raf:0,rec};
+  globeFrame=()=>{
+    if(!tlRun)return;
+    const p=Math.min(1,(performance.now()-t0)/MS),now=from+(to-from)*p;let spawned=0;
+    while(i<ev.length&&ev[i][0]<=now&&spawned<25){addArc(ev[i][1],ev[i][2],ev[i][3]);i++;spawned++}
+    while(i<ev.length&&ev[i][0]<=now)i++; // too many in one frame: skip the rest silently
+    $('tlDate').textContent=fmtDay(now);$('tlCount').textContent=it(i);$('tlProg').style.width=p*100+'%';
+    if(cx){const g=globeCanvas,s=Math.min(1280/g.width,720/g.height),w=g.width*s,h=g.height*s;
+      cx.fillStyle='#07060b';cx.fillRect(0,0,1280,720);cx.drawImage(g,(1280-w)/2,(720-h)/2,w,h);
+      cx.font='700 44px "Chakra Petch",sans-serif';cx.fillStyle='#ff2a5f';cx.fillText('ATLAS',48,78);const aw=cx.measureText('ATLAS').width;cx.fillStyle=cy;cx.fillText('//ICE',48+aw,78);
+      cx.font='500 22px "Chakra Petch",sans-serif';cx.fillStyle='#8a93a8';cx.fillText('One week of attacks on my honeypot',48,112);
+      cx.font='700 34px "Chakra Petch",sans-serif';cx.fillStyle='#e9f6ff';cx.fillText(fmtDay(now),48,664);
+      cx.textAlign='right';cx.fillText(it(i)+' attacks',1232,664);cx.font='500 18px "Chakra Petch",sans-serif';cx.fillStyle='#8a93a8';cx.fillText('Every one hit a trap. Nothing real was touched.',1232,694);cx.textAlign='left';
+      cx.fillStyle=cy;cx.fillRect(48,684,1280*0.4*p,3)}
+    if(p>=1){if(rec)setTimeout(stopTL,600);else setTimeout(stopTL,1500);globeFrame=null}
+  };
+};
+$('tlPlay').addEventListener('click',()=>startTL(false));
+$('tlRec').addEventListener('click',()=>startTL(true));
+
 /* ---------- live o demo ---------- */
 const demo=()=>{
   $('stat').textContent='Demo mode · no node connected';
@@ -599,6 +657,8 @@ const demo=()=>{
   const gain=(src,n)=>{const before=G.level;G.xp+=n;G.today[src]=(G.today[src]||0)+n;G.level=lvOf(G.xp);G.levelStart=LS(G.level);G.levelNext=LS(G.level+1);
     G.rank=[...G.ranks].reverse().find(r=>G.level>=r.lv).name;if(before&&G.level>before)toast({kind:'level',title:'Level '+G.level,text:G.rank,xp:0})};
   gain('tarpit',0);drawGame();
+  {const to=Math.floor(now/1000),from=to-7*86400,E=[];for(let k=0;k<2200;k++){const cc=pick(),r=Math.random(),t=from+Math.floor(Math.random()*7*86400);E.push([t,C[cc][1]+(Math.random()-.5)*8,C[cc][2]+(Math.random()-.5)*10,r<.62?1:r<.85?2:3])}
+   E.sort((a,b)=>a[0]-b[0]);TLD={from,to,events:E}}
   const T0=(name,species,rarity,country,ip,tarpitSec,logins,cmds,passwords,sample,days)=>({name,species,rarity,country,ip,tarpitSec,logins,cmds,passwords,sample,first:new Date(now-864e5*(days+1)).toISOString(),last:new Date(now-864e5*days).toISOString(),won:new Date(now-864e5*days).toISOString()});
   B={species:[['human','Human Operator','legendary','A real person typing by hand',1],['prompt','Prompt Whisperer','epic','Tried to talk the AI out of its role',0],['eraser','Trace Eraser','rare','Covers its tracks',4],['squatter','Squatter','rare','Wants to move in for good',9],['thief','Credential Thief','rare','Goes straight for passwords and keys',17],['miner','Crypto Miner','uncommon','Wants your CPU for monero',38],['botnet','Botnet Recruiter','uncommon','Signs your server up for a botnet',51],['sleeper','Tarpit Sleeper','uncommon','Waited over an hour for an SSH banner',73],['dropper','Dropper','common','Downloads something and runs it',96],['recon','Recon Drone','common','Checks what it broke into',140],['sprayer','Password Sprayer','common','Tries password after password',0],['knocker','Door Knocker','common','Knocked once and got stuck',612]].map(([id,name,rarity,desc,count])=>({id,name,rarity,desc,count,found:count>0})),
     cards:[['Grumpy Human Operator #217','Human Operator','legendary','Romania','185.12.x.x',0,1,23,['root / Winter2024!'],['ls -la /srv','cat .bash_history','ssh -i id_rsa backup@10.0.0.4']],
