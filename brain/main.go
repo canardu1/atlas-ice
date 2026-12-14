@@ -171,6 +171,7 @@ type session struct {
 	times  []time.Time
 	boss   bool
 	aiop   bool
+	proto  string
 }
 
 type pending struct {
@@ -706,7 +707,7 @@ func (b *brain) onShell(line string) {
 	case "Start":
 		b.S.AI++
 		b.decoy(strings.ToLower(e.Protocol), true, 0)
-		b.sessions[e.ID] = &session{ip: ip, client: e.Client, start: time.Now(), oneOff: e.Command != ""}
+		b.sessions[e.ID] = &session{ip: ip, client: e.Client, start: time.Now(), oneOff: e.Command != "", proto: strings.ToLower(e.Protocol)}
 		b.wk.Sessions++
 		b.wk.hit(strings.ToLower(e.Protocol), ip, 0)
 		if e.Command != "" {
