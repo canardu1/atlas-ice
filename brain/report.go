@@ -206,6 +206,23 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 		p("| %s%s | %d |", mdCell(x.K), newMark(seen, "cmd", x.K), x.N)
 	}
 
+	p("\n## Credentials tried\n")
+	p("%d login attempts · %d usernames · %d passwords · %d pairs", cur.LoginTries, len(cur.Users), len(cur.Passwords), len(cur.Logins))
+	for _, k := range []struct {
+		title, col string
+		m          map[string]int
+	}{{"Pairs", "Username / password", cur.Logins}, {"Usernames", "Username", cur.Users}, {"Passwords", "Password", cur.Passwords}} {
+		if len(k.m) == 0 {
+			continue
+		}
+		p("\n%s:\n", k.title)
+		p("| %s | Tries |", k.col)
+		p("|---|---:|")
+		for _, x := range top(k.m, 15) {
+			p("| %s | %d |", mdCell(x.K), x.N)
+		}
+	}
+
 	p("\n## Looked for, not found\n")
 	p("Paths asked of the decoys that no decoy answers.\n")
 	p("| Path | Requests |")
@@ -285,6 +302,21 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 	}
 	if n == 0 {
 		p("Nothing new.")
+	}
+
+	p("\n## All commands\n")
+	if len(cur.Cmds) == 0 {
+		p("No commands this week.")
+	} else {
+		p("Every command typed in the fake shell this week, most used first.\n")
+		p("| Command | Times |")
+		p("|---|---:|")
+		for _, x := range top(cur.Cmds, 1<<30) {
+			p("| %s | %d |", mdCell(x.K), x.N)
+		}
+		if len(cur.Cmds) >= capCmds {
+			p("\nOnly the first %d different commands of the week are kept.", capCmds)
+		}
 	}
 	return b.String()
 }

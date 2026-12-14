@@ -43,7 +43,7 @@ func TestRenderSections(t *testing.T) {
 		t.Fatalf("title: %q", strings.SplitN(md, "\n", 2)[0])
 	}
 	last := -1
-	for _, s := range []string{"Summary", "Decoys", "AI shell", "Looked for, not found", "Payloads and downloads", "AI attackers", "Families", "New this week"} {
+	for _, s := range []string{"Summary", "Decoys", "AI shell", "Looked for, not found", "Payloads and downloads", "AI attackers", "Families", "New this week", "All commands"} {
 		i := strings.Index(md, "\n## "+s+"\n")
 		if i < 0 || i < last {
 			t.Fatalf("section %q missing or out of order", s)
