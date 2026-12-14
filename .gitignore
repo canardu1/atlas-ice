@@ -1,0 +1,9 @@
+# never commit secrets or collected data
+*.env.local
+secrets.env
+/data/
+/build/
+/dist/
+/upstream/
+*.log
+.DS_Store

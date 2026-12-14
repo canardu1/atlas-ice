@@ -1,0 +1,876 @@
+// ATLAS//ICE brain: reads the traps' logs, decides bans, feeds the live dashboard.
+// Standard library only, so it builds into one static binary.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+//go:embed public/index.html
+var indexHTML []byte
+
+var version = "dev"
+
+// ---------- config ----------
+
+type config struct {
+	Listen, EndlesshDir, BeelzebubLog, DataDir    string
+	CSURL, CSBouncerKey, CSMachineID, CSMachinePW string
+	BanDuration                                   string
+	BanAfterCmds                                  int
+	BanOnSessionEnd                               bool
+	Allow                                         []string
+	Geo, DashUser, DashPass, NodeName             string
+	HomeLat, HomeLon                              float64
+}
+
+func env(k, d string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return d
+}
+func envInt(k string, d int) int {
+	if n, err := strconv.Atoi(env(k, "")); err == nil {
+		return n
+	}
+	return d
+}
+func envFloat(k string, d float64) float64 {
+	if n, err := strconv.ParseFloat(env(k, ""), 64); err == nil {
+		return n
+	}
+	return d
+}
+
+func loadConfig() config {
+	var allow []string
+	for _, s := range strings.Split(env("ALLOWLIST", ""), ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			allow = append(allow, s)
+		}
+	}
+	return config{
+		Listen:          env("LISTEN", "127.0.0.1:8090"),
+		EndlesshDir:     env("ENDLESSH_DIR", "/var/log/atlas-ice/tarpit"),
+		BeelzebubLog:    env("BEELZEBUB_LOG", "/var/log/atlas-ice/shell/beelzebub.log"),
+		DataDir:         env("DATA_DIR", "/var/lib/atlas-ice"),
+		CSURL:           strings.TrimRight(env("CS_URL", "http://127.0.0.1:8099"), "/"),
+		CSBouncerKey:    env("CS_BOUNCER_KEY", ""),
+		CSMachineID:     env("CS_MACHINE_ID", "atlas-ice-brain"),
+		CSMachinePW:     env("CS_MACHINE_PASSWORD", ""),
+		BanDuration:     env("BAN_DURATION", "24h"),
+		BanAfterCmds:    envInt("BAN_AFTER_CMDS", 6),
+		BanOnSessionEnd: env("BAN_ON_SESSION_END", "true") != "false",
+		Allow:           allow,
+		Geo:             env("GEO", "ip-api"),
+		DashUser:        env("DASH_USER", "admin"),
+		DashPass:        env("DASH_PASS", ""),
+		NodeName:        env("NODE_NAME", "Node"),
+		HomeLat:         envFloat("HOME_LAT", 43.46),
+		HomeLon:         envFloat("HOME_LON", 11.88),
+	}
+}
+
+// ---------- state ----------
+
+type Event struct {
+	T       string   `json:"t"`
+	Stage   int      `json:"stage"`
+	IP      string   `json:"ip"`
+	Msg     string   `json:"msg"`
+	CC      string   `json:"cc"`
+	Country string   `json:"country"`
+	Lat     *float64 `json:"lat"`
+	Lon     *float64 `json:"lon"`
+}
+
+type Country struct {
+	Name string `json:"name"`
+	N    int    `json:"n"`
+}
+
+type Cmd struct {
+	Cmd string `json:"cmd"`
+	Out string `json:"out"`
+}
+
+type State struct {
+	Seconds   float64             `json:"seconds"`
+	Bans      int                 `json:"bans"`
+	AI        int                 `json:"ai"`
+	Stages    [3]int              `json:"stages"`
+	Countries map[string]*Country `json:"countries"`
+	Feed      []Event             `json:"feed"`
+	Replay    []Cmd               `json:"replay"`
+	ReplayIP  string              `json:"replayIp"`
+	Community int                 `json:"community"`
+}
+
+type Geo struct {
+	CC   string   `json:"cc"`
+	Name string   `json:"name"`
+	Lat  *float64 `json:"lat"`
+	Lon  *float64 `json:"lon"`
+}
+
+type session struct {
+	ip   string
+	cmds []Cmd
+}
+
+type pending struct {
+	ev Event
+	at time.Time
+}
+
+type brain struct {
+	cfg config
+	mu  sync.Mutex
+	S   State
+	geo map[string]Geo
+
+	open     map[string]int
+	sessions map[string]*session
+	banned   map[string]bool
+	pushed   map[string]bool
+	geoQueue map[string]bool
+	waiting  []pending
+
+	allowIPs  map[string]bool
+	allowNets []*net.IPNet
+
+	clients map[chan []byte]bool
+
+	token    string
+	tokenExp time.Time
+	started  bool
+}
+
+func newBrain(cfg config) *brain {
+	b := &brain{
+		cfg: cfg, geo: map[string]Geo{},
+		S:    State{Countries: map[string]*Country{}},
+		open: map[string]int{}, sessions: map[string]*session{},
+		banned: map[string]bool{}, pushed: map[string]bool{}, geoQueue: map[string]bool{},
+		allowIPs: map[string]bool{}, clients: map[chan []byte]bool{},
+	}
+	readJSON(filepath.Join(cfg.DataDir, "state.json"), &b.S)
+	readJSON(filepath.Join(cfg.DataDir, "geo.json"), &b.geo)
+	if b.S.Countries == nil {
+		b.S.Countries = map[string]*Country{}
+	}
+	return b
+}
+
+func readJSON(p string, v any) {
+	if data, err := os.ReadFile(p); err == nil {
+		_ = json.Unmarshal(data, v)
+	}
+}
+
+func writeJSON(p string, v any) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o640); err == nil {
+		_ = os.Rename(tmp, p)
+	}
+}
+
+func (b *brain) save() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_ = os.MkdirAll(b.cfg.DataDir, 0o750)
+	writeJSON(filepath.Join(b.cfg.DataDir, "state.json"), b.S)
+	writeJSON(filepath.Join(b.cfg.DataDir, "geo.json"), b.geo)
+}
+
+func (b *brain) nowOpen() int {
+	n := 0
+	for _, v := range b.open {
+		n += v
+	}
+	return n
+}
+
+// ---------- SSE ----------
+
+func (b *brain) send(kind string, data any) {
+	j, _ := json.Marshal(data)
+	msg := []byte(fmt.Sprintf("event: %s\ndata: %s\n\n", kind, j))
+	for c := range b.clients {
+		select {
+		case c <- msg:
+		default: // slow client: drop the message
+		}
+	}
+}
+
+func (b *brain) counters() map[string]any {
+	return map[string]any{"now": b.nowOpen(), "seconds": b.S.Seconds, "bans": b.S.Bans, "ai": b.S.AI, "community": b.S.Community}
+}
+
+// ---------- allowlist ----------
+
+func (b *brain) refreshAllow() {
+	ips := map[string]bool{}
+	var nets []*net.IPNet
+	for _, a := range b.cfg.Allow {
+		if _, n, err := net.ParseCIDR(a); err == nil {
+			nets = append(nets, n)
+			continue
+		}
+		if ip := net.ParseIP(a); ip != nil {
+			ips[ip.String()] = true
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		addrs, err := net.DefaultResolver.LookupIPAddr(ctx, a) // dynamic DNS hostname
+		cancel()
+		if err != nil {
+			log.Printf("allowlist: cannot resolve %s: %v", a, err)
+			continue
+		}
+		for _, ad := range addrs {
+			ips[ad.IP.String()] = true
+		}
+	}
+	b.mu.Lock()
+	b.allowIPs, b.allowNets = ips, nets
+	b.mu.Unlock()
+}
+
+func (b *brain) allowed(ip string) bool {
+	if b.allowIPs[ip] {
+		return true
+	}
+	p := net.ParseIP(ip)
+	for _, n := range b.allowNets {
+		if p != nil && n.Contains(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// ---------- events ----------
+
+func clean(ip string) string {
+	ip = strings.TrimPrefix(strings.Trim(ip, "[]"), "::ffff:")
+	if net.ParseIP(ip) == nil {
+		return ""
+	}
+	return ip
+}
+
+func cut(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+// event must be called with b.mu held.
+func (b *brain) event(stage int, ip, msg string) {
+	ip = clean(ip)
+	if ip == "" {
+		return
+	}
+	ev := Event{T: time.Now().UTC().Format(time.RFC3339), Stage: stage, IP: ip, Msg: msg}
+	if b.cfg.Geo == "ip-api" {
+		if _, ok := b.geo[ip]; !ok {
+			b.geoQueue[ip] = true
+			b.waiting = append(b.waiting, pending{ev, time.Now()})
+			return
+		}
+	}
+	b.emit(ev)
+}
+
+func (b *brain) emit(ev Event) {
+	g, ok := b.geo[ev.IP]
+	if !ok || g.CC == "" {
+		g = Geo{CC: "??", Name: "Unknown"}
+	}
+	ev.CC, ev.Country, ev.Lat, ev.Lon = g.CC, g.Name, g.Lat, g.Lon
+	b.S.Stages[ev.Stage-1]++
+	c := b.S.Countries[ev.CC]
+	if c == nil {
+		c = &Country{Name: ev.Country}
+		b.S.Countries[ev.CC] = c
+	}
+	c.N++
+	b.S.Feed = append([]Event{ev}, b.S.Feed...)
+	if len(b.S.Feed) > 40 {
+		b.S.Feed = b.S.Feed[:40]
+	}
+	out := b.counters()
+	out["ev"] = ev
+	b.send("ev", out)
+}
+
+func (b *brain) flushWaiting(force bool) {
+	keep := b.waiting[:0]
+	for _, w := range b.waiting {
+		_, known := b.geo[w.ev.IP]
+		if known || b.cfg.Geo != "ip-api" || (force && time.Since(w.at) > 8*time.Second) {
+			b.emit(w.ev)
+		} else {
+			keep = append(keep, w)
+		}
+	}
+	b.waiting = keep
+}
+
+// ---------- geolocation (ip-api.com batch, max 15 requests/min) ----------
+
+func (b *brain) geoTick() {
+	b.mu.Lock()
+	var batch []string
+	for ip := range b.geoQueue {
+		batch = append(batch, ip)
+		delete(b.geoQueue, ip)
+		if len(batch) == 100 {
+			break
+		}
+	}
+	b.mu.Unlock()
+	if len(batch) == 0 {
+		return
+	}
+	body, _ := json.Marshal(batch)
+	cl := http.Client{Timeout: 8 * time.Second}
+	resp, err := cl.Post("http://ip-api.com/batch?fields=status,country,countryCode,lat,lon,query", "application/json", bytes.NewReader(body))
+	var res []struct {
+		Status, Country, CountryCode, Query string
+		Lat, Lon                            float64
+	}
+	if err == nil {
+		defer resp.Body.Close()
+		err = json.NewDecoder(resp.Body).Decode(&res)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err != nil {
+		log.Printf("geo: %v", err)
+		for _, ip := range batch {
+			b.geoQueue[ip] = true
+		}
+	}
+	for _, r := range res {
+		if r.Status == "success" {
+			lat, lon := r.Lat, r.Lon
+			b.geo[r.Query] = Geo{CC: r.CountryCode, Name: r.Country, Lat: &lat, Lon: &lon}
+		} else {
+			b.geo[r.Query] = Geo{CC: "??", Name: "Unknown"}
+		}
+	}
+	b.flushWaiting(true)
+}
+
+// ---------- log tailing ----------
+
+type tailer struct {
+	resolve func() string
+	onLine  func(string)
+	file    string
+	pos     int64
+	rest    string
+	first   bool
+}
+
+func newTailer(resolve func() string, onLine func(string)) *tailer {
+	return &tailer{resolve: resolve, onLine: onLine, first: true}
+}
+
+func (t *tailer) poll() {
+	f := t.resolve()
+	if f == "" {
+		return
+	}
+	st, err := os.Stat(f)
+	if err != nil {
+		return
+	}
+	if f != t.file { // new file: start at its end the first time, from the top after a rotation
+		if t.first {
+			t.pos = st.Size()
+		} else {
+			t.pos = 0
+		}
+		t.file, t.rest, t.first = f, "", false
+	}
+	if st.Size() < t.pos { // truncated (copytruncate)
+		t.pos = 0
+	}
+	if st.Size() == t.pos {
+		return
+	}
+	fh, err := os.Open(f)
+	if err != nil {
+		return
+	}
+	defer fh.Close()
+	if _, err := fh.Seek(t.pos, io.SeekStart); err != nil {
+		return
+	}
+	data, _ := io.ReadAll(io.LimitReader(fh, 4<<20))
+	t.pos += int64(len(data))
+	lines := strings.Split(t.rest+string(data), "\n")
+	t.rest = lines[len(lines)-1]
+	for _, l := range lines[:len(lines)-1] {
+		if strings.TrimSpace(l) != "" {
+			t.onLine(l)
+		}
+	}
+}
+
+var (
+	reAccept = regexp.MustCompile(`ACCEPT host=(\S+) port=\d+`)
+	reClose  = regexp.MustCompile(`CLOSE host=(\S+) port=\d+ time=([\d.]+)`)
+)
+
+func fmtDur(s float64) string {
+	if s >= 3600 {
+		return fmt.Sprintf("%.1f h", s/3600)
+	}
+	return fmt.Sprintf("%d min", int(s/60+0.5))
+}
+
+// newest endlessh-go (glog) INFO file, e.g. endlessh.host.user.log.INFO.20261213-190000.1
+func (b *brain) newestTarpitLog() string {
+	ents, err := os.ReadDir(b.cfg.EndlesshDir)
+	if err != nil {
+		return ""
+	}
+	type fi struct {
+		p string
+		t time.Time
+	}
+	var fs []fi
+	for _, e := range ents {
+		if !e.Type().IsRegular() || !strings.Contains(e.Name(), ".log.INFO.") {
+			continue
+		}
+		if info, err := e.Info(); err == nil {
+			fs = append(fs, fi{filepath.Join(b.cfg.EndlesshDir, e.Name()), info.ModTime()})
+		}
+	}
+	if len(fs) == 0 {
+		return ""
+	}
+	sort.Slice(fs, func(i, j int) bool { return fs[i].t.After(fs[j].t) })
+	return fs[0].p
+}
+
+func (b *brain) onTarpit(line string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if m := reAccept.FindStringSubmatch(line); m != nil {
+		ip := clean(m[1])
+		b.open[ip]++
+		b.event(1, ip, "trapped in the fake SSH banner")
+		return
+	}
+	if m := reClose.FindStringSubmatch(line); m != nil {
+		ip := clean(m[1])
+		sec, _ := strconv.ParseFloat(m[2], 64)
+		if b.open[ip] > 1 {
+			b.open[ip]--
+		} else {
+			delete(b.open, ip)
+		}
+		b.S.Seconds += sec
+		if sec >= 60 {
+			b.event(1, ip, "broke free after "+fmtDur(sec))
+		} else {
+			b.send("tick", b.counters())
+		}
+	}
+}
+
+func (b *brain) onShell(line string) {
+	var j struct {
+		Event struct {
+			Protocol, SourceIp, Status, ID, User, Password, Command, CommandOutput string
+		} `json:"event"`
+	}
+	if json.Unmarshal([]byte(line), &j) != nil {
+		return
+	}
+	e := j.Event
+	if e.Protocol != "SSH" {
+		return
+	}
+	ip := clean(e.SourceIp)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch e.Status {
+	case "Stateless":
+		if e.User != "" {
+			b.event(2, ip, fmt.Sprintf("tries login %s / %s", cut(e.User, 20), cut(e.Password, 20)))
+		}
+	case "Start":
+		b.S.AI++
+		b.sessions[e.ID] = &session{ip: ip}
+		if e.Command != "" {
+			b.event(2, ip, "direct command: "+cut(e.Command, 90))
+		} else {
+			b.event(2, ip, "got into the fake shell")
+		}
+	case "Interaction":
+		s := b.sessions[e.ID]
+		if s == nil {
+			s = &session{ip: ip}
+			b.sessions[e.ID] = s
+		}
+		out := e.CommandOutput
+		if len(out) > 1200 {
+			out = out[:1200]
+		}
+		s.cmds = append(s.cmds, Cmd{Cmd: cut(e.Command, 200), Out: out})
+		b.event(2, ip, "$ "+cut(e.Command, 90))
+		if len(s.cmds) >= b.cfg.BanAfterCmds {
+			go b.ban(ip, fmt.Sprintf("%d commands in the fake shell", len(s.cmds)))
+		}
+	case "End":
+		s := b.sessions[e.ID]
+		delete(b.sessions, e.ID)
+		if s != nil && len(s.cmds) > 0 {
+			r := s.cmds
+			if len(r) > 12 {
+				r = r[len(r)-12:]
+			}
+			b.S.Replay, b.S.ReplayIP = r, ip
+			b.send("replay", map[string]any{"replay": r, "ip": ip})
+			if b.cfg.BanOnSessionEnd {
+				go b.ban(ip, "fake shell session ended")
+			}
+		}
+	}
+}
+
+// ---------- CrowdSec ----------
+
+func (b *brain) lapi(method, path string, body any, hdr map[string]string) (*http.Response, error) {
+	var rd io.Reader
+	if body != nil {
+		j, _ := json.Marshal(body)
+		rd = bytes.NewReader(j)
+	}
+	req, err := http.NewRequest(method, b.cfg.CSURL+path, rd)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("content-type", "application/json")
+	req.Header.Set("user-agent", "atlas-ice-brain/"+version)
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	cl := http.Client{Timeout: 20 * time.Second}
+	return cl.Do(req)
+}
+
+func (b *brain) login() (string, error) {
+	b.mu.Lock()
+	if b.token != "" && time.Until(b.tokenExp) > time.Minute {
+		t := b.token
+		b.mu.Unlock()
+		return t, nil
+	}
+	b.mu.Unlock()
+	resp, err := b.lapi("POST", "/v1/watchers/login", map[string]any{
+		"machine_id": b.cfg.CSMachineID, "password": b.cfg.CSMachinePW, "scenarios": []string{"atlas-ice/honeypot-ban"},
+	}, nil)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		msg, _ := io.ReadAll(resp.Body)
+		return "", fmt.Errorf("LAPI login %d: %s", resp.StatusCode, msg)
+	}
+	var j struct{ Token, Expire string }
+	if err := json.NewDecoder(resp.Body).Decode(&j); err != nil {
+		return "", err
+	}
+	exp, err := time.Parse(time.RFC3339, j.Expire)
+	if err != nil {
+		exp = time.Now().Add(30 * time.Minute)
+	}
+	b.mu.Lock()
+	b.token, b.tokenExp = j.Token, exp
+	b.mu.Unlock()
+	return j.Token, nil
+}
+
+func (b *brain) ban(ip, reason string) {
+	b.mu.Lock()
+	if ip == "" || b.pushed[ip] || b.allowed(ip) {
+		b.mu.Unlock()
+		return
+	}
+	b.pushed[ip] = true
+	b.mu.Unlock()
+	if b.cfg.CSMachinePW == "" {
+		log.Printf("ban skipped (no CS_MACHINE_PASSWORD): %s", ip)
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	scenario := "atlas-ice/honeypot-ban"
+	alert := []map[string]any{{
+		"scenario": scenario, "scenario_hash": "", "scenario_version": "1.0",
+		"message":      fmt.Sprintf("ATLAS//ICE: %s banned (%s)", ip, reason),
+		"events_count": 1, "start_at": now, "stop_at": now, "capacity": 0, "leakspeed": "0",
+		"simulated": false, "events": []any{}, "labels": []string{},
+		"source": map[string]any{"scope": "Ip", "value": ip, "ip": ip},
+		"decisions": []map[string]any{{
+			"duration": b.cfg.BanDuration, "origin": "crowdsec", "scenario": scenario,
+			"scope": "Ip", "type": "ban", "value": ip,
+		}},
+	}}
+	fail := func(err error) {
+		log.Printf("ban %s failed: %v", ip, err)
+		b.mu.Lock()
+		delete(b.pushed, ip)
+		b.mu.Unlock()
+	}
+	t, err := b.login()
+	if err != nil {
+		fail(err)
+		return
+	}
+	resp, err := b.lapi("POST", "/v1/alerts", alert, map[string]string{"authorization": "Bearer " + t})
+	if err != nil {
+		fail(err)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode == 401 {
+			b.mu.Lock()
+			b.token = ""
+			b.mu.Unlock()
+		}
+		fail(fmt.Errorf("alert %d: %s", resp.StatusCode, msg))
+		return
+	}
+	log.Printf("ban sent: %s (%s)", ip, reason)
+}
+
+func (b *brain) pollDecisions() {
+	if b.cfg.CSBouncerKey == "" {
+		return
+	}
+	b.mu.Lock()
+	startup := !b.started
+	b.mu.Unlock()
+	resp, err := b.lapi("GET", fmt.Sprintf("/v1/decisions/stream?startup=%t", startup), nil, map[string]string{"x-api-key": b.cfg.CSBouncerKey})
+	if err != nil {
+		log.Printf("decisions: %v", err)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		log.Printf("decisions: HTTP %d", resp.StatusCode)
+		return
+	}
+	type dec struct{ Value, Scope, Origin, Scenario string }
+	var j struct {
+		New     []dec `json:"new"`
+		Deleted []dec `json:"deleted"`
+	}
+	if err := json.NewDecoder(bufio.NewReader(resp.Body)).Decode(&j); err != nil {
+		log.Printf("decisions: %v", err)
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	local := func(d dec) bool { return d.Origin == "crowdsec" || d.Origin == "cscli" }
+	for _, d := range j.New {
+		if !local(d) {
+			b.S.Community++
+			continue
+		}
+		if d.Scope != "Ip" || b.banned[d.Value] {
+			continue
+		}
+		b.banned[d.Value] = true
+		if startup {
+			continue
+		}
+		b.S.Bans++
+		msg := "banned on every port"
+		if !strings.HasPrefix(d.Scenario, "atlas-ice/") {
+			msg = "banned by CrowdSec (" + cut(d.Scenario, 40) + ")"
+		}
+		b.event(3, d.Value, msg)
+	}
+	for _, d := range j.Deleted {
+		if local(d) {
+			delete(b.banned, d.Value)
+			delete(b.pushed, d.Value) // ban expired: the brain may ban this IP again
+		} else if b.S.Community > 0 {
+			b.S.Community--
+		}
+	}
+	if startup {
+		if len(b.banned) > b.S.Bans {
+			b.S.Bans = len(b.banned)
+		}
+		b.started = true
+		b.send("tick", b.counters())
+	}
+}
+
+// ---------- HTTP ----------
+
+func (b *brain) authOK(r *http.Request) bool {
+	if b.cfg.DashPass == "" {
+		return true
+	}
+	h := strings.TrimPrefix(r.Header.Get("authorization"), "Basic ")
+	raw, _ := base64.StdEncoding.DecodeString(h)
+	u, p, _ := strings.Cut(string(raw), ":")
+	return u == b.cfg.DashUser && p == b.cfg.DashPass
+}
+
+func (b *brain) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "ok %s\n", version)
+	})
+	auth := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !b.authOK(r) {
+				w.Header().Set("WWW-Authenticate", `Basic realm="ATLAS ICE"`)
+				http.Error(w, "Access denied", http.StatusUnauthorized)
+				return
+			}
+			h(w, r)
+		}
+	}
+	mux.HandleFunc("/api/state", auth(func(w http.ResponseWriter, r *http.Request) {
+		b.mu.Lock()
+		out := map[string]any{
+			"seconds": b.S.Seconds, "bans": b.S.Bans, "ai": b.S.AI, "stages": b.S.Stages,
+			"countries": b.S.Countries, "feed": b.S.Feed, "replay": b.S.Replay, "replayIp": b.S.ReplayIP,
+			"community": b.S.Community, "now": b.nowOpen(), "version": version,
+			"home": map[string]any{"lat": b.cfg.HomeLat, "lon": b.cfg.HomeLon, "name": b.cfg.NodeName},
+		}
+		j, _ := json.Marshal(out)
+		b.mu.Unlock()
+		w.Header().Set("content-type", "application/json")
+		w.Header().Set("cache-control", "no-store")
+		w.Write(j)
+	}))
+	mux.HandleFunc("/api/events", auth(func(w http.ResponseWriter, r *http.Request) {
+		fl, ok := w.(http.Flusher)
+		if !ok {
+			http.Error(w, "streaming unsupported", 500)
+			return
+		}
+		h := w.Header()
+		h.Set("content-type", "text/event-stream")
+		h.Set("cache-control", "no-store")
+		h.Set("x-accel-buffering", "no")
+		ch := make(chan []byte, 64)
+		b.mu.Lock()
+		b.clients[ch] = true
+		b.mu.Unlock()
+		defer func() { b.mu.Lock(); delete(b.clients, ch); b.mu.Unlock() }()
+		io.WriteString(w, "retry: 3000\n\n")
+		fl.Flush()
+		ping := time.NewTicker(20 * time.Second)
+		defer ping.Stop()
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case m := <-ch:
+				w.Write(m)
+				fl.Flush()
+			case <-ping.C:
+				io.WriteString(w, ": ping\n\n")
+				fl.Flush()
+			}
+		}
+	}))
+	mux.HandleFunc("/", auth(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && r.URL.Path != "/index.html" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("content-type", "text/html; charset=utf-8")
+		w.Write(indexHTML)
+	}))
+	return mux
+}
+
+func every(d time.Duration, f func()) {
+	go func() {
+		for range time.Tick(d) {
+			f()
+		}
+	}()
+}
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--version" {
+		fmt.Println(version)
+		return
+	}
+	log.SetFlags(0)
+	cfg := loadConfig()
+	b := newBrain(cfg)
+
+	b.refreshAllow()
+	every(5*time.Minute, b.refreshAllow)
+
+	tTarpit := newTailer(b.newestTarpitLog, b.onTarpit)
+	tShell := newTailer(func() string { return cfg.BeelzebubLog }, b.onShell)
+	every(time.Second, func() {
+		tTarpit.poll()
+		tShell.poll()
+		b.mu.Lock()
+		b.flushWaiting(false)
+		b.mu.Unlock()
+	})
+	every(4500*time.Millisecond, b.geoTick)
+	go b.pollDecisions()
+	every(10*time.Second, b.pollDecisions)
+	every(30*time.Second, b.save)
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
+	go func() { <-sig; b.save(); os.Exit(0) }()
+
+	srv := &http.Server{Addr: cfg.Listen, Handler: b.routes(), ReadHeaderTimeout: 10 * time.Second}
+	log.Printf("ATLAS//ICE brain %s listening on %s", version, cfg.Listen)
+	log.Fatal(srv.ListenAndServe())
+}

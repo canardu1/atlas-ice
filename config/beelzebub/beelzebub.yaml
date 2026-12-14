@@ -1,0 +1,18 @@
+core:
+  logging:
+    debug: false
+    debugReportCaller: false
+    logDisableTimestamp: true
+    logsPath: /var/log/atlas-ice/shell/beelzebub.log
+  tracings:
+    rabbit-mq:
+      enabled: false
+      uri: ""
+  prometheus:
+    enabled: false
+    path: "/metrics"
+    port: "127.0.0.1:2112"
+  beelzebub-cloud:
+    enabled: false
+    uri: ""
+    auth-token: ""

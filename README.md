@@ -1,0 +1,192 @@
+# ATLAS//ICE
+
+**Bot traps for Ubuntu servers, Plesk included.** An SSH tarpit, a fake shell answered by an LLM, and CrowdSec bans on every port, with a live cyberpunk dashboard. Installed with one command, updated automatically from GitHub releases. No Docker.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh | sudo bash
+```
+
+---
+
+## How it works
+
+```
+                internet
+                   │
+      ┌────────────┴─────────────┐
+      │ :2222                    │ :2223
+      ▼                          ▼
+   tarpit                     AI shell
+   endlessh-go                Beelzebub + LLM
+   one banner line            weak passwords work,
+   every 10 s, for hours      an LLM plays a real server
+      │ logs                     │ logs (JSON)
+      └────────────┬─────────────┘
+                   ▼
+                 brain ─── ban ───► CrowdSec ───► firewall bouncer
+                   │                (+ community      blocks the IP on
+                   ▼                  blocklist)      every port
+          live dashboard (3D globe)
+```
+
+| Stage | What happens to the bot |
+|-------|-------------------------|
+| **1. Tarpit** | It connects to the fake SSH port and waits for a banner that never ends. Bots stay stuck for minutes or hours. |
+| **2. AI shell** | It "guesses" a weak password and lands in a convincing Ubuntu shell: the backup server of a small accounting firm, with bait files and downloads that never finish. Every command and answer is logged. |
+| **3. Ban** | After `BAN_AFTER_CMDS` commands, or when the session ends, the brain asks CrowdSec to ban the IP everywhere. CrowdSec also bans tarpit scanners and SSH brute force on its own, and shares what it sees with the CrowdSec community. |
+
+Everything is defensive: the traps waste the attackers' time and record what they do. They never attack back. Most attacking IPs are themselves infected machines, so ATLAS//ICE only reports and blocks.
+
+## Requirements
+
+- Ubuntu 22.04 or 24.04 (amd64 or arm64), with systemd
+- root access
+- about 300 MB of RAM for the whole stack
+- optional: an OpenAI API key for the AI shell (use a project with a monthly spending limit)
+- optional: Plesk, to publish the dashboard on one of your domains over HTTPS
+
+## Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh | sudo bash
+```
+
+The installer asks a few questions (press Enter to accept the default):
+
+| Question | Default |
+|----------|---------|
+| Tarpit port | `2222` |
+| AI shell port | `2223` |
+| Never ban these | the IP you are connected from |
+| OpenAI API key | none |
+| Plesk domain for the dashboard | none |
+| Node name | the server's hostname |
+| Automatic updates | `true` |
+
+Non-interactive install, for scripts:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh \
+  | sudo TARPIT_PORT=2222 SHELL_PORT=2223 ALLOWLIST=home.duckdns.org OPEN_AI_SECRET_KEY=sk-... bash -s -- --yes
+```
+
+### What the installer does
+
+1. Downloads the latest release for your CPU and checks its SHA-256.
+2. Installs CrowdSec and its iptables firewall bouncer from the official repository, if they are missing. A fresh CrowdSec gets its local API on `127.0.0.1:8099`, so it never collides with Plesk. An existing CrowdSec is reused as it is.
+3. Creates the `atlas-ice` system user and three hardened systemd services: read-only system, no root, memory limits.
+4. Adds the tarpit log to CrowdSec, registers the brain with CrowdSec and creates the `atlas-ice` allowlist.
+5. On Plesk, if you gave a domain: adds the dashboard to that domain's nginx directives, then checks the config and rolls back if nginx rejects it.
+6. Turns on the allowlist sync (every 5 minutes) and the daily update check.
+
+| Path | Contents |
+|------|----------|
+| `/opt/atlas-ice/current` | the running release (`previous` points to the one before) |
+| `/etc/atlas-ice/atlas-ice.env` | settings |
+| `/etc/atlas-ice/secrets.env` | OpenAI key, dashboard password, CrowdSec credentials (root only) |
+| `/etc/atlas-ice/beelzebub/services/ssh.yaml` | the fake shell and its LLM prompt: edit freely, upgrades keep it |
+| `/var/log/atlas-ice/` | trap logs (14 days) |
+| `/var/lib/atlas-ice/` | dashboard state |
+
+## The dashboard
+
+It listens only on `127.0.0.1:8090` and asks for a password (`sudo atlas-ice password`).
+
+- **On Plesk:** create a subdomain (for example `ice.example.com`), turn on Let's Encrypt, then give that name to the installer or run `sudo atlas-ice reconfigure`. Open `https://ice.example.com/atlas-ice/`.
+- **Anywhere:** use an SSH tunnel, `ssh -L 8090:127.0.0.1:8090 you@server`, then open `http://localhost:8090`.
+
+Opened without a backend, for example as a static file, the page runs in demo mode with simulated traffic.
+
+## Don't lock yourself out
+
+A ban blocks every port, the Plesk panel included. To stay safe:
+
+- **Use SSH keys** on your real SSH port. With no failed logins, CrowdSec has nothing to ban you for.
+- **Add yourself to the allowlist.** `ALLOWLIST` takes IPs, CIDR ranges and hostnames. A home connection with a changing IP works with a dynamic-DNS name (DuckDNS, No-IP; many routers update it for you). ATLAS//ICE re-resolves it every 5 minutes. A VPN such as Tailscale with a fixed address works too.
+- **Test the traps from another network,** such as your phone's hotspot.
+- **If you are banned anyway:** bans expire after 24 hours. To get in at once, open your provider's web console (it ignores the firewall) and run `sudo atlas-ice unban YOUR_IP`.
+
+## Moving the tarpit to port 22
+
+Bots knock on port 22 far more than on 2222. To give them the tarpit there:
+
+1. Open a new SSH port in your firewall (in Plesk: *Tools & Settings › Firewall*), for example `52222`.
+2. Set `Port 52222` in `/etc/ssh/sshd_config`. On Ubuntu 22.10 and later also run `sudo systemctl disable --now ssh.socket`. Then run `sudo systemctl restart ssh`.
+3. **Keep your current session open** and check from a new terminal: `ssh -p 52222 you@server`.
+4. Only if it works: `sudo atlas-ice reconfigure` and set the tarpit port to `22`.
+
+## Everyday commands
+
+```text
+atlas-ice status        services, auto-update and active bans
+atlas-ice logs          follow the brain's log (or: logs tarpit, logs shell)
+sudo atlas-ice bans     list active bans
+sudo atlas-ice unban IP remove a ban
+sudo atlas-ice update   update now
+sudo atlas-ice reconfigure
+sudo atlas-ice uninstall [--purge]
+```
+
+Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` after editing it.
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `BAN_AFTER_CMDS` | `6` | commands in the fake shell before a ban |
+| `BAN_ON_SESSION_END` | `true` | ban when a fake-shell session with commands ends |
+| `BAN_DURATION` | `24h` | how long the brain's bans last |
+| `GEO` | `ip-api` | geolocation for the globe (`off` to disable); ip-api.com is free for non-commercial use |
+| `HOME_LAT` / `HOME_LON` | `43.46` / `11.88` | where your server sits on the globe |
+| `AUTO_UPDATE` | `true` | daily update check |
+
+## Updates
+
+Once a day the server checks this repository's latest **release**, not the `main` branch, so a test commit never reaches production. When there is a newer one, the server:
+
+1. downloads it and verifies its checksum;
+2. installs it next to the running one and switches over;
+3. checks that every service is running and the dashboard answers;
+4. switches back to the previous version if anything is wrong.
+
+### Publishing a release (maintainers)
+
+```bash
+git tag v1.0.1 && git push origin v1.0.1
+```
+
+The `Release` workflow builds endlessh-go, Beelzebub and the brain for amd64 and arm64 and publishes the archives with checksums and upstream sources. To move to a newer endlessh-go or Beelzebub, change `versions.env` and tag a release.
+
+Protect this repository like the servers it updates: use 2FA on GitHub and protect `v*` tags.
+
+## Security notes
+
+- The traps run as an unprivileged user with a read-only system. A trap that gets broken into gets nothing.
+- The AI shell sends what attackers type to OpenAI. Don't put anything real in its prompt, and set a spending limit on the key.
+- The logs hold attackers' IP addresses and everything they typed. Treat them as personal data (GDPR) and don't publish them unredacted.
+- `bank_credentials.txt` in the fake shell is fake. You can swap in a canary token (canarytokens.org) to get an email if someone tries to use it.
+- Never add retaliation (zip bombs, payloads, scans of the attackers). It hurts the owners of infected machines and is illegal in many countries.
+
+## Uninstall
+
+```bash
+sudo atlas-ice uninstall          # keeps logs and data
+sudo atlas-ice uninstall --purge  # deletes them too
+```
+
+CrowdSec stays installed. Remove it with `sudo apt purge crowdsec crowdsec-firewall-bouncer-iptables`.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---------|-------|
+| A service is not running | `journalctl -u atlas-ice-brain -n 50` (or `-tarpit`, `-shell`) |
+| No bans appear | `sudo cscli machines list`, `sudo cscli bouncers list`, `systemctl status crowdsec-firewall-bouncer` |
+| CrowdSec failed to start during install | something else uses its port: `sudo ss -ltnp \| grep 8099`, then change `listen_uri` in `/etc/crowdsec/config.yaml.local` |
+| The traps are unreachable | open the ports in the Plesk firewall or your provider's firewall |
+| The AI shell says "command not found" to everything | no or invalid OpenAI key: `sudo atlas-ice reconfigure` |
+| The globe shows no arcs | geolocation is off or ip-api.com is unreachable from the server |
+
+## Credits and license
+
+ATLAS//ICE is MIT-licensed. It builds on [endlessh-go](https://github.com/shizunge/endlessh-go) and [Beelzebub](https://github.com/mariocandela/beelzebub) (GPL-3.0) and [CrowdSec](https://github.com/crowdsecurity/crowdsec) (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Made by [Atlastech](https://www.atlastech.it).

@@ -1,0 +1,5 @@
+# ATLAS//ICE tarpit (endlessh-go glog files)
+filenames:
+  - /var/log/atlas-ice/tarpit/*.log.INFO.*
+labels:
+  type: endlessh

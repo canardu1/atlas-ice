@@ -1,0 +1,336 @@
+#!/usr/bin/env bash
+# ATLAS//ICE installer for Ubuntu servers (Plesk-aware).
+#
+#   curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh | sudo bash
+#
+# Options:
+#   --yes        non-interactive: use defaults, environment variables and the existing config
+#   --upgrade    used by the updater: keep the config, never ask anything
+#   --version V  install release tag V instead of the latest
+#
+# Settings can also be passed as environment variables (sudo -E or VAR=x before bash):
+#   TARPIT_PORT SHELL_PORT OPEN_AI_SECRET_KEY ALLOWLIST DASH_DOMAIN NODE_NAME AUTO_UPDATE
+set -Eeuo pipefail
+
+REPO="${ATLAS_REPO:-canardu1/atlas-ice}"
+PREFIX=/opt/atlas-ice
+ETC=/etc/atlas-ice
+LOGDIR=/var/log/atlas-ice
+STATE=/var/lib/atlas-ice
+SVC_USER=atlas-ice
+UNITS=(atlas-ice-tarpit atlas-ice-shell atlas-ice-brain)
+
+YES=0; UPGRADE=0; WANT_VERSION=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --yes|-y) YES=1 ;;
+    --upgrade) UPGRADE=1; YES=1 ;;
+    --version) WANT_VERSION="${2:-}"; shift ;;
+    -h|--help) sed -n '2,13p' "$0" 2>/dev/null || true; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+c_cyan=$'\e[36m'; c_red=$'\e[31m'; c_yel=$'\e[33m'; c_off=$'\e[0m'
+info() { printf '%s>>%s %s\n' "$c_cyan" "$c_off" "$*"; }
+warn() { printf '%s!!%s %s\n' "$c_yel" "$c_off" "$*" >&2; }
+die()  { printf '%sxx%s %s\n' "$c_red" "$c_off" "$*" >&2; exit 1; }
+trap 'die "failed at line $LINENO: $BASH_COMMAND"' ERR
+
+[ "$(id -u)" -eq 0 ] || die "Run as root (sudo)."
+command -v systemctl >/dev/null || die "systemd is required."
+
+case "$(uname -m)" in
+  x86_64|amd64) ARCH=amd64 ;;
+  aarch64|arm64) ARCH=arm64 ;;
+  *) die "Unsupported CPU architecture: $(uname -m)" ;;
+esac
+
+# ---------------------------------------------------------------- bootstrap
+# Run from curl: download the release, verify it and re-run its own installer.
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /)"
+if [ ! -x "$SELF_DIR/bin/atlas-ice-brain" ]; then
+  for t in curl tar sha256sum; do command -v "$t" >/dev/null || die "Missing $t (apt-get install $t)."; done
+  if [ -z "$WANT_VERSION" ]; then
+    WANT_VERSION="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
+      | grep -m1 '"tag_name"' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')" || true
+    [ -n "$WANT_VERSION" ] || die "Could not find the latest release of $REPO."
+  fi
+  info "Downloading ATLAS//ICE $WANT_VERSION ($ARCH)"
+  TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+  BASE="https://github.com/$REPO/releases/download/$WANT_VERSION"
+  PKG="atlas-ice-$WANT_VERSION-linux-$ARCH.tar.gz"
+  curl -fsSL -o "$TMP/$PKG" "$BASE/$PKG"
+  curl -fsSL -o "$TMP/SHA256SUMS" "$BASE/SHA256SUMS"
+  (cd "$TMP" && grep " $PKG\$" SHA256SUMS | sha256sum -c --quiet -) || die "Checksum mismatch for $PKG."
+  DEST="$PREFIX/releases/$WANT_VERSION"
+  rm -rf "$DEST"; mkdir -p "$DEST"
+  tar -xzf "$TMP/$PKG" -C "$DEST" --strip-components=1
+  rm -rf "$TMP"; trap - EXIT
+  ARGS=(); [ "$YES" -eq 1 ] && ARGS+=(--yes); [ "$UPGRADE" -eq 1 ] && ARGS+=(--upgrade)
+  exec bash "$DEST/install.sh" "${ARGS[@]}"
+fi
+
+SRC="$SELF_DIR"
+VERSION="$(cat "$SRC/VERSION" 2>/dev/null || echo dev)"
+info "Installing ATLAS//ICE $VERSION from $SRC"
+
+# ---------------------------------------------------------------- preflight
+. /etc/os-release 2>/dev/null || true
+case "${ID:-}" in
+  ubuntu|debian) ;;
+  *) warn "Tested on Ubuntu only (found ${PRETTY_NAME:-unknown}). Continuing." ;;
+esac
+PLESK=0; [ -d /usr/local/psa ] && PLESK=1 && info "Plesk detected."
+export DEBIAN_FRONTEND=noninteractive
+
+# ---------------------------------------------------------------- config
+mkdir -p "$ETC/beelzebub/services"
+chmod 750 "$ETC"
+CONF="$ETC/atlas-ice.env"; SECRETS="$ETC/secrets.env"
+getv() { [ -f "$2" ] && grep -E "^$1=" "$2" | tail -1 | cut -d= -f2- || true; }
+rand() { head -c 32 /dev/urandom | sha256sum | cut -c1-"${1:-40}"; }
+
+ssh_ip() {
+  local ip="${SSH_CLIENT:-}"; ip="${ip%% *}"
+  [ -z "$ip" ] && ip="$( { who -m </dev/tty; } 2>/dev/null | sed -nE 's/.*\(([0-9a-fA-F:.]+)\).*/\1/p' || true)"
+  echo "$ip"
+}
+
+TTY=0; [ "$YES" -eq 0 ] && [ -r /dev/tty ] && TTY=1
+ask() { # ask VAR "Question" default
+  local var="$1" q="$2" def="$3" ans
+  if [ "$TTY" -eq 1 ]; then
+    read -r -p "$q [$def]: " ans </dev/tty || true
+    printf -v "$var" '%s' "${ans:-$def}"
+  else
+    printf -v "$var" '%s' "$def"
+  fi
+}
+ask_secret() {
+  local var="$1" q="$2" def="$3" ans shown="none"
+  [ -n "$def" ] && shown="keep current"
+  if [ "$TTY" -eq 1 ]; then
+    read -r -s -p "$q [$shown]: " ans </dev/tty || true; echo >/dev/tty
+    printf -v "$var" '%s' "${ans:-$def}"
+  else
+    printf -v "$var" '%s' "$def"
+  fi
+}
+
+port_busy() { ss -Hltn "sport = :$1" 2>/dev/null | grep -q . ; }
+
+D_TARPIT="${TARPIT_PORT:-$(getv TARPIT_PORT "$CONF")}"; D_TARPIT="${D_TARPIT:-2222}"
+D_SHELL="${SHELL_PORT:-$(getv SHELL_PORT "$CONF")}";   D_SHELL="${D_SHELL:-2223}"
+D_ALLOW="${ALLOWLIST:-$(getv ALLOWLIST "$CONF")}";     D_ALLOW="${D_ALLOW:-$(ssh_ip)}"
+D_DOMAIN="${DASH_DOMAIN:-$(getv DASH_DOMAIN "$CONF")}"
+D_NODE="${NODE_NAME:-$(getv NODE_NAME "$CONF")}";      D_NODE="${D_NODE:-$(hostname -s)}"
+D_AUTO="${AUTO_UPDATE:-$(getv AUTO_UPDATE "$CONF")}";  D_AUTO="${D_AUTO:-true}"
+D_KEY="${OPEN_AI_SECRET_KEY:-$(getv OPEN_AI_SECRET_KEY "$SECRETS")}"
+
+if [ "$UPGRADE" -eq 0 ] && [ "$TTY" -eq 1 ]; then
+  cat >/dev/tty <<'EOF'
+
+  ATLAS//ICE setup. Press Enter to accept the value in brackets.
+  Keep the trap ports away from your real SSH port until you move it (see README).
+
+EOF
+fi
+while :; do
+  ask TARPIT_PORT "Tarpit port (fake SSH banner)" "$D_TARPIT"
+  ask SHELL_PORT  "AI shell port (fake SSH login)" "$D_SHELL"
+  ok=1
+  for p in "$TARPIT_PORT" "$SHELL_PORT"; do
+    [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || { warn "Invalid port: $p"; ok=0; }
+  done
+  [ "$TARPIT_PORT" != "$SHELL_PORT" ] || { warn "The two ports must differ."; ok=0; }
+  for p in "$TARPIT_PORT" "$SHELL_PORT"; do
+    if port_busy "$p" && ! ss -Hltnp "sport = :$p" 2>/dev/null | grep -qE 'endlessh|beelzebub'; then
+      warn "Port $p is already in use by another program."; ok=0
+    fi
+  done
+  [ "$ok" -eq 1 ] && break
+  [ "$TTY" -eq 1 ] || die "Fix the ports (TARPIT_PORT / SHELL_PORT) and run again."
+  D_TARPIT="$TARPIT_PORT"; D_SHELL="$SHELL_PORT"
+done
+ask ALLOWLIST "Never ban these (IPs, CIDRs or dynamic-DNS hostnames, comma separated)" "$D_ALLOW"
+ask_secret OPEN_AI_SECRET_KEY "OpenAI API key for the AI shell" "$D_KEY"
+if [ "$PLESK" -eq 1 ]; then
+  ask DASH_DOMAIN "Plesk domain for the dashboard (must exist, HTTPS on; empty = none)" "$D_DOMAIN"
+else
+  DASH_DOMAIN=""
+fi
+ask NODE_NAME "Node name shown on the dashboard" "$D_NODE"
+ask AUTO_UPDATE "Update automatically from GitHub releases (true/false)" "$D_AUTO"
+
+DASH_PORT="$(getv DASH_PORT "$CONF")"; DASH_PORT="${DASH_PORT:-8090}"
+DASH_USER="$(getv DASH_USER "$CONF")"; DASH_USER="${DASH_USER:-admin}"
+DASH_PASS="$(getv DASH_PASS "$SECRETS")"; DASH_PASS="${DASH_PASS:-$(rand 16)}"
+CS_MACHINE_PASSWORD="$(getv CS_MACHINE_PASSWORD "$SECRETS")"; CS_MACHINE_PASSWORD="${CS_MACHINE_PASSWORD:-$(rand 40)}"
+CS_BOUNCER_KEY="$(getv CS_BOUNCER_KEY "$SECRETS")"; CS_BOUNCER_KEY="${CS_BOUNCER_KEY:-$(rand 40)}"
+HOME_LAT="$(getv HOME_LAT "$CONF")"; HOME_LON="$(getv HOME_LON "$CONF")"
+BAN_DURATION="$(getv BAN_DURATION "$CONF")"; BAN_AFTER_CMDS="$(getv BAN_AFTER_CMDS "$CONF")"
+BAN_ON_SESSION_END="$(getv BAN_ON_SESSION_END "$CONF")"; GEO="$(getv GEO "$CONF")"
+
+# ---------------------------------------------------------------- CrowdSec
+if ! command -v cscli >/dev/null; then
+  info "Installing CrowdSec (official repository)"
+  # Our own LAPI port, so it never collides with Plesk or other services on 8080.
+  mkdir -p /etc/crowdsec
+  cat > /etc/crowdsec/config.yaml.local <<'EOF'
+api:
+  server:
+    listen_uri: 127.0.0.1:8099
+EOF
+  curl -fsSL https://install.crowdsec.net | sh
+  apt-get install -y crowdsec
+else
+  info "CrowdSec already installed: reusing it"
+fi
+CS_LISTEN="$(cscli config show --key Config.API.Server.ListenURI 2>/dev/null | tr -d '"' || true)"
+CS_LISTEN="${CS_LISTEN:-127.0.0.1:8099}"
+CS_URL="http://${CS_LISTEN/0.0.0.0/127.0.0.1}"
+
+cscli hub update >/dev/null
+cscli collections install crowdsecurity/linux crowdsecurity/sshd crowdsecurity/endlessh >/dev/null
+mkdir -p /etc/crowdsec/acquis.d
+install -m 644 "$SRC/config/crowdsec/acquis-atlas-ice.yaml" /etc/crowdsec/acquis.d/atlas-ice.yaml
+
+cscli machines add atlas-ice-brain --password "$CS_MACHINE_PASSWORD" -f /dev/null --force >/dev/null
+cscli bouncers delete atlas-ice-dashboard >/dev/null 2>&1 || true
+cscli bouncers add atlas-ice-dashboard -k "$CS_BOUNCER_KEY" >/dev/null
+
+if ! dpkg -s crowdsec-firewall-bouncer-iptables >/dev/null 2>&1 && ! dpkg -s crowdsec-firewall-bouncer-nftables >/dev/null 2>&1; then
+  info "Installing the CrowdSec firewall bouncer (iptables, works alongside the Plesk firewall)"
+  apt-get install -y crowdsec-firewall-bouncer-iptables
+fi
+FWB=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
+if [ -f "$FWB" ]; then
+  sed -i -E "s|^api_url:.*|api_url: $CS_URL/|" "$FWB"
+fi
+
+# ---------------------------------------------------------------- files
+info "Installing ATLAS//ICE files"
+id "$SVC_USER" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir "$STATE" --shell /usr/sbin/nologin "$SVC_USER"
+install -d -m 755 "$PREFIX" "$PREFIX/releases"
+install -d -m 750 -o "$SVC_USER" -g "$SVC_USER" "$LOGDIR" "$LOGDIR/tarpit" "$LOGDIR/shell" "$STATE"
+
+REL="$PREFIX/releases/$VERSION"
+if [ "$SRC" != "$REL" ]; then rm -rf "$REL"; mkdir -p "$REL"; cp -a "$SRC/." "$REL/"; fi
+chmod 755 "$REL"/bin/* "$REL"/scripts/*.sh "$REL/install.sh" "$REL/uninstall.sh"
+PREV="$(readlink -f "$PREFIX/current" 2>/dev/null || true)"
+[ -n "$PREV" ] && [ "$PREV" != "$REL" ] && ln -sfn "$PREV" "$PREFIX/previous"
+ln -sfn "$REL" "$PREFIX/current"
+ln -sfn "$PREFIX/current/scripts/atlas-ice.sh" /usr/local/bin/atlas-ice
+
+# Beelzebub config: keep the user's edits, only update the listening port.
+install -m 640 -g "$SVC_USER" "$SRC/config/beelzebub/beelzebub.yaml" "$ETC/beelzebub/beelzebub.yaml"
+SSHY="$ETC/beelzebub/services/ssh.yaml"
+[ -f "$SSHY" ] || install -m 640 -g "$SVC_USER" "$SRC/config/beelzebub/services/ssh.yaml" "$SSHY"
+sed -i -E "s|^address: .*|address: \":$SHELL_PORT\"|" "$SSHY"
+chgrp -R "$SVC_USER" "$ETC/beelzebub"; chmod 750 "$ETC/beelzebub" "$ETC/beelzebub/services"
+
+umask 077
+cat > "$CONF" <<EOF
+# ATLAS//ICE settings. Re-run "sudo atlas-ice reconfigure" or edit and "sudo atlas-ice restart".
+TARPIT_PORT=$TARPIT_PORT
+SHELL_PORT=$SHELL_PORT
+ALLOWLIST=$ALLOWLIST
+DASH_DOMAIN=$DASH_DOMAIN
+NODE_NAME=$NODE_NAME
+AUTO_UPDATE=$AUTO_UPDATE
+LISTEN=127.0.0.1:$DASH_PORT
+DASH_PORT=$DASH_PORT
+DASH_USER=$DASH_USER
+HOME_LAT=${HOME_LAT:-43.46}
+HOME_LON=${HOME_LON:-11.88}
+BAN_DURATION=${BAN_DURATION:-24h}
+BAN_AFTER_CMDS=${BAN_AFTER_CMDS:-6}
+BAN_ON_SESSION_END=${BAN_ON_SESSION_END:-true}
+GEO=${GEO:-ip-api}
+CS_URL=$CS_URL
+ATLAS_REPO=$REPO
+EOF
+cat > "$SECRETS" <<EOF
+OPEN_AI_SECRET_KEY=$OPEN_AI_SECRET_KEY
+DASH_PASS=$DASH_PASS
+CS_MACHINE_ID=atlas-ice-brain
+CS_MACHINE_PASSWORD=$CS_MACHINE_PASSWORD
+CS_BOUNCER_KEY=$CS_BOUNCER_KEY
+EOF
+umask 022
+chown root:"$SVC_USER" "$CONF" "$SECRETS"; chmod 640 "$CONF"; chmod 600 "$SECRETS"
+
+install -m 644 "$SRC/config/logrotate-atlas-ice" /etc/logrotate.d/atlas-ice
+install -m 644 "$SRC/config/tmpfiles-atlas-ice.conf" /etc/tmpfiles.d/atlas-ice.conf
+for u in "$SRC"/systemd/*; do install -m 644 "$u" /etc/systemd/system/; done
+systemctl daemon-reload
+
+# ---------------------------------------------------------------- start
+info "Starting services"
+systemctl reload-or-restart crowdsec
+systemctl enable --now crowdsec-firewall-bouncer >/dev/null 2>&1 || true
+systemctl restart crowdsec-firewall-bouncer || warn "Firewall bouncer did not restart: check 'journalctl -u crowdsec-firewall-bouncer'."
+for u in "${UNITS[@]}"; do systemctl enable "$u" >/dev/null 2>&1; systemctl restart "$u"; done
+systemctl enable --now atlas-ice-sync.timer >/dev/null 2>&1
+if [ "$AUTO_UPDATE" = "true" ]; then
+  systemctl enable --now atlas-ice-update.timer >/dev/null 2>&1
+else
+  systemctl disable --now atlas-ice-update.timer >/dev/null 2>&1 || true
+fi
+"$PREFIX/current/scripts/sync.sh" || warn "First allowlist sync failed (it retries every 5 minutes)."
+
+# ---------------------------------------------------------------- Plesk dashboard
+DASH_URL=""
+if [ "$PLESK" -eq 1 ] && [ -n "$DASH_DOMAIN" ]; then
+  VH="/var/www/vhosts/system/$DASH_DOMAIN/conf"
+  if [ -d "$VH" ]; then
+    NG="$VH/vhost_nginx.conf"
+    touch "$NG"; cp -a "$NG" "$NG.atlas-ice.bak"
+    sed -i '/# BEGIN ATLAS-ICE/,/# END ATLAS-ICE/d' "$NG"
+    sed "s/__DASH_PORT__/$DASH_PORT/" "$SRC/config/nginx-dashboard.conf" >> "$NG"
+    if /usr/local/psa/admin/sbin/httpdmng --reconfigure-domain "$DASH_DOMAIN" >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
+      DASH_URL="https://$DASH_DOMAIN/atlas-ice/"
+    else
+      warn "Plesk rejected the nginx directives: restoring the previous ones."
+      cp -a "$NG.atlas-ice.bak" "$NG"
+      /usr/local/psa/admin/sbin/httpdmng --reconfigure-domain "$DASH_DOMAIN" >/dev/null 2>&1 || true
+    fi
+  else
+    warn "Domain $DASH_DOMAIN not found in Plesk: create it first, then run 'sudo atlas-ice reconfigure'."
+  fi
+fi
+
+# ---------------------------------------------------------------- health check
+sleep 3
+FAILED=()
+for u in "${UNITS[@]}"; do systemctl is-active --quiet "$u" || FAILED+=("$u"); done
+curl -fsS "http://127.0.0.1:$DASH_PORT/healthz" >/dev/null 2>&1 || FAILED+=("dashboard")
+if [ "${#FAILED[@]}" -gt 0 ]; then
+  warn "Not running: ${FAILED[*]}. Look at: journalctl -u <service> -n 50"
+  [ "$UPGRADE" -eq 1 ] && exit 3
+fi
+
+# keep the three most recent releases
+ls -1dt "$PREFIX"/releases/*/ 2>/dev/null | tail -n +4 | while read -r old; do
+  [ "$(readlink -f "$old")" = "$(readlink -f "$PREFIX/current")" ] || rm -rf "$old"
+done
+
+[ "$UPGRADE" -eq 1 ] && { info "Updated to $VERSION."; exit 0; }
+
+cat <<EOF
+
+${c_cyan}=============================== ATLAS//ICE is live ===============================${c_off}
+  Version        $VERSION
+  Tarpit         port $TARPIT_PORT
+  AI shell       port $SHELL_PORT$( [ -z "$OPEN_AI_SECRET_KEY" ] && echo "  (no OpenAI key: the shell answers 'command not found')" )
+  Never banned   ${ALLOWLIST:-nobody}
+  Dashboard      ${DASH_URL:-ssh -L $DASH_PORT:127.0.0.1:$DASH_PORT root@this-server, then http://localhost:$DASH_PORT}
+  Login          $DASH_USER / $DASH_PASS
+  Auto-update    $AUTO_UPDATE
+
+  If the Plesk firewall is on, open ports $TARPIT_PORT and $SHELL_PORT in
+  Tools & Settings > Firewall.  Useful commands:  atlas-ice status | logs | unban IP
+${c_cyan}===================================================================================${c_off}
+EOF

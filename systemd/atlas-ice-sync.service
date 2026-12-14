@@ -1,0 +1,7 @@
+[Unit]
+Description=ATLAS//ICE allowlist sync and firewall check
+Documentation=https://github.com/canardu1/atlas-ice
+
+[Service]
+Type=oneshot
+ExecStart=/opt/atlas-ice/current/scripts/sync.sh

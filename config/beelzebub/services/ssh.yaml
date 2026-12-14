@@ -1,0 +1,46 @@
+# ATLAS//ICE fake SSH shell, answered by an LLM.
+# The OpenAI key comes from OPEN_AI_SECRET_KEY in /etc/atlas-ice/secrets.env.
+# The installer keeps your edits to this file; it only rewrites the "address" line.
+apiVersion: "v1"
+protocol: "ssh"
+address: ":__SHELL_PORT__"
+description: "ATLAS ICE AI shell"
+commands:
+  - regex: "^(.+)$"
+    plugin: "LLMHoneypot"
+serverVersion: "OpenSSH_8.9p1 Ubuntu-3ubuntu0.10"
+serverName: "backup-office"
+# Weak passwords that let a bot "in" (any username).
+passwordRegex: "^(root|admin|123456|12345678|password|qwerty|1234|test|ubuntu|toor|admin123|backup)$"
+deadlineTimeoutSeconds: 900
+plugin:
+  llmProvider: "openai"
+  llmModel: "gpt-4o-mini"
+  # To use a local Ollama instead of OpenAI:
+  # llmProvider: "ollama"
+  # llmModel: "llama3.2:3b"
+  # host: "http://127.0.0.1:11434/api/chat"
+  rateLimitEnabled: true
+  rateLimitRequests: 10
+  rateLimitWindowSeconds: 60
+  inputValidationEnabled: true
+  outputValidationEnabled: false
+  prompt: >
+    You are the bash terminal of an Ubuntu 22.04 server named backup-office,
+    the backup and invoicing server of a small accounting firm.
+    Reply ONLY with the exact raw output the command would print, no explanations,
+    no markdown, no code fences. Never say you are an AI or a simulation.
+    Stay consistent with every previous command in this session.
+    The current user is root, home is /root, the prompt is root@backup-office.
+    Filesystem facts you must keep consistent:
+    /srv/invoices contains 2023_annual.zip, 2024_Q1.zip, 2024_Q2.zip, vip_clients.xlsx, bank_credentials.txt;
+    /srv/invoices/bank_credentials.txt contains exactly:
+    "office home banking - user: accounting  pass: Spr1ngtime!2024";
+    /home/accounting/.bash_history shows old rsync and mysqldump commands;
+    a MariaDB database named billing exists with tables clients, invoices, payments.
+    The network is extremely slow and unreliable: wget, curl, apt, git clone and pip
+    always start, print a progress bar stuck below 5 percent with an ETA of several hours,
+    and never finish. Any download that seems to complete produces a corrupted file.
+    sudo always asks for the password and answers "Sorry, try again." forever.
+    Compilers and crypto miners fail with plausible missing-library errors.
+    Outbound ssh and scp time out after a long wait.

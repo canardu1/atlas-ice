@@ -1,0 +1,65 @@
+name: Release
+
+# Push a tag like v1.0.0 to build the binaries and publish a release.
+# Servers with auto-update enabled install it within a day.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: auto
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Read pinned upstream versions
+        run: cat versions.env >> "$GITHUB_ENV"
+
+      - name: Fetch upstream sources
+        run: |
+          set -eu
+          mkdir -p upstream dist
+          git clone --quiet "$ENDLESSH_REPO" upstream/endlessh-go
+          git -C upstream/endlessh-go checkout --quiet "$ENDLESSH_REF"
+          git clone --quiet "$BEELZEBUB_REPO" upstream/beelzebub
+          git -C upstream/beelzebub checkout --quiet "$BEELZEBUB_REF"
+          # Corresponding source for the GPL-3.0 binaries we ship.
+          git -C upstream/endlessh-go archive --format=tar.gz --prefix="endlessh-go/" -o "$PWD/dist/endlessh-go-source.tar.gz" HEAD
+          git -C upstream/beelzebub archive --format=tar.gz --prefix="beelzebub/" -o "$PWD/dist/beelzebub-source.tar.gz" HEAD
+
+      - name: Build and package
+        run: |
+          set -eu
+          TAG="${GITHUB_REF_NAME}"
+          for ARCH in amd64 arm64; do
+            PKG="atlas-ice-$TAG-linux-$ARCH"
+            OUT="build/$PKG"
+            mkdir -p "$OUT/bin"
+            (cd upstream/endlessh-go && GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$OUT/bin/endlessh" .)
+            (cd upstream/beelzebub && GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$OUT/bin/beelzebub" .)
+            (cd brain && GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w -X main.version=$TAG" -o "$GITHUB_WORKSPACE/$OUT/bin/atlas-ice-brain" .)
+            cp -r install.sh uninstall.sh versions.env config systemd scripts README.md LICENSE THIRD_PARTY_NOTICES.md "$OUT/"
+            mkdir -p "$OUT/licenses"
+            cp upstream/endlessh-go/LICENSE "$OUT/licenses/endlessh-go-LICENSE"
+            cp upstream/beelzebub/LICENSE "$OUT/licenses/beelzebub-LICENSE"
+            echo "$TAG" > "$OUT/VERSION"
+            tar -C build -czf "dist/$PKG.tar.gz" "$PKG"
+          done
+          (cd dist && sha256sum *.tar.gz > SHA256SUMS)
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "ATLAS//ICE $GITHUB_REF_NAME" --generate-notes

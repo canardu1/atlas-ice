@@ -1,0 +1,9 @@
+[Unit]
+Description=ATLAS//ICE self-update from GitHub releases
+Documentation=https://github.com/canardu1/atlas-ice
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/atlas-ice/current/scripts/update.sh
