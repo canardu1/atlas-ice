@@ -1,3 +1,61 @@
+diff --git a/internal/protocols/strategies/SSH/failure.go b/internal/protocols/strategies/SSH/failure.go
+new file mode 100644
+index 0000000..810fc30
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/failure.go
+@@ -0,0 +1,21 @@
++// ATLAS//ICE addition (2026-12-14), not part of upstream Beelzebub.
++//
++// What the shell prints when the LLM plugin fails. Upstream prints "command not
++// found" for every error, so a scanner that sends commands faster than the rate
++// limit gets "command not found" for uname and hostname: the surest sign of a
++// honeypot. When the limit is the reason, print nothing instead, like a command
++// with no output.
++package SSH
++
++import (
++	"errors"
++
++	"github.com/beelzebub-labs/beelzebub/v3/internal/plugins"
++)
++
++func pluginFailureOutput(err error) string {
++	if errors.Is(err, plugins.ErrRateLimited) {
++		return ""
++	}
++	return "command not found"
++}
+diff --git a/internal/protocols/strategies/SSH/failure_test.go b/internal/protocols/strategies/SSH/failure_test.go
+new file mode 100644
+index 0000000..07b43b3
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/failure_test.go
+@@ -0,0 +1,25 @@
++// ATLAS//ICE addition (2026-12-14): tests for failure.go.
++package SSH
++
++import (
++	"errors"
++	"fmt"
++	"testing"
++
++	"github.com/beelzebub-labs/beelzebub/v3/internal/plugins"
++)
++
++func TestFailureOutputRateLimitedIsEmpty(t *testing.T) {
++	if got := pluginFailureOutput(plugins.ErrRateLimited); got != "" {
++		t.Fatalf("rate limited: got %q, want empty output", got)
++	}
++	if got := pluginFailureOutput(fmt.Errorf("wrapped: %w", plugins.ErrRateLimited)); got != "" {
++		t.Fatalf("wrapped rate limit: got %q", got)
++	}
++}
++
++func TestFailureOutputOtherErrors(t *testing.T) {
++	if got := pluginFailureOutput(errors.New("timeout")); got != "command not found" {
++		t.Fatalf("other errors keep upstream behaviour: got %q", got)
++	}
++}
 diff --git a/internal/protocols/strategies/SSH/persistence.go b/internal/protocols/strategies/SSH/persistence.go
 new file mode 100644
 index 0000000..31a67d3
@@ -213,9 +271,27 @@ index 0000000..4776181
 +	}
 +}
 diff --git a/internal/protocols/strategies/SSH/ssh.go b/internal/protocols/strategies/SSH/ssh.go
-index 8f5dfa6..5882b42 100644
+index 8f5dfa6..4a00be6 100644
 --- a/internal/protocols/strategies/SSH/ssh.go
 +++ b/internal/protocols/strategies/SSH/ssh.go
+@@ -61,7 +61,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 									})
+ 									if err != nil {
+ 										log.Errorf("plugin %q execute error: %s", command.Plugin, err.Error())
+-										commandOutput = "command not found"
++										commandOutput = pluginFailureOutput(err) // ATLAS//ICE: see failure.go
+ 									} else {
+ 										commandOutput = output
+ 									}
+@@ -138,7 +138,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 									})
+ 									if err != nil {
+ 										log.Errorf("plugin %q execute error: %s", command.Plugin, err.Error())
+-										commandOutput = "command not found"
++										commandOutput = pluginFailureOutput(err) // ATLAS//ICE: see failure.go
+ 									} else {
+ 										commandOutput = output
+ 									}
 @@ -200,7 +200,9 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
  					log.Errorf("error regex: %s, %s", servConf.PasswordRegex, err.Error())
  					return false

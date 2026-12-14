@@ -334,6 +334,13 @@ AIY="$ETC/beelzebub/ssh-ai.yaml"
 if [ "$AI_PROVIDER" != none ]; then
   BZ_PROVIDER=openai; [ "$AI_PROVIDER" = ollama ] && BZ_PROVIDER=ollama
   grep -q '^  host:' "$AIY" || sed -i -E 's|^(  llmModel:.*)$|\1\n  host: ""|' "$AIY"
+  # fixed answers to scanners' first questions: a managed block, replaced on every run
+  sed -i '/# BEGIN ATLAS-ICE RECON/,/# END ATLAS-ICE RECON/d' "$AIY"
+  sed -i "/^commands:/r $SRC/config/beelzebub/ssh-recon.yaml" "$AIY"
+  # configs from before v1.3.0: old LLM rate limit, no hardware facts in the prompt
+  sed -i -E 's/^(  rateLimitRequests:) 10$/\1 30/' "$AIY"
+  grep -q 'Hardware facts you must keep consistent' "$AIY" || sed -i "/The current user is root, home is \/root/a\\
+    Hardware facts you must keep consistent: a KVM virtual machine (QEMU, SeaBIOS) with 4 vCPUs Intel Xeon E5-2670 v3 @ 2.30GHz, 16 GB RAM (15886 MB), 4 GB swap, kernel 5.15.0-91-generic, Ubuntu 22.04.3 LTS." "$AIY"
   sed -i -E \
     -e "s|^(  llmProvider:).*|\1 \"$BZ_PROVIDER\"|" \
     -e "s|^(  llmModel:).*|\1 \"$AI_MODEL\"|" \

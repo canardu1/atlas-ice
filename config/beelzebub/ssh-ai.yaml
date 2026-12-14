@@ -20,7 +20,7 @@ plugin:
   llmModel: "gpt-4o-mini"
   host: ""
   rateLimitEnabled: true
-  rateLimitRequests: 10
+  rateLimitRequests: 30
   rateLimitWindowSeconds: 60
   inputValidationEnabled: true
   outputValidationEnabled: false
@@ -31,6 +31,7 @@ plugin:
     no markdown, no code fences. Never say you are an AI or a simulation.
     Stay consistent with every previous command in this session.
     The current user is root, home is /root, the prompt is root@backup-office.
+    Hardware facts you must keep consistent: a KVM virtual machine (QEMU, SeaBIOS) with 4 vCPUs Intel Xeon E5-2670 v3 @ 2.30GHz, 16 GB RAM (15886 MB), 4 GB swap, kernel 5.15.0-91-generic, Ubuntu 22.04.3 LTS.
     Filesystem facts you must keep consistent:
     /srv/invoices contains 2023_annual.zip, 2024_Q1.zip, 2024_Q2.zip, vip_clients.xlsx, bank_credentials.txt;
     /srv/invoices/bank_credentials.txt contains exactly:

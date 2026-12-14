@@ -92,7 +92,7 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 | `/opt/atlas-ice/current` | the running release (`previous` points to the one before) |
 | `/etc/atlas-ice/atlas-ice.env` | settings |
 | `/etc/atlas-ice/secrets.env` | API key, dashboard password, CrowdSec credentials (root only) |
-| `/etc/atlas-ice/beelzebub/ssh-ai.yaml` | the AI fake shell and its prompt: edit freely, upgrades keep it |
+| `/etc/atlas-ice/beelzebub/ssh-ai.yaml` | the AI fake shell and its prompt: edit freely, upgrades keep it, except the block between `BEGIN/END ATLAS-ICE RECON` (fixed, consistent answers to scanners' first questions: `uname`, `hostname`, CPU, memory), which they refresh |
 | `/etc/atlas-ice/beelzebub/ssh-static.yaml` | the canned-answers shell used with `AI_PROVIDER=none` |
 | `/var/log/atlas-ice/` | trap logs (14 days) |
 | `/var/lib/atlas-ice/` | dashboard state |
@@ -398,7 +398,7 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 
 | Setting | Default | Meaning |
 |---------|---------|---------|
-| `BAN_AFTER_CMDS` | `6` | commands in the fake shell before a ban |
+| `BAN_AFTER_CMDS` | `6` | commands in the fake shell before a ban: per session, or per IP over all connections for one-off commands (`ssh host cmd`) |
 | `BAN_ON_SESSION_END` | `true` | ban when a fake-shell session with commands ends |
 | `BAN_DURATION` | `24h` | how long the brain's bans last |
 | `GEO` | `ip-api` | geolocation for the globe (`off` to disable); ip-api.com is free for non-commercial use |
