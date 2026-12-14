@@ -204,6 +204,8 @@ type brain struct {
 	familiesJSON  string
 	lureTrap      string
 	wk            *Week
+	prevWk        *Week
+	seen          Seen
 }
 
 func newBrain(cfg config) *brain {
@@ -1092,6 +1094,11 @@ func main() {
 	go b.pollDecisions()
 	every(10*time.Second, b.pollDecisions)
 	every(30*time.Second, b.save)
+	every(30*time.Second, func() {
+		b.mu.Lock()
+		b.weekTick(time.Now().UTC())
+		b.mu.Unlock()
+	})
 	b.familiesTick()
 	every(30*time.Second, b.familiesTick)
 

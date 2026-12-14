@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -119,5 +121,81 @@ func TestSeenCap(t *testing.T) {
 	}
 	if s[seenKey("cmd", "brand new")] != 2 {
 		t.Fatal("newest entry dropped")
+	}
+}
+
+func reportFiles(t *testing.T, b *brain) []string {
+	t.Helper()
+	var out []string
+	for _, r := range b.reportList() {
+		out = append(out, r.ID)
+	}
+	return out
+}
+
+func TestWeekTickWrites(t *testing.T) {
+	b := testBrain(t)
+	b.wk = newWeek(mustTime("2026-12-02T10:00:00Z"))
+	b.wk.hit("wp", "1.1.1.1", 0)
+	b.weekTick(mustTime("2026-12-07T00:00:30Z"))
+	if got := reportFiles(t, b); len(got) != 1 || got[0] != "2026-W49" {
+		t.Fatalf("reports %v", got)
+	}
+	if b.wk.ID != "2026-W50" || b.prevWk == nil || b.prevWk.ID != "2026-W49" {
+		t.Fatalf("wk %s prev %+v", b.wk.ID, b.prevWk)
+	}
+}
+
+func TestWeekTickSkipsEmpty(t *testing.T) {
+	b := testBrain(t)
+	b.wk = newWeek(mustTime("2026-12-02T10:00:00Z"))
+	b.weekTick(mustTime("2026-12-07T00:00:30Z"))
+	if got := reportFiles(t, b); len(got) != 0 {
+		t.Fatalf("reports %v", got)
+	}
+	if b.wk.ID != "2026-W50" {
+		t.Fatalf("wk %s", b.wk.ID)
+	}
+}
+
+func TestWeekTickAfterLongStop(t *testing.T) {
+	b := testBrain(t)
+	b.wk = newWeek(mustTime("2026-11-04T10:00:00Z"))
+	b.wk.hit("wp", "1.1.1.1", 0)
+	b.weekTick(mustTime("2026-12-09T10:00:00Z"))
+	if got := reportFiles(t, b); len(got) != 1 || got[0] != "2026-W45" {
+		t.Fatalf("reports %v", got)
+	}
+}
+
+func TestFirstStart(t *testing.T) {
+	b := testBrain(t)
+	b.weekTick(time.Now().UTC())
+	if got := reportFiles(t, b); len(got) != 0 {
+		t.Fatalf("reports %v", got)
+	}
+}
+
+func TestRotate(t *testing.T) {
+	dir := t.TempDir()
+	for i := 1; i <= 30; i++ {
+		os.WriteFile(filepath.Join(dir, fmt.Sprintf("2026-W%02d.md", i)), []byte("x"), 0o640)
+	}
+	rotateReports(dir, 26)
+	ents, _ := os.ReadDir(dir)
+	if len(ents) != 26 || ents[0].Name() != "2026-W05.md" {
+		t.Fatalf("left %d, first %s", len(ents), ents[0].Name())
+	}
+}
+
+func TestReportNowNoReset(t *testing.T) {
+	b := testBrain(t)
+	b.wk.hit("wp", "1.1.1.1", 0)
+	md := b.reportNow()
+	if !strings.Contains(md, "weekly report — "+b.wk.ID) || b.wk.Traps["wp"].Hits != 1 {
+		t.Fatal("reportNow changed the week or rendered the wrong one")
+	}
+	if got := reportFiles(t, b); len(got) != 0 {
+		t.Fatalf("reports %v", got)
 	}
 }

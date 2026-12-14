@@ -4,8 +4,10 @@ package main
 // Kept in its own file (week.json) so state.json stays small. Every map is capped.
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -190,6 +192,13 @@ func (w *Week) sample(kind, v string) {
 func (w *Week) ai(kind string) { w.AI[kind]++ }
 
 func (b *brain) weekLoad() {
+	b.seen = Seen{}
+	readJSON(filepath.Join(b.cfg.DataDir, "seen.json"), &b.seen)
+	var pw Week
+	if readJSON(filepath.Join(b.cfg.DataDir, "week-prev.json"), &pw); pw.ID != "" {
+		pw.init()
+		b.prevWk = &pw
+	}
 	var w Week
 	readJSON(filepath.Join(b.cfg.DataDir, "week.json"), &w)
 	if w.ID == "" {
@@ -200,7 +209,13 @@ func (b *brain) weekLoad() {
 	b.wk = &w
 }
 
-func (b *brain) weekSave() { writeJSON(filepath.Join(b.cfg.DataDir, "week.json"), b.wk) }
+func (b *brain) weekSave() {
+	writeJSON(filepath.Join(b.cfg.DataDir, "week.json"), b.wk)
+	writeJSON(filepath.Join(b.cfg.DataDir, "seen.json"), b.seen)
+	if b.prevWk != nil {
+		writeJSON(filepath.Join(b.cfg.DataDir, "week-prev.json"), b.prevWk)
+	}
+}
 
 // weekLure records the samples and AI signals of one decoy event.
 func (b *brain) weekLure(ev, d string) {
@@ -219,4 +234,92 @@ func (b *brain) weekLure(ev, d string) {
 	case "gateway/key":
 		b.wk.ai("gatewaykey")
 	}
+}
+
+const reportsKeep = 26
+
+var reWeekID = regexp.MustCompile(`^\d{4}-W\d{2}$`)
+
+type reportInfo struct {
+	ID       string    `json:"id"`
+	Size     int64     `json:"size"`
+	Modified time.Time `json:"modified"`
+}
+
+func (b *brain) reportsDir() string { return filepath.Join(b.cfg.DataDir, "reports") }
+
+func (w *Week) empty() bool {
+	return w.Conns+w.Sessions+len(w.Misses)+w.decoyHits() == 0
+}
+
+func (b *brain) meta(w *Week) reportMeta {
+	return reportMeta{Node: b.cfg.NodeName, Version: version, From: w.From, To: w.From.AddDate(0, 0, 7)}
+}
+
+// weekTick closes the stored week once a new ISO week has begun: it writes the
+// report (only if the week saw anything), remembers what was seen and starts over.
+// Caller holds b.mu.
+func (b *brain) weekTick(now time.Time) {
+	id, _ := weekKey(now.UTC())
+	if b.wk.ID == id {
+		return
+	}
+	if !b.wk.empty() {
+		dir := b.reportsDir()
+		_ = os.MkdirAll(dir, 0o750)
+		md := renderReport(b.wk, b.prevWk, b.seen, b.families, b.meta(b.wk))
+		tmp := filepath.Join(dir, b.wk.ID+".md.tmp")
+		if os.WriteFile(tmp, []byte(md), 0o640) == nil {
+			_ = os.Rename(tmp, filepath.Join(dir, b.wk.ID+".md"))
+		}
+		rotateReports(dir, reportsKeep)
+		_, wn := weekKey(b.wk.From)
+		b.seen.absorb(b.wk, wn)
+		b.prevWk = b.wk
+	}
+	b.wk = newWeek(now)
+	_ = os.MkdirAll(b.cfg.DataDir, 0o750)
+	b.weekSave()
+}
+
+// reportNow renders the week in progress without closing it.
+func (b *brain) reportNow() string {
+	m := b.meta(b.wk)
+	m.To = time.Now().UTC()
+	return renderReport(b.wk, b.prevWk, b.seen, b.families, m)
+}
+
+func rotateReports(dir string, keep int) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var names []string
+	for _, e := range ents {
+		if id, ok := strings.CutSuffix(e.Name(), ".md"); ok && reWeekID.MatchString(id) {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	for len(names) > keep {
+		_ = os.Remove(filepath.Join(dir, names[0]))
+		names = names[1:]
+	}
+}
+
+// reportList returns the stored reports, newest first.
+func (b *brain) reportList() []reportInfo {
+	ents, _ := os.ReadDir(b.reportsDir())
+	out := []reportInfo{}
+	for _, e := range ents {
+		id, ok := strings.CutSuffix(e.Name(), ".md")
+		if !ok || !reWeekID.MatchString(id) {
+			continue
+		}
+		if fi, err := e.Info(); err == nil {
+			out = append(out, reportInfo{ID: id, Size: fi.Size(), Modified: fi.ModTime().UTC()})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	return out
 }
