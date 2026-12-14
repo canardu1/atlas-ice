@@ -112,7 +112,7 @@ Besides the tarpit and the AI shell, ATLAS//ICE runs a set of decoys. The instal
 | `eth` | 8545 | An Ethereum node with an unlocked wallet holding 100 ETH | The wallets they tried to drain into, *Heist Crew* cards |
 | `redis` | 6379 | A Redis with no password, perfect for the `CONFIG SET dir /var/spool/cron` trick | Ransom notes and payloads, *Squatter* cards |
 | `telnet` | 23 | A home router running BusyBox, for Mirai-style botnets | Their loaders, *Botnet Recruiter* cards |
-| `mcp` | 8000 | An MCP server with tempting tools: a root shell, a secrets vault, the billing database, wire transfers | *Rogue Agent* cards: AI agents hunting AI tools |
+| `mcp` | 8000 | An MCP server with tempting tools: a root shell, a secrets vault, the billing database, wire transfers. The same tools also answer on the web port (8088) at `/mcp`, `/api/mcp` and `/sse`, where scanners look for them | *Rogue Agent* cards: AI agents hunting AI tools |
 | `ollama` | 11434 | A "free GPU": an open Ollama with 70B models that answers one word every two seconds | The prompts they wanted to run on your GPU, *LLMjacker* cards |
 | `vector` | 6333 | An open vector database with `confidential_contracts`, `customer_emails` and `hr_reviews` | *Vector Raider* cards |
 | `agentbait` | 8088 | Files only AI agents read, hidden instructions, a token burner and a fake AI gateway (see below) | *AI Operator* cards |
@@ -373,7 +373,7 @@ To preview it before turning it on, open `brain/public/index.html` from this rep
 A ban blocks every port, the Plesk panel included. To stay safe:
 
 - **Use SSH keys** on your real SSH port. With no failed logins, CrowdSec has nothing to ban you for.
-- **Add yourself to the allowlist.** `ALLOWLIST` takes IPs, CIDR ranges and hostnames. A home connection with a changing IP works with a dynamic-DNS name (DuckDNS, No-IP; many routers update it for you). ATLAS//ICE re-resolves it every 5 minutes. A VPN such as Tailscale with a fixed address works too.
+- **Add yourself to the allowlist.** Allowlisted IPs are never banned and stay out of the weekly report, so your own tests show on the dashboard without skewing the numbers. `ALLOWLIST` takes IPs, CIDR ranges and hostnames. A home connection with a changing IP works with a dynamic-DNS name (DuckDNS, No-IP; many routers update it for you). ATLAS//ICE re-resolves it every 5 minutes. A VPN such as Tailscale with a fixed address works too.
 - **Test the traps from another network,** such as your phone's hotspot.
 - **If you are banned anyway:** bans expire after 24 hours. To get in at once, open your provider's web console (it ignores the firewall) and run `sudo atlas-ice unban YOUR_IP`.
 

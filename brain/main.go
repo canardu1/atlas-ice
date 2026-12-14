@@ -584,6 +584,7 @@ func (b *brain) onTarpit(line string) {
 	defer b.mu.Unlock()
 	if m := reAccept.FindStringSubmatch(line); m != nil {
 		ip := clean(m[1])
+		defer b.muteWeek(ip)()
 		b.open[ip]++
 		b.wk.Conns++
 		b.wk.hit("tarpit", ip, 0)
@@ -599,6 +600,7 @@ func (b *brain) onTarpit(line string) {
 	}
 	if m := reClose.FindStringSubmatch(line); m != nil {
 		ip := clean(m[1])
+		defer b.muteWeek(ip)()
 		sec, _ := strconv.ParseFloat(m[2], 64)
 		if b.open[ip] > 1 {
 			b.open[ip]--
@@ -676,8 +678,10 @@ func (b *brain) onShell(line string) {
 		if ip != "" && e.Command != "" {
 			b.mu.Lock()
 			b.rollDay(time.Now())
+			restore := b.muteWeek(ip)
 			b.wk.hit("mcp", ip, 0)
 			b.onMCP(ip, e.Command)
+			restore()
 			b.mu.Unlock()
 		}
 		return
@@ -687,6 +691,7 @@ func (b *brain) onShell(line string) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	defer b.muteWeek(ip)()
 	switch e.Status {
 	case "Stateless":
 		if e.User != "" {
