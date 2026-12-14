@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	crand "crypto/rand"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
@@ -191,6 +192,7 @@ type brain struct {
 	direct   map[string]*directCount // one-command SSH sessions per IP (ssh host cmd)
 	banned   map[string]bool
 	pushed   map[string]bool
+	pubKey   []byte // keys the public session ids; never saved
 	geoQueue map[string]bool
 	waiting  []pending
 
@@ -222,6 +224,10 @@ func newBrain(cfg config) *brain {
 		open: map[string]int{}, sessions: map[string]*session{},
 		banned: map[string]bool{}, pushed: map[string]bool{}, geoQueue: map[string]bool{},
 		allowIPs: map[string]bool{}, clients: map[chan []byte]bool{}, publicClients: map[chan []byte]bool{},
+	}
+	b.pubKey = make([]byte, 32)
+	if _, err := crand.Read(b.pubKey); err != nil {
+		panic(err)
 	}
 	readJSON(filepath.Join(cfg.DataDir, "state.json"), &b.S)
 	readJSON(filepath.Join(cfg.DataDir, "geo.json"), &b.geo)

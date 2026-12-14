@@ -36,6 +36,21 @@ type ReplayInfo struct {
 	Cmds    int      `json:"cmds"`
 	OneOff  bool     `json:"oneOff,omitempty"`
 	Intents []string `json:"intents"`
+	Banned  bool     `json:"banned"`
+}
+
+// replayInfoView is the last session's summary, with whether its IP is banned now; the
+// public one has the IP masked and no SSH client. Call with b.mu held.
+func (b *brain) replayInfoView(public bool) *ReplayInfo {
+	if b.S.ReplayInfo == nil {
+		return nil
+	}
+	r := *b.S.ReplayInfo
+	r.Banned = b.banned[r.IP] || b.pushed[r.IP]
+	if public {
+		r.IP, r.Client = maskIP(r.IP), ""
+	}
+	return &r
 }
 
 const liveCmds = 40 // commands kept per live session
