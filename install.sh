@@ -53,7 +53,9 @@ esac
 
 # ---------------------------------------------------------------- bootstrap
 # Run from curl: download the release, verify it and re-run its own installer.
-SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /)"
+# pwd -P: run as /opt/atlas-ice/current/install.sh (atlas-ice reconfigure), this must be the
+# release folder itself, or the copy below would delete the release it is running from
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd -P || echo /)"
 if [ ! -x "$SELF_DIR/bin/atlas-ice-brain" ]; then
   for t in curl tar sha256sum; do command -v "$t" >/dev/null || die "Missing $t (apt-get install $t)."; done
   if [ -z "$WANT_VERSION" ]; then
@@ -310,7 +312,9 @@ install -d -m 755 "$PREFIX" "$PREFIX/releases"
 install -d -m 750 -o "$SVC_USER" -g "$SVC_USER" "$LOGDIR" "$LOGDIR/tarpit" "$LOGDIR/shell" "$LOGDIR/lures" "$STATE"
 
 REL="$PREFIX/releases/$ATLAS_VERSION"
-if [ "$SRC" != "$REL" ]; then rm -rf "$REL"; mkdir -p "$REL"; cp -a "$SRC/." "$REL/"; fi
+if [ "$(readlink -f "$SRC")" != "$(readlink -f "$REL" 2>/dev/null || echo "$REL")" ]; then
+  rm -rf "$REL"; mkdir -p "$REL"; cp -a "$SRC/." "$REL/"
+fi
 chmod 755 "$REL"/bin/* "$REL"/scripts/*.sh "$REL/install.sh" "$REL/uninstall.sh"
 PREV="$(readlink -f "$PREFIX/current" 2>/dev/null || true)"
 [ -n "$PREV" ] && [ "$PREV" != "$REL" ] && ln -sfn "$PREV" "$PREFIX/previous"
