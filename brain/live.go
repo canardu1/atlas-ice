@@ -106,9 +106,29 @@ func (b *brain) liveView() []LiveSession {
 	return out
 }
 
-// sendLive pushes the live sessions to the private dashboard. Call with b.mu held.
+// sendLive pushes the live sessions to the private dashboard at once, and their public
+// view at most once per pubLiveEvery: a burst of commands ends with one more update a
+// little later, carrying the state at that moment. Call with b.mu held.
 func (b *brain) sendLive() {
-	b.send("live", b.liveView())
+	fanout(b.clients, "live", b.liveView())
+	if len(b.publicClients) == 0 {
+		return
+	}
+	if wait := b.pubLiveEvery - time.Since(b.pubLiveAt); wait > 0 {
+		if !b.pubLivePending {
+			b.pubLivePending = true
+			time.AfterFunc(wait, func() {
+				b.mu.Lock()
+				defer b.mu.Unlock()
+				b.pubLivePending = false
+				b.pubLiveAt = time.Now()
+				fanout(b.publicClients, "live", b.publicLiveView())
+			})
+		}
+		return
+	}
+	b.pubLiveAt = time.Now()
+	fanout(b.publicClients, "live", b.publicLiveView())
 }
 
 // finish records a finished session as the one the replay shows. Call with b.mu held.
@@ -118,7 +138,8 @@ func (b *brain) finish(ip, client string, start, end time.Time, cmds []Cmd, oneO
 	b.S.Replay, b.S.ReplayIP = r, ip
 	b.S.ReplayInfo = &ReplayInfo{IP: ip, Country: c, CC: cc, Client: b.clientOf(ip, client),
 		Start: start.UTC().Format(time.RFC3339), End: end.UTC().Format(time.RFC3339), Cmds: len(cmds), OneOff: oneOff, Intents: intentsOfCmds(cmds)}
-	b.send("replay", map[string]any{"replay": r, "ip": ip, "info": b.S.ReplayInfo})
+	b.broadcast("replay", map[string]any{"replay": r, "ip": ip, "info": b.replayInfoView(false)},
+		map[string]any{"replay": publicCmds(r), "ip": maskIP(ip), "info": b.replayInfoView(true)})
 }
 
 // liveTick closes the one-off groups that went quiet: they become the last session.

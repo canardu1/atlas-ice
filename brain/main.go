@@ -193,8 +193,12 @@ type brain struct {
 	banned   map[string]bool
 	pushed   map[string]bool
 	pubKey   []byte // keys the public session ids; never saved
-	geoQueue map[string]bool
-	waiting  []pending
+
+	pubLiveEvery   time.Duration // at most one public live update per this
+	pubLiveAt      time.Time
+	pubLivePending bool
+	geoQueue       map[string]bool
+	waiting        []pending
 
 	allowIPs  map[string]bool
 	allowNets []*net.IPNet
@@ -225,6 +229,7 @@ func newBrain(cfg config) *brain {
 		banned: map[string]bool{}, pushed: map[string]bool{}, geoQueue: map[string]bool{},
 		allowIPs: map[string]bool{}, clients: map[chan []byte]bool{}, publicClients: map[chan []byte]bool{},
 	}
+	b.pubLiveEvery = time.Second
 	b.pubKey = make([]byte, 32)
 	if _, err := crand.Read(b.pubKey); err != nil {
 		panic(err)
@@ -1016,9 +1021,13 @@ func (b *brain) routes() http.Handler {
 					feed[i] = publicEvent(ev)
 				}
 				out["feed"] = feed
+				out["live"], out["replay"], out["replayInfo"] = b.publicLiveView(), b.publicReplay(), b.replayInfoView(true)
+				if b.S.ReplayIP != "" {
+					out["replayIp"] = maskIP(b.S.ReplayIP)
+				}
 			} else {
 				out["feed"], out["replay"], out["replayIp"], out["bosses"] = b.S.Feed, b.S.Replay, b.S.ReplayIP, b.S.Bosses
-				out["replayInfo"], out["live"] = b.S.ReplayInfo, b.liveView()
+				out["replayInfo"], out["live"] = b.replayInfoView(false), b.liveView()
 			}
 			j, _ := json.Marshal(out)
 			b.mu.Unlock()
