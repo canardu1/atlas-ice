@@ -188,12 +188,22 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 <style>
 .term{background:#030207;border:1px solid var(--line);padding:14px;font-size:13px;height:280px;overflow:hidden;white-space:pre-wrap}
 .term .p{color:var(--rd)}.term .o{color:#9fb3c8}.term .c{color:var(--yl)}
+.term .cur{color:var(--yl);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.livebadge{font-size:13px;color:var(--rd);border:1px solid var(--rd);padding:2px 8px;margin-left:8px;vertical-align:middle;letter-spacing:.05em}
+.ltabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}.ltabs:empty{display:none}
+.ltabs button{font:inherit;font-size:12px;background:#030207;color:var(--dim);border:1px solid var(--line);padding:3px 8px;cursor:pointer}
+.ltabs button[aria-selected=true]{color:var(--yl);border-color:var(--yl)}
+.thead{font-size:12px;color:var(--dim);margin:0 0 6px;min-height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thead button{font:inherit;color:var(--cy);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted}
 #ctry>div{display:grid;grid-template-columns:7em minmax(0,1fr) 3em;align-items:center;gap:10px;margin-bottom:8px;font-size:15px}
 #ctry>div>span:last-child{text-align:end;color:var(--dim)}
 </style>
 <section class="wrap row">
   <div class="box">
-    <h2>Fake <em>shell replay</em></h2>
+    <h2>Fake <em>shell</em> <span class="livebadge" id="liveBadge" hidden></span></h2>
+    <div class="ltabs" id="liveTabs" role="tablist" aria-label="Attackers inside the fake shell"></div>
+    <div class="thead mono" id="termHead" aria-live="polite"></div>
     <div class="term mono" id="term"></div>
   </div>
   <div class="box ctry">
@@ -561,7 +571,6 @@ const play=async()=>{
   const my=++gen;
   for(;;){
     term.innerHTML='';
-    if(replayIp){const h=document.createElement('span');h.className='o';h.textContent=`>> session from ${replayIp}\n`;term.append(h)}
     for(const {cmd,out} of replay){
       for(const [k,t,sp] of [['p','root@backup-office:~# ',0],['c',cmd+'\n',60],['o',out+'\n',6]]){
         const s=document.createElement('span');s.className=k;term.append(s);
@@ -573,7 +582,47 @@ const play=async()=>{
     await wait(4000);if(my!==gen)return;
   }
 };
-const setReplay=(r,ip)=>{if(r&&r.length){replay=r;replayIp=ip||'';play()}};
+const setReplay=(r,ip,info)=>{if(r&&r.length){replay=r;replayIp=ip||'';REPINFO=info||null;if(!LIVES.length){play();drawHead()}}};
+
+/* ---------- live fake shell ---------- */
+let LIVES=[],SEL='',REPINFO=null;
+const clock=s=>{s=Math.floor(s);return s>=3600?`${Math.floor(s/3600)}:${String(Math.floor(s%3600/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`:`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
+const when=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const span=(cls,t)=>{const e=document.createElement('span');if(cls)e.className=cls;e.textContent=t;return e};
+const ipBtn=ip=>{const e=document.createElement('button');e.type='button';e.dataset.ip=ip;e.textContent=ip;e.title='Open the dossier';return e};
+const headLine=(el,parts)=>{el.textContent='';parts.forEach((p,i)=>{if(i)el.append(' · ');el.append(p)})};
+const drawHead=()=>{
+  const h=$('termHead'),cur=LIVES.find(x=>x.id===SEL);
+  if(cur){
+    const n=cur.cmds.length;
+    headLine(h,[span('',cur.oneOff?'One-off commands':'Inside now'),ipBtn(cur.ip),cur.country||'Unknown',...(cur.client?[cur.client]:[]),clock(Math.max(0,(Date.now()-Date.parse(cur.start))/1000)),`${n} command${n===1?'':'s'}`]);
+  }else if(REPINFO){
+    const r=REPINFO;
+    headLine(h,[span('',r.oneOff?'Last visitor · one-off commands':'Last session'),ipBtn(r.ip),r.country||'Unknown',when(r.end),`${r.cmds} command${r.cmds===1?'':'s'}`]);
+  }else h.textContent=LIVE?'Nobody has used the fake shell yet.':'Demo session';
+};
+const drawLive=()=>{
+  const tabs=$('liveTabs'),badge=$('liveBadge');
+  if(!LIVES.length){
+    const was=!badge.hidden;badge.hidden=true;tabs.textContent='';SEL='';drawHead();if(was)play();return;
+  }
+  gen++; // stop the replay loop
+  if(!LIVES.some(x=>x.id===SEL))SEL=LIVES[LIVES.length-1].id;
+  badge.hidden=false;badge.textContent=`● LIVE · ${LIVES.length} inside`;
+  tabs.textContent='';
+  for(const x of LIVES){
+    const b=document.createElement('button');b.type='button';b.setAttribute('role','tab');b.dataset.live=x.id;
+    b.setAttribute('aria-selected',x.id===SEL?'true':'false');
+    b.textContent=`${x.ip} · ${x.cc||'??'} · ${x.cmds.length}${x.oneOff?' one-off':''}`;tabs.append(b);
+  }
+  drawHead();
+  const cur=LIVES.find(x=>x.id===SEL);term.textContent='';
+  for(const {cmd,out} of cur.cmds){term.append(span('p','root@backup-office:~# '),span('c',cmd+'\n'),span('o',(out||'')+(out?'\n':'')))}
+  if(!cur.oneOff)term.append(span('p','root@backup-office:~# '),span('cur','█'));
+  term.scrollTop=term.scrollHeight;
+};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-live]');if(t){SEL=t.dataset.live;drawLive()}});
+setInterval(()=>{if(LIVES.length)drawHead()},1000);
 
 
 /* ---------- gamification ---------- */
@@ -1008,6 +1057,7 @@ boot();
 /* ---------- live o demo ---------- */
 const demo=()=>{
   $('stat').textContent='Demo mode · no node connected';
+  drawHead();
   $('note').textContent='Simulated data generated in the page: install ATLAS//ICE on your server to see real traffic.';
   $('demoBox').hidden=false;
   const C={CN:['China',35,105],RU:['Russia',55,37],US:['USA',38,-97],BR:['Brazil',-15,-47],IN:['India',20,77],VN:['Vietnam',16,106],NL:['Netherlands',52,5],KR:['South Korea',37,127],DE:['Germany',51,10],ID:['Indonesia',-6,106]};
@@ -1112,7 +1162,7 @@ const live=st=>{
   if(PUBLIC){for(const id of ['unlockRow','demoBox'])$(id).hidden=true;$('credit').hidden=false;$('term').closest('.box').hidden=true;
     $('note').textContent='A real server, live. Every attack shown here hit a trap.'}
   B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];DEC=st.decoys||null;FAM=st.families||null;LIVE=true;drawBestiary();drawWall();drawBosses();drawDecoys();drawFamilies();drawReports();
-  setReplay(S.replay,S.replayIp);if(!S.replay||!S.replay.length)play();
+  LIVES=st.live||[];setReplay(S.replay,S.replayIp,st.replayInfo);if(!S.replay||!S.replay.length)play();drawLive();
   const es=new EventSource('api/events');
   es.addEventListener('ev',m=>{const d=JSON.parse(m.data);Object.assign(S,{now:d.now,seconds:d.seconds,bans:d.bans,ai:d.ai,community:d.community});onEvent(d.ev,true)});
   es.addEventListener('tick',m=>{Object.assign(S,JSON.parse(m.data));draw()});
@@ -1123,7 +1173,8 @@ const live=st=>{
   es.addEventListener('families',m=>{FAM=JSON.parse(m.data)||[];drawFamilies()});
   es.addEventListener('bosses',m=>{BOSSES=JSON.parse(m.data)||[];drawBosses()});
   es.addEventListener('toast',m=>toast(JSON.parse(m.data)));
-  es.addEventListener('replay',m=>{const d=JSON.parse(m.data);setReplay(d.replay,d.ip)});
+  es.addEventListener('replay',m=>{const d=JSON.parse(m.data);setReplay(d.replay,d.ip,d.info)});
+  es.addEventListener('live',m=>{LIVES=JSON.parse(m.data)||[];drawLive()});
   es.onerror=()=>{$('stat').textContent=`Reconnecting to ${name}…`};
   es.onopen=()=>{$('stat').textContent=`LIVE · ${name}`};
 };

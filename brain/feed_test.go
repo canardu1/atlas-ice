@@ -109,7 +109,7 @@ func waitFor(t *testing.T, ok func() bool) {
 }
 
 func directLine(id, cmd string) string {
-	return `{"event":{"Protocol":"SSH","SourceIp":"5.5.5.5","Status":"Start","ID":"` + id + `","Command":"` + cmd + `","CommandOutput":"ok"}}`
+	return `{"event":{"Protocol":"SSH","SourceIp":"5.5.5.5","Status":"Start","ID":"` + id + `","Command":"` + cmd + `","CommandOutput":"ok","Client":"SSH-2.0-Go"}}`
 }
 
 func TestDirectCommandsBanAcrossSessions(t *testing.T) {

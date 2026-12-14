@@ -139,6 +139,7 @@ type State struct {
 	Feed         []Event                 `json:"feed"`
 	Replay       []Cmd                   `json:"replay"`
 	ReplayIP     string                  `json:"replayIp"`
+	ReplayInfo   *ReplayInfo             `json:"replayInfo,omitempty"`
 	Community    int                     `json:"community"`
 	Game         *Game                   `json:"game,omitempty"`
 	Profiles     map[string]*Profile     `json:"profiles,omitempty"`
@@ -162,12 +163,14 @@ type Geo struct {
 }
 
 type session struct {
-	ip    string
-	start time.Time
-	cmds  []Cmd
-	times []time.Time
-	boss  bool
-	aiop  bool
+	ip     string
+	client string
+	oneOff bool // a single command sent without a shell (ssh host 'cmd')
+	start  time.Time
+	cmds   []Cmd
+	times  []time.Time
+	boss   bool
+	aiop   bool
 }
 
 type pending struct {
@@ -616,14 +619,17 @@ func (b *brain) onTarpit(line string) {
 }
 
 type directCount struct {
-	n    int
-	last time.Time
+	n      int
+	first  time.Time
+	last   time.Time
+	cmds   []Cmd // shown live until the IP goes quiet (live.go)
+	client string
 }
 
 // directCommand counts a command sent without a shell (ssh host 'cmd'): scanners send
 // each one on its own connection, so the per-session count never reaches the ban
 // threshold. Counted per IP; forgotten after an hour of quiet. Call with b.mu held.
-func (b *brain) directCommand(ip, cmd, proto string) {
+func (b *brain) directCommand(ip, cmd, out, proto string) {
 	b.wk.cmd(cmd)
 	if b.direct == nil {
 		b.direct = map[string]*directCount{}
@@ -641,6 +647,13 @@ func (b *brain) directCommand(ip, cmd, proto string) {
 		d = &directCount{}
 		b.direct[ip] = d
 	}
+	if len(d.cmds) == 0 {
+		d.first = now
+	}
+	if len(out) > 1200 {
+		out = out[:1200]
+	}
+	d.cmds = append(lastN(d.cmds, liveCmds-1), Cmd{Cmd: cut(cmd, 200), Out: out})
 	d.n++
 	d.last = now
 	if d.n == b.cfg.BanAfterCmds {
@@ -686,12 +699,15 @@ func (b *brain) onShell(line string) {
 	case "Start":
 		b.S.AI++
 		b.decoy(strings.ToLower(e.Protocol), true, 0)
-		b.sessions[e.ID] = &session{ip: ip, start: time.Now()}
+		b.sessions[e.ID] = &session{ip: ip, client: e.Client, start: time.Now(), oneOff: e.Command != ""}
 		b.wk.Sessions++
 		b.wk.hit(strings.ToLower(e.Protocol), ip, 0)
 		if e.Command != "" {
 			b.event(2, ip, "direct command: "+cut(e.Command, 90))
-			b.directCommand(ip, e.Command, strings.ToLower(e.Protocol))
+			b.directCommand(ip, e.Command, e.CommandOutput, strings.ToLower(e.Protocol))
+			if e.Client != "" {
+				b.direct[ip].client = e.Client
+			}
 		} else {
 			if e.Protocol == "TELNET" {
 				b.event(2, ip, "logged into the fake router (Telnet)")
@@ -699,6 +715,7 @@ func (b *brain) onShell(line string) {
 				b.event(2, ip, "got into the fake shell")
 			}
 		}
+		b.sendLive()
 	case "Interaction":
 		s := b.sessions[e.ID]
 		if s == nil {
@@ -730,12 +747,14 @@ func (b *brain) onShell(line string) {
 			prompt = "router# "
 		}
 		b.event(2, ip, prompt+cut(e.Command, 90))
+		b.sendLive()
 		if len(s.cmds) >= b.cfg.BanAfterCmds {
 			go b.banTrap(ip, fmt.Sprintf("%d commands in the fake shell", len(s.cmds)), strings.ToLower(e.Protocol))
 		}
 	case "End":
 		s := b.sessions[e.ID]
 		delete(b.sessions, e.ID)
+		defer b.sendLive() // runs before the deferred unlock
 		if s != nil {
 			b.archiveBoss(s)
 			last := ""
@@ -745,12 +764,7 @@ func (b *brain) onShell(line string) {
 			b.wk.session(len(s.cmds), time.Since(s.start).Seconds(), last)
 		}
 		if s != nil && len(s.cmds) > 0 {
-			r := s.cmds
-			if len(r) > 12 {
-				r = r[len(r)-12:]
-			}
-			b.S.Replay, b.S.ReplayIP = r, ip
-			b.send("replay", map[string]any{"replay": r, "ip": ip})
+			b.finish(ip, s.client, s.start, time.Now(), s.cmds, false)
 			if b.cfg.BanOnSessionEnd {
 				go b.banTrap(ip, "fake shell session ended", strings.ToLower(e.Protocol))
 			}
@@ -989,6 +1003,7 @@ func (b *brain) routes() http.Handler {
 				out["feed"] = feed
 			} else {
 				out["feed"], out["replay"], out["replayIp"], out["bosses"] = b.S.Feed, b.S.Replay, b.S.ReplayIP, b.S.Bosses
+				out["replayInfo"], out["live"] = b.S.ReplayInfo, b.liveView()
 			}
 			j, _ := json.Marshal(out)
 			b.mu.Unlock()
@@ -1143,6 +1158,7 @@ func main() {
 	})
 	b.familiesTick()
 	every(30*time.Second, b.familiesTick)
+	every(15*time.Second, func() { b.mu.Lock(); b.liveTick(time.Now()); b.mu.Unlock() })
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
