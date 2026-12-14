@@ -12,3 +12,6 @@ secrets.env
 /brain/brain
 /lures/lures
 /tarpit/tarpit
+
+# brainstorming mockups (local only)
+.superpowers/
