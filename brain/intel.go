@@ -335,7 +335,7 @@ func (b *brain) findProfile(ip string) *Profile {
 func (b *brain) dossier(ip string) map[string]any {
 	p := b.findProfile(ip)
 	if p == nil {
-		return nil
+		return b.feedDossier(ip)
 	}
 	d := speciesByID(p.Species)
 	pw := p.Passlog
@@ -382,6 +382,41 @@ func (b *brain) dossier(ip string) map[string]any {
 	}
 	out["abuse"] = map[string]any{"enabled": b.cfg.AbuseKey != "", "categories": catNames, "comment": comment}
 	return out
+}
+
+// feedDossier is the dossier of an IP the traps never profiled but the feed shows,
+// such as one CrowdSec banned on the real SSH: what the feed says, and no report,
+// since there is nothing of ours to report it for.
+func (b *brain) feedDossier(ip string) map[string]any {
+	var tl []Beat
+	var first, last, country, cc string
+	banned := b.banned[ip] || b.pushed[ip]
+	for _, e := range b.S.Feed {
+		if e.IP != ip {
+			continue
+		}
+		tl = append(tl, Beat{T: e.T, Msg: e.Msg})
+		if first == "" || e.T < first {
+			first = e.T
+		}
+		if e.T > last {
+			last = e.T
+		}
+		if country == "" {
+			country, cc = e.Country, e.CC
+		}
+		if strings.Contains(e.Msg, "banned") {
+			banned = true
+		}
+	}
+	if len(tl) == 0 {
+		return nil
+	}
+	sort.SliceStable(tl, func(i, j int) bool { return tl[i].T > tl[j].T })
+	return map[string]any{"ip": ip, "name": "Not seen by the traps", "species": "Outside the traps", "speciesId": "",
+		"rarity": "common", "country": country, "cc": cc, "first": first, "last": last, "timeline": tl,
+		"banned": banned, "node": b.cfg.NodeName, "seenOnly": true,
+		"abuse": map[string]any{"enabled": false, "categories": []string{}, "comment": ""}}
 }
 
 // ---------- AbuseIPDB ----------

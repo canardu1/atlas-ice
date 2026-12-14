@@ -94,3 +94,27 @@ func TestNoPublic(t *testing.T) {
 		t.Fatalf("public exposes reports: %d", w.Code)
 	}
 }
+
+func TestDossierFeedOnly(t *testing.T) {
+	b := testBrain(t)
+	b.S.Feed = append(b.S.Feed,
+		Event{T: "2026-12-14T11:28:15Z", Stage: 3, IP: "198.51.100.7", Msg: "banned by CrowdSec (crowdsecurity/ssh-bf)", CC: "CN", Country: "China"},
+		Event{T: "2026-12-14T11:20:00Z", Stage: 1, IP: "198.51.100.9", Msg: "other"})
+	d := b.dossier("198.51.100.7")
+	if d == nil {
+		t.Fatal("an IP seen only in the feed must get a dossier")
+	}
+	if d["seenOnly"] != true || d["country"] != "China" || d["banned"] != true {
+		t.Fatalf("wrong dossier: %v", d)
+	}
+	tl, _ := d["timeline"].([]Beat)
+	if len(tl) != 1 || tl[0].Msg != "banned by CrowdSec (crowdsecurity/ssh-bf)" {
+		t.Fatalf("timeline: %v", d["timeline"])
+	}
+	if ab, _ := d["abuse"].(map[string]any); ab["enabled"] != false {
+		t.Fatalf("no report without trap data: %v", d["abuse"])
+	}
+	if b.dossier("203.0.113.1") != nil {
+		t.Fatal("an unknown IP has no dossier")
+	}
+}
