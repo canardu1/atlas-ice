@@ -412,7 +412,7 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `REPORT_TOKEN` | none | read-only token for the weekly reports, in `secrets.env`; create it with `sudo atlas-ice report-token` |
 | `ABUSEIPDB_AUTO` / `ABUSEIPDB_DAILY` | `false` / `200` | report every banned attacker automatically, at most this many a day |
 | `QUICKSAND` | `true` | slower tarpit for returning bots |
-| `SHELL_ADMIT_AFTER` | `3` | the fake shell lets an IP in from this password attempt, whatever the password (`0`: only the passwords in its list) |
+| `SHELL_ADMIT_AFTER` | `3` | the fake shell lets in, whatever the password, the n-th attempt of the same IP or the n-th time the same password is tried from any IP (botnets spread one list over many IPs); `0`: only the passwords in its list |
 | `TARPIT_BAN` | `false` | also ban IPs that scan the tarpit (see Quicksand) |
 | `AI_PROVIDER` / `AI_MODEL` | `deepseek` / `deepseek-chat` | the model behind the fake shell; change with `sudo atlas-ice reconfigure` |
 | `PUBLIC_PAGE` | `false` | anonymized public page at `/atlas-ice/public/` |
