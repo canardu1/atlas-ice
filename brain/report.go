@@ -1,0 +1,265 @@
+package main
+
+// The weekly trap report: what worked, where bots gave up, what they looked for
+// and found nothing. Plain Markdown, rendered from a Week and the one before it.
+
+import (
+	"fmt"
+	"hash/fnv"
+	"sort"
+	"strings"
+	"time"
+)
+
+const seenMax = 20000
+
+// Seen maps a hash of everything already reported (commands, paths, hosts, images)
+// to the week number (y*53+w) it was first seen, so the report can mark what is new.
+type Seen map[string]int
+
+func seenKey(kind, v string) string {
+	h := fnv.New64a()
+	h.Write([]byte(kind + ":" + v))
+	return fmt.Sprintf("%016x", h.Sum64())
+}
+
+func (s Seen) isNew(kind, v string) bool { _, ok := s[seenKey(kind, v)]; return !ok }
+
+// seenKinds lists what the report tracks for novelty, and where each lives in a Week.
+func seenKinds(w *Week) map[string]map[string]int {
+	return map[string]map[string]int{"cmd": w.Cmds, "path": w.Misses, "host": w.Samples["host"], "image": w.Samples["image"]}
+}
+
+// absorb adds the week's items; past seenMax the oldest weeks are dropped first.
+func (s Seen) absorb(w *Week, n int) {
+	for kind, m := range seenKinds(w) {
+		for v := range m {
+			if k := seenKey(kind, v); s[k] == 0 {
+				s[k] = n
+			}
+		}
+	}
+	if len(s) <= seenMax {
+		return
+	}
+	keys := make([]string, 0, len(s))
+	for k := range s {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if s[keys[i]] != s[keys[j]] {
+			return s[keys[i]] < s[keys[j]]
+		}
+		return keys[i] < keys[j]
+	})
+	for _, k := range keys[:len(s)-seenMax] {
+		delete(s, k)
+	}
+}
+
+type reportMeta struct {
+	Node, Version string
+	From, To      time.Time
+}
+
+// mdCell makes attacker text safe for one Markdown table cell.
+func mdCell(s string) string {
+	s = strings.NewReplacer("|", `\|`, "\r\n", " ", "\n", " ", "\r", " ", "\t", " ", "`", "'").Replace(s)
+	return cutChars(s, maxItemChars)
+}
+
+func delta(cur, prev float64, hasPrev bool) string {
+	if !hasPrev || prev == 0 {
+		return "—"
+	}
+	return fmt.Sprintf("%+.0f%%", (cur-prev)/prev*100)
+}
+
+func median(xs []float64) float64 {
+	if len(xs) == 0 {
+		return 0
+	}
+	s := append([]float64(nil), xs...)
+	sort.Float64s(s)
+	return s[len(s)/2]
+}
+
+func (w *Week) decoyHits() int {
+	n := 0
+	for _, tw := range w.Traps {
+		n += tw.Hits
+	}
+	return n
+}
+
+func newMark(seen Seen, kind, v string) string {
+	if seen.isNew(kind, v) {
+		return " **new**"
+	}
+	return ""
+}
+
+func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) string {
+	var b strings.Builder
+	p := func(f string, a ...any) { fmt.Fprintf(&b, f+"\n", a...) }
+	hasPrev := prev != nil
+	if prev == nil {
+		prev = newWeek(m.From.AddDate(0, 0, -7))
+	}
+
+	p("# ATLAS//ICE weekly report — %s", cur.ID)
+	p("")
+	p("%s · %s · %s – %s", mdCell(m.Node), mdCell(m.Version), m.From.Format("2006-01-02"), m.To.Format("2006-01-02"))
+
+	p("\n## Summary\n")
+	p("| Metric | This week | Previous | Change |")
+	p("|---|---:|---:|---:|")
+	row := func(name string, c, pv float64, show func(float64) string) {
+		p("| %s | %s | %s | %s |", name, show(c), show(pv), delta(c, pv, hasPrev))
+	}
+	num := func(x float64) string { return fmt.Sprintf("%.0f", x) }
+	row("Connections", float64(cur.Conns), float64(prev.Conns), num)
+	row("Unique IPs", float64(len(cur.IPs)), float64(len(prev.IPs)), num)
+	row("Time wasted", cur.Seconds, prev.Seconds, fmtDur)
+	row("Bans", float64(cur.Bans), float64(prev.Bans), num)
+	row("Shell sessions", float64(cur.Sessions), float64(prev.Sessions), num)
+	row("Decoy hits", float64(cur.decoyHits()), float64(prev.decoyHits()), num)
+
+	p("\n## Decoys\n")
+	ids := make([]string, 0, len(cur.Traps))
+	for id := range cur.Traps {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		a, c := cur.Traps[ids[i]].Hits, cur.Traps[ids[j]].Hits
+		if a != c {
+			return a > c
+		}
+		return ids[i] < ids[j]
+	})
+	p("| Decoy | Hits | IPs | Depth | Bans | Time held | Change |")
+	p("|---|---:|---:|---:|---:|---:|---:|")
+	for _, id := range ids {
+		tw := cur.Traps[id]
+		depth := 0.0
+		if len(tw.IPs) > 0 {
+			depth = float64(tw.Hits) / float64(len(tw.IPs))
+		}
+		pv := 0.0
+		if pt := prev.Traps[id]; pt != nil {
+			pv = float64(pt.Hits)
+		}
+		p("| %s | %d | %d | %.1f | %d | %s | %s |", mdCell(id), tw.Hits, len(tw.IPs), depth, tw.Bans, fmtDur(tw.Seconds), delta(float64(tw.Hits), pv, hasPrev))
+	}
+	var silent []string
+	for id, pt := range prev.Traps {
+		if pt.Hits > 0 && (cur.Traps[id] == nil || cur.Traps[id].Hits == 0) {
+			silent = append(silent, id)
+		}
+	}
+	sort.Strings(silent)
+	if len(silent) > 0 {
+		p("\nSilent this week: %s", mdCell(strings.Join(silent, ", ")))
+	}
+
+	p("\n## AI shell\n")
+	cmds := make([]float64, len(cur.SessionCmds))
+	for i, n := range cur.SessionCmds {
+		cmds[i] = float64(n)
+	}
+	p("%d sessions · median length %s · median %.0f commands per session", cur.Sessions, fmtDur(median(cur.SessionSecs)), median(cmds))
+	p("\nLast command before leaving:\n")
+	p("| Command | Sessions |")
+	p("|---|---:|")
+	for _, x := range top(cur.LastCmds, 15) {
+		p("| %s | %d |", mdCell(x.K), x.N)
+	}
+	p("\nMost used commands:\n")
+	p("| Command | Times |")
+	p("|---|---:|")
+	for _, x := range top(cur.Cmds, 20) {
+		p("| %s%s | %d |", mdCell(x.K), newMark(seen, "cmd", x.K), x.N)
+	}
+
+	p("\n## Looked for, not found\n")
+	p("Paths asked of the decoys that no decoy answers.\n")
+	p("| Path | Requests |")
+	p("|---|---:|")
+	for _, x := range top(cur.Misses, 30) {
+		p("| %s%s | %d |", mdCell(x.K), newMark(seen, "path", x.K), x.N)
+	}
+
+	p("\n## Payloads and downloads\n")
+	for _, k := range []struct{ kind, title string }{{"host", "Download hosts"}, {"image", "Docker images"}, {"redis", "Redis payloads"}, {"prompt", "Prompts on the free GPU"}} {
+		list := top(cur.Samples[k.kind], 15)
+		if len(list) == 0 {
+			continue
+		}
+		p("%s:\n", k.title)
+		p("| Item | Times |")
+		p("|---|---:|")
+		for _, x := range list {
+			mark := ""
+			if k.kind == "host" || k.kind == "image" {
+				mark = newMark(seen, k.kind, x.K)
+			}
+			p("| %s%s | %d |", mdCell(x.K), mark, x.N)
+		}
+		p("")
+	}
+
+	p("\n## AI attackers\n")
+	p("| Signal | This week | Previous |")
+	p("|---|---:|---:|")
+	for _, k := range []struct{ key, label string }{{"checkin", "Agent check-ins"}, {"burner", "Token burner steps"}, {"gatewaykey", "Bait AI key used"}, {"prompt", "Prompts on the free GPU"}, {"aiop", "AI at the keyboard"}} {
+		p("| %s | %d | %d |", k.label, cur.AI[k.key], prev.AI[k.key])
+	}
+
+	p("\n## Families\n")
+	from, to := m.From.UTC().Format(time.RFC3339), m.To.UTC().Format(time.RFC3339)
+	var fresh, back []*Family
+	var biggest *Family
+	for _, f := range fams {
+		switch {
+		case f.First >= from && f.First < to:
+			fresh = append(fresh, f)
+		case f.First < from && f.Last >= from:
+			back = append(back, f)
+		default:
+			continue
+		}
+		if biggest == nil || f.Size > biggest.Size {
+			biggest = f
+		}
+	}
+	famLine := func(label string, fs []*Family) {
+		names := make([]string, len(fs))
+		for i, f := range fs {
+			names[i] = fmt.Sprintf("%s (%d)", f.Name, f.Size)
+		}
+		if len(names) == 0 {
+			names = []string{"none"}
+		}
+		p("- %s: %s", label, mdCell(strings.Join(names, ", ")))
+	}
+	famLine("New", fresh)
+	famLine("Back", back)
+	if biggest != nil {
+		p("- Biggest: %s, %d members, %d countries", mdCell(biggest.Name), biggest.Size, biggest.Countries)
+	}
+
+	p("\n## New this week\n")
+	n := 0
+	for _, kind := range []string{"cmd", "path", "host", "image"} {
+		for _, x := range top(seenKinds(cur)[kind], 1<<30) {
+			if seen.isNew(kind, x.K) && n < 100 {
+				p("- %s: %s (%d)", kind, mdCell(x.K), x.N)
+				n++
+			}
+		}
+	}
+	if n == 0 {
+		p("Nothing new.")
+	}
+	return b.String()
+}
