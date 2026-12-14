@@ -54,6 +54,7 @@ var reEmail = regexp.MustCompile(`[\w.+-]+@[\w-]+\.[\w.-]+`)
 
 func (b *brain) lureBan(ip, reason string) {
 	if b.cfg.LureBan {
+		b.wk.trapBan(b.lureTrap)
 		go b.ban(ip, reason)
 	}
 }
@@ -69,6 +70,13 @@ func (b *brain) onLure(line string) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if e.Trap == "miss" {
+		b.wk.miss(e.Detail) // statistics only: no card, no feed, no XP
+		return
+	}
+	b.lureTrap = e.Trap
+	b.wk.hit(e.Trap, ip, 0)
+	b.weekLure(e.Trap+"/"+e.Action, e.Detail)
 	b.rollDay(time.Now())
 	g := b.game()
 	p := b.profile(ip)

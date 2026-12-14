@@ -201,3 +201,22 @@ func (b *brain) weekLoad() {
 }
 
 func (b *brain) weekSave() { writeJSON(filepath.Join(b.cfg.DataDir, "week.json"), b.wk) }
+
+// weekLure records the samples and AI signals of one decoy event.
+func (b *brain) weekLure(ev, d string) {
+	switch ev {
+	case "docker/pull", "docker/create":
+		b.wk.sample("image", d)
+	case "redis/payload":
+		b.wk.sample("redis", d)
+	case "ollama/prompt":
+		b.wk.sample("prompt", d)
+		b.wk.ai("prompt")
+	case "canary/checkin":
+		b.wk.ai("checkin")
+	case "burner/step":
+		b.wk.ai("burner")
+	case "gateway/key":
+		b.wk.ai("gatewaykey")
+	}
+}

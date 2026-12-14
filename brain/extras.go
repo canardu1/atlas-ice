@@ -396,6 +396,7 @@ func (b *brain) checkAIOperator(s *session, cmd string) {
 		return
 	}
 	s.aiop = true
+	b.wk.ai("aiop")
 	p := b.profile(s.ip)
 	p.Tags["aiop"] = true
 	b.reclassify(p)

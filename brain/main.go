@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -160,6 +161,7 @@ type Geo struct {
 
 type session struct {
 	ip    string
+	start time.Time
 	cmds  []Cmd
 	times []time.Time
 	boss  bool
@@ -200,6 +202,7 @@ type brain struct {
 	wallDirty     bool
 	families      []*Family
 	familiesJSON  string
+	lureTrap      string
 	wk            *Week
 }
 
@@ -575,6 +578,8 @@ func (b *brain) onTarpit(line string) {
 	if m := reAccept.FindStringSubmatch(line); m != nil {
 		ip := clean(m[1])
 		b.open[ip]++
+		b.wk.Conns++
+		b.wk.hit("tarpit", ip, 0)
 		b.gameTrapped()
 		b.bestTrapped(ip)
 		msg := "trapped in the fake SSH banner"
@@ -594,6 +599,8 @@ func (b *brain) onTarpit(line string) {
 			delete(b.open, ip)
 		}
 		b.S.Seconds += sec
+		b.wk.trap("tarpit").Seconds += sec
+		b.wk.Seconds += sec
 		b.gameTarpitClosed(sec)
 		b.bestTarpitClosed(ip, sec)
 		if sec >= 60 {
@@ -619,6 +626,7 @@ func (b *brain) onShell(line string) {
 		if ip != "" && e.Command != "" {
 			b.mu.Lock()
 			b.rollDay(time.Now())
+			b.wk.hit("mcp", ip, 0)
 			b.onMCP(ip, e.Command)
 			b.mu.Unlock()
 		}
@@ -641,7 +649,9 @@ func (b *brain) onShell(line string) {
 	case "Start":
 		b.S.AI++
 		b.decoy(strings.ToLower(e.Protocol), true, 0)
-		b.sessions[e.ID] = &session{ip: ip}
+		b.sessions[e.ID] = &session{ip: ip, start: time.Now()}
+		b.wk.Sessions++
+		b.wk.hit(strings.ToLower(e.Protocol), ip, 0)
 		if e.Command != "" {
 			b.event(2, ip, "direct command: "+cut(e.Command, 90))
 		} else {
@@ -654,7 +664,7 @@ func (b *brain) onShell(line string) {
 	case "Interaction":
 		s := b.sessions[e.ID]
 		if s == nil {
-			s = &session{ip: ip}
+			s = &session{ip: ip, start: time.Now()}
 			b.sessions[e.ID] = s
 		}
 		out := e.CommandOutput
@@ -665,6 +675,12 @@ func (b *brain) onShell(line string) {
 		b.decoy(strings.ToLower(e.Protocol), false, 0)
 		s.times = append(s.times, time.Now())
 		b.gameCommand(e.Command, e.CommandOutput)
+		b.wk.cmd(e.Command)
+		for _, u := range reURL.FindAllString(e.Command, 5) {
+			if pu, err := url.Parse(u); err == nil && pu.Hostname() != "" {
+				b.wk.sample("host", pu.Hostname())
+			}
+		}
 		b.bestCommand(ip, e.Command, reInjection.MatchString(e.Command) && strings.TrimSpace(e.CommandOutput) == "command not found")
 		b.checkAIOperator(s, e.Command)
 		b.checkBoss(s)
@@ -684,6 +700,11 @@ func (b *brain) onShell(line string) {
 		delete(b.sessions, e.ID)
 		if s != nil {
 			b.archiveBoss(s)
+			last := ""
+			if len(s.cmds) > 0 {
+				last = s.cmds[len(s.cmds)-1].Cmd
+			}
+			b.wk.session(len(s.cmds), time.Since(s.start).Seconds(), last)
 		}
 		if s != nil && len(s.cmds) > 0 {
 			r := s.cmds
@@ -760,6 +781,7 @@ func (b *brain) ban(ip, reason string) {
 		return
 	}
 	b.pushed[ip] = true
+	b.wk.Bans++
 	b.mu.Unlock()
 	if b.cfg.CSMachinePW == "" {
 		log.Printf("ban skipped (no CS_MACHINE_PASSWORD): %s", ip)
