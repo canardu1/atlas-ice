@@ -230,8 +230,8 @@ func (b *brain) onLure(line string) {
 	extra := 0
 	tile := e.Trap
 	switch e.Trap {
-	case "canary", "burner", "gateway":
-		tile = "agentbait"
+	case "burner":
+		extra, _ = strconv.Atoi(d)
 	}
 	if e.Trap == "maze" {
 		extra, _ = strconv.Atoi(d)

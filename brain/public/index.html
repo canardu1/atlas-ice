@@ -220,6 +220,12 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
     <div class="dcg" id="decoys"></div>
   </div>
 </section>
+<section class="wrap" id="aiBox" hidden style="padding-bottom:16px">
+  <div class="box">
+    <div class="sub"><h2>AI traps <em>armed</em></h2><span class="small">For attackers who let a model do the work.</span></div>
+    <div class="dcg" id="aitraps"></div>
+  </div>
+</section>
 
 <style>
 .rar-common{--r:#8a93a8}.rar-uncommon{--r:#39ff88}.rar-rare{--r:#3aa0ff}.rar-epic{--r:#b46bff}.rar-legendary{--r:#ffb02e}
@@ -717,20 +723,26 @@ const DECOY=[
   ['bait','Bait files','8088',[' .env ','[*key*]','  ``  '],'grabbed',''],
   ['es','Elasticsearch','9200',[' ____ ','(____)','(____)'],'notes & deletes','requests'],
   ['eth','Ethereum','8545',['  /\\  ',' <()> ','  \\/  '],'heists','calls'],
-  ['redis','Redis','6379',[' /--\\ ','|cube|',' \\--/ '],'tricks','commands'],
-  ['ollama','Ollama (free GPU)','11434',[' [GPU] ','|~~~~~|',' 0.5w/s'],'stolen prompts','requests'],
+  ['redis','Redis','6379',[' /--\\ ','|cube|',' \\--/ '],'tricks','commands']];
+const AITRAP=[
+  ['ollama','Free GPU (Ollama)','11434',[' [GPU] ','|~~~~~|',' 0.5w/s'],'stolen prompts','requests'],
+  ['gateway','Bait AI key','8088',[' sk-proj ','[*****]=>',' /v1/ x '],'key uses','requests'],
+  ['canary','Breadcrumbs','8088',[' . . . ',' ..>[!]','check-in'],'agents checked in',''],
+  ['burner','Token burner','8088',['  )  ) ',' (  (  ','[$$$$$]'],'steps burned',''],
+  ['agentbait','Agent manifests','8088',['llms.txt','mcp.json','openapi '],'API calls','reads'],
   ['vector','Vector DB','6333',[' {:::} ',' {:::} ',' \\___/ '],'dumps','requests'],
-  ['agentbait','AI-agent bait','8088',[' <[o]> ','{~LLM~}',' /|||\\ '],'agent actions','requests']];
+  ['aiop','AI at the keyboard','SHELL_PORT',[' [o o] ','-|LLM|-','  |_|  '],'agents spotted','']];
 const ROBOT=['  [=====]  ',' |[o] [o]| ',' |  ___  | ',' |_|LLM|_| ','  /|   |\\  '];
 const SKULL=['  .----.  ',' / x  x \\ ','|   /\\   |',' \\ |==| / ','  `----`  '];
 let DEC=null;
 const drawDecoys=()=>{
-  if(!DEC)return;$('decoyBox').hidden=false;
-  $('decoys').innerHTML=DECOY.map(([id,name,port,art,bigL,hitL])=>{
+  if(!DEC)return;$('decoyBox').hidden=false;$('aiBox').hidden=false;
+  const tiles=L=>L.map(([id,name,port,art,bigL,hitL])=>{
     const d=DEC[id]||{hits:0,big:0},hot=d.last&&Date.now()-Date.parse(d.last)<600000,off=!d.hits;
     const main=id==='maze'?`${it(DEC.mazePages||0)} <small>${bigL}</small>`:`${it(d.big)} <small>${bigL}</small>`;
-    const sub=(id==='maze'?`${it(d.hits)} log lines`:hitL?`${it(d.hits)} ${hitL}`:'')+(d.last?` · last ${ago(d.last)}`:' · waiting');
+    const sub=(id==='maze'?`${it(d.hits)} log lines`:id==='burner'&&d.extra?`deepest run ${it(d.extra)} steps`:hitL?`${it(d.hits)} ${hitL}`:'')+(d.last?` · last ${ago(d.last)}`:' · waiting');
     return `<div class="dc${hot?' hot':''}${off?' off':''}"><pre aria-hidden="true">${esc(art.join('\n'))}</pre><b><i></i>${esc(name)}</b><div class="n">${main}</div><div class="s">${sub}</div></div>`}).join('');
+  $('decoys').innerHTML=tiles(DECOY);$('aitraps').innerHTML=tiles(AITRAP);
 };
 const boot=()=>{
   let seen=false;try{seen=sessionStorage.getItem('atlas-boot')}catch{}
@@ -811,7 +823,7 @@ const demo=()=>{
   if(location.hash==='#public'){PUBLIC=true;for(const id of ['unlockRow','demoBox','bossBox'])$(id).hidden=true;$('credit').hidden=false;$('term').closest('.box').hidden=true;$('stat').textContent='Demo of the public page'}
   const ag=m=>new Date(now-m*60000).toISOString();
   DEC={mazePages:48210,ssh:{hits:1320,big:141,last:ag(2)},telnet:{hits:2210,big:388,last:ag(1)},mcp:{hits:9,big:9,last:ag(300)},maze:{hits:4821,big:0,last:ag(4)},
-    wp:{hits:960,big:860,last:ag(3)},ollama:{hits:410,big:37,last:ag(6)},vector:{hits:26,big:5,last:ag(200)},agentbait:{hits:214,big:96,last:ag(1)},bait:{hits:44,big:44,last:ag(25)},es:{hits:310,big:12,last:ag(90)},eth:{hits:120,big:3,last:ag(700)},redis:{hits:540,big:61,last:ag(8)}};
+    wp:{hits:960,big:860,last:ag(3)},ollama:{hits:410,big:37,last:ag(6)},vector:{hits:26,big:5,last:ag(200)},agentbait:{hits:61,big:23,last:ag(40)},gateway:{hits:19,big:7,last:ag(95)},canary:{hits:12,big:12,last:ag(1)},burner:{hits:388,big:388,extra:137,last:ag(1)},aiop:{hits:3,big:3,last:ag(16)},bait:{hits:44,big:44,last:ag(25)},es:{hits:310,big:12,last:ag(90)},eth:{hits:120,big:3,last:ag(700)},redis:{hits:540,big:61,last:ag(8)}};
   drawDecoys();
   drawBestiary();drawWall();drawBosses();
 

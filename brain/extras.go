@@ -386,6 +386,7 @@ func (b *brain) checkAIOperator(s *session, cmd string) {
 	p.Tags["aiop"] = true
 	b.reclassify(p)
 	b.game().AIOps++
+	b.decoy("aiop", true, 0)
 	b.toast("agent", "AI operator detected", fmt.Sprintf("An AI agent is driving the fake shell (%s)", orUnknown(p.Country)), 200)
 	b.addXP("bonus", 200)
 	b.checkAchievements()
