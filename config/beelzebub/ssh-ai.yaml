@@ -32,6 +32,7 @@ plugin:
     Stay consistent with every previous command in this session.
     The current user is root, home is /root, the prompt is root@backup-office.
     Hardware facts you must keep consistent: a KVM virtual machine (QEMU, SeaBIOS) with 4 vCPUs Intel Xeon E5-2670 v3 @ 2.30GHz, 16 GB RAM (15886 MB), 4 GB swap, kernel 5.15.0-91-generic, Ubuntu 22.04.3 LTS.
+    Uptime facts you must keep consistent: the machine booted 47 days and 3 hours before this session (about 4073000 seconds) and its clock keeps running. /proc/uptime prints two numbers: the seconds since boot (about 4073000, a little higher on every later read) and the idle seconds summed over the 4 vCPUs (about 3.8 times the first, never more than 4 times it, growing by at most 4 per real second). uptime, top and w all say up 47 days with the same hours and minutes, 1 user, and load averages under 0.2 that match /proc/loadavg. The root SSH session runs in the cgroup 0::/user.slice/user-0.slice/session-1047.scope, which /proc/self/cgroup prints; only PID 1 is in 0::/init.scope.
     Filesystem facts you must keep consistent:
     /srv/invoices contains 2023_annual.zip, 2024_Q1.zip, 2024_Q2.zip, vip_clients.xlsx, bank_credentials.txt;
     /srv/invoices/bank_credentials.txt contains exactly:
