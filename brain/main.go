@@ -183,6 +183,7 @@ type brain struct {
 
 	open     map[string]int
 	sessions map[string]*session
+	direct   map[string]*directCount // one-command SSH sessions per IP (ssh host cmd)
 	banned   map[string]bool
 	pushed   map[string]bool
 	geoQueue map[string]bool
@@ -614,6 +615,39 @@ func (b *brain) onTarpit(line string) {
 	}
 }
 
+type directCount struct {
+	n    int
+	last time.Time
+}
+
+// directCommand counts a command sent without a shell (ssh host 'cmd'): scanners send
+// each one on its own connection, so the per-session count never reaches the ban
+// threshold. Counted per IP; forgotten after an hour of quiet. Call with b.mu held.
+func (b *brain) directCommand(ip, cmd, proto string) {
+	b.wk.cmd(cmd)
+	if b.direct == nil {
+		b.direct = map[string]*directCount{}
+	}
+	now := time.Now()
+	d := b.direct[ip]
+	if d == nil || now.Sub(d.last) > time.Hour {
+		if len(b.direct) >= 5000 {
+			for k, v := range b.direct {
+				if now.Sub(v.last) > time.Hour {
+					delete(b.direct, k)
+				}
+			}
+		}
+		d = &directCount{}
+		b.direct[ip] = d
+	}
+	d.n++
+	d.last = now
+	if d.n == b.cfg.BanAfterCmds {
+		go b.banTrap(ip, fmt.Sprintf("%d direct commands to the fake shell", d.n), proto)
+	}
+}
+
 func (b *brain) onShell(line string) {
 	var j struct {
 		Event struct {
@@ -657,6 +691,7 @@ func (b *brain) onShell(line string) {
 		b.wk.hit(strings.ToLower(e.Protocol), ip, 0)
 		if e.Command != "" {
 			b.event(2, ip, "direct command: "+cut(e.Command, 90))
+			b.directCommand(ip, e.Command, strings.ToLower(e.Protocol))
 		} else {
 			if e.Protocol == "TELNET" {
 				b.event(2, ip, "logged into the fake router (Telnet)")

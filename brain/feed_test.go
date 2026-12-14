@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -105,4 +106,37 @@ func waitFor(t *testing.T, ok func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("condition not met")
+}
+
+func directLine(id, cmd string) string {
+	return `{"event":{"Protocol":"SSH","SourceIp":"5.5.5.5","Status":"Start","ID":"` + id + `","Command":"` + cmd + `","CommandOutput":"ok"}}`
+}
+
+func TestDirectCommandsBanAcrossSessions(t *testing.T) {
+	b := testBrain(t)
+	b.cfg.BanAfterCmds = 3
+	b.cfg.BanOnSessionEnd = true
+	for i, c := range []string{"uname -a", "hostname"} {
+		id := fmt.Sprint("d", i)
+		b.onShell(directLine(id, c))
+		b.onShell(`{"event":{"Protocol":"SSH","SourceIp":"5.5.5.5","Status":"End","ID":"` + id + `"}}`)
+	}
+	time.Sleep(50 * time.Millisecond)
+	b.mu.Lock()
+	early := b.wk.Bans
+	b.mu.Unlock()
+	if early != 0 {
+		t.Fatalf("banned after 2 direct commands, threshold 3")
+	}
+	b.onShell(directLine("d2", "cat /proc/cpuinfo"))
+	waitFor(t, func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.wk.Bans == 1 && b.wk.Traps["ssh"] != nil && b.wk.Traps["ssh"].Bans == 1
+	})
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.wk.Cmds["uname -a"] != 1 || b.wk.Cmds["cat /proc/cpuinfo"] != 1 {
+		t.Fatalf("direct commands missing from the weekly report: %v", b.wk.Cmds)
+	}
 }
