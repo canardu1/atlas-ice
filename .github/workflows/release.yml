@@ -30,7 +30,8 @@ jobs:
           go-version: stable
 
       - name: Read pinned upstream versions
-        run: cat versions.env >> "$GITHUB_ENV"
+        # GITHUB_ENV rejects comment lines: keep only KEY=value
+        run: grep -E '^[A-Z_][A-Z0-9_]*=' versions.env >> "$GITHUB_ENV"
 
       - name: Fetch upstream sources
         run: |
