@@ -109,6 +109,19 @@ class Env(unittest.TestCase):
         self.assertEqual(conf["AI_MODEL"], "", "the installer then picks the provider's default model")
         self.assertEqual(conf["AI_VALIDATE"], "")
 
+    def test_installer_does_not_end_applying_early(self):
+        # the installer writes the status near its end; while it runs for the dashboard that must not say "idle"
+        probe = os.path.join(self.tmp.name, "seen")
+        self.paths.install = [sys.executable, "-c", (
+            "import os, json, subprocess, sys;"
+            f"subprocess.run([sys.executable, {settings.__file__!r}, 'status'], env={{**os.environ, 'ATLAS_DATA': {self.data!r}, 'ATLAS_ETC': {self.etc!r}}});"
+            f"open({probe!r}, 'w').write(json.load(open(os.path.join({self.data!r}, 'settings.json')))['state'])")]
+        self.request({"BAN_AFTER_CMDS": "7"})
+        settings.apply(self.paths)
+        with open(probe) as f:
+            self.assertEqual(f.read(), "applying")
+        self.assertEqual(self.status()["state"], "idle")
+
     def test_installer_failure_is_reported(self):
         self.paths.install = [sys.executable, "-c", "import sys; sys.exit(3)"]
         self.request({"BAN_AFTER_CMDS": "7"})
