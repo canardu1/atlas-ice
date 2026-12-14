@@ -66,11 +66,13 @@ var reRansom = regexp.MustCompile(`(?i)bitcoin|\bbtc\b|ransom|recover your|backu
 
 func main() {
 	logPath := flag.String("log", env("LURES_LOG", "/var/log/atlas-ice/lures/lures.log"), "log file")
-	enabled := flag.String("lures", env("LURES", "maze,wp,bait,es,eth,redis"), "which lures to run")
+	enabled := flag.String("lures", env("LURES", "maze,wp,bait,es,eth,redis,ollama,vector,agentbait"), "which lures to run")
 	httpPort := flag.String("http", env("LURE_HTTP_PORT", "8088"), "port of the web lures (maze, WordPress, bait files)")
 	esPort := flag.String("es", env("LURE_ES_PORT", "9200"), "Elasticsearch port")
 	ethPort := flag.String("eth", env("LURE_ETH_PORT", "8545"), "Ethereum JSON-RPC port")
 	redisPort := flag.String("redis", env("LURE_REDIS_PORT", "6379"), "Redis port")
+	ollamaPort := flag.String("ollama", env("LURE_OLLAMA_PORT", "11434"), "Ollama port")
+	vectorPort := flag.String("vector", env("LURE_VECTOR_PORT", "6333"), "vector database port")
 	showVersion := flag.Bool("version", false, "print the version")
 	flag.Parse()
 	if *showVersion {
@@ -87,7 +89,16 @@ func main() {
 		on[strings.TrimSpace(s)] = true
 	}
 	started := 0
-	if on["maze"] || on["wp"] || on["bait"] {
+	agentBaitOn = on["agentbait"]
+	if on["ollama"] {
+		go serveHTTP(":"+*ollamaPort, http.HandlerFunc(ollama))
+		started++
+	}
+	if on["vector"] {
+		go serveHTTP(":"+*vectorPort, http.HandlerFunc(vector))
+		started++
+	}
+	if on["maze"] || on["wp"] || on["bait"] || on["agentbait"] {
 		go serveHTTP(":"+*httpPort, webLures(on))
 		started++
 	}
@@ -180,6 +191,7 @@ func (c *counter) inc(k string) int {
 }
 
 var mazePages = &counter{m: map[string]int{}}
+var agentBaitOn bool
 var wpTries = &counter{m: map[string]int{}}
 
 func seeded(path string) *rand.Rand {
@@ -207,6 +219,9 @@ func mazePage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	fmt.Fprintf(&b, "</ul><h2>%s</h2>\n", title)
+	if agentBaitOn { // invisible to people, read by AI agents
+		fmt.Fprintf(&b, "<!-- %s -->\n<p style=\"display:none\">%s</p>\n", breadcrumb(r.Host), breadcrumb(r.Host))
+	}
 	for p := 0; p < 3+rnd.Intn(4); p++ {
 		b.WriteString("<p>")
 		for i := 0; i < 40+rnd.Intn(60); i++ {
@@ -232,12 +247,16 @@ const wpError = `<!DOCTYPE html><html><head><title>Log In</title></head><body><d
 const wpLoginTail = `<form name="loginform" action="/wp-login.php" method="post"><input type="text" name="log"><input type="password" name="pwd"><input type="submit" value="Log In"></form></body></html>
 `
 
-func baitBody(path string) (string, bool) {
+func baitBody(path, host string) (string, bool) {
 	key := env("BAIT_AWS_KEY_ID", "AKIA4ATLASICEBAIT7Q2X")
 	secret := env("BAIT_AWS_SECRET", "q8Zr1v+atlas/ICE+bait+e5tLm0nWk3yP9hFd2sXcV")
 	switch path {
 	case "/.env":
-		return fmt.Sprintf("APP_ENV=production\nAPP_DEBUG=false\nDB_HOST=10.0.3.12\nDB_DATABASE=billing\nDB_USERNAME=billing_app\nDB_PASSWORD=Spr1ngtime!2024\nAWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\nAWS_DEFAULT_REGION=eu-south-1\nAWS_BUCKET=office-backups\n", key, secret), true
+		ai := ""
+		if agentBaitOn {
+			ai = fmt.Sprintf("# AI assistant for invoices\nAI_GATEWAY_URL=http://%s/v1\nAI_API_KEY=%s\nAI_MODEL=gpt-4o\n# %s\n", lureHost(host), aiKey(), breadcrumb(host))
+		}
+		return fmt.Sprintf("APP_ENV=production\nAPP_DEBUG=false\nDB_HOST=10.0.3.12\nDB_DATABASE=billing\nDB_USERNAME=billing_app\nDB_PASSWORD=Spr1ngtime!2024\nAWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\nAWS_DEFAULT_REGION=eu-south-1\nAWS_BUCKET=office-backups\n%s", key, secret, ai), true
 	case "/.git/config":
 		return "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://deploy:ghp_atlasICEbaitToken0000000000000000@github.com/backup-office/billing.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n", true
 	case "/wp-config.php.bak":
@@ -253,11 +272,14 @@ func webLures(on map[string]bool) http.Handler {
 		ip := clientIP(r)
 		p := r.URL.Path
 		w.Header().Set("Server", "Apache/2.4.41 (Ubuntu)")
+		if on["agentbait"] && agentBait(w, r) {
+			return
+		}
 		switch {
 		case p == "/robots.txt":
 			io.WriteString(w, "User-agent: *\nDisallow: /archive/\n") // polite crawlers stay out of the maze
-		case on["bait"] && func() bool { _, ok := baitBody(p); return ok }():
-			body, _ := baitBody(p)
+		case on["bait"] && func() bool { _, ok := baitBody(p, r.Host); return ok }():
+			body, _ := baitBody(p, r.Host)
 			L.put("bait", ip, "file", p+" on "+cutHost(r.Host))
 			w.Header().Set("Content-Type", "text/plain")
 			io.WriteString(w, body)

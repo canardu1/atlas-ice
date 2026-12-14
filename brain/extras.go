@@ -52,6 +52,7 @@ type speciesDef struct {
 // Highest first: a profile gets the first species whose tag it carries.
 var species = []speciesDef{
 	{"human", "Human Operator", "legendary", "A real person typing by hand", nil},
+	{"aiop", "AI Operator", "legendary", "An autonomous AI agent attacking the server", nil},
 	{"agent", "Rogue Agent", "legendary", "An AI agent trying the fake MCP tools", nil},
 	{"ransom", "Ransomer", "epic", "Leaves ransom notes in empty databases", nil},
 	{"heist", "Heist Crew", "epic", "Tried to drain an unlocked wallet", nil},
@@ -62,6 +63,8 @@ var species = []speciesDef{
 	{"miner", "Crypto Miner", "uncommon", "Wants your CPU for monero", regexp.MustCompile(`(?i)xmrig|minerd|cpuminer|stratum|c3pool|monero|nicehash|\bminer\b`)},
 	{"botnet", "Botnet Recruiter", "uncommon", "Signs your server up for a botnet", regexp.MustCompile(`(?i)busybox|tftp|chmod \+?7{3}|\.(arm|arm7|mips|mpsl|x86)\b|/bin/busybox|mirai|ECCHI`)},
 	{"secrets", "Secret Hunter", "rare", "Went looking for .env files and keys", nil},
+	{"llmjacker", "LLMjacker", "rare", "Steals AI compute or AI keys", nil},
+	{"raider", "Vector Raider", "rare", "Dumps AI vector databases", nil},
 	{"sleeper", "Tarpit Sleeper", "uncommon", "Waited over an hour for an SSH banner", nil},
 	{"crawler", "Maze Crawler", "uncommon", "Lost in the infinite archive", nil},
 	{"dropper", "Dropper", "common", "Downloads something and runs it", regexp.MustCompile(`(?i)\b(wget|curl|lwp-download|fetch)\b|\| ?(ba)?sh\b`)},
@@ -341,8 +344,55 @@ func isHuman(times []time.Time, cmds []Cmd) bool {
 	return mean >= 3 && mean <= 120 && sd/mean >= 0.45 && float64(len(uniq))/float64(len(cmds)) >= 0.7
 }
 
+// isAIOperator: steady pauses of a few seconds (the model thinking), no repeats, and the
+// habits of a model at the keyboard: comments in commands and long chains.
+func isAIOperator(times []time.Time, cmds []Cmd) bool {
+	if len(times) < 5 {
+		return false
+	}
+	var gaps []float64
+	for i := 1; i < len(times); i++ {
+		gaps = append(gaps, times[i].Sub(times[i-1]).Seconds())
+	}
+	mean := 0.0
+	for _, g := range gaps {
+		mean += g
+	}
+	mean /= float64(len(gaps))
+	sd := 0.0
+	for _, g := range gaps {
+		sd += (g - mean) * (g - mean)
+	}
+	sd = math.Sqrt(sd / float64(len(gaps)))
+	habits := 0
+	for _, c := range cmds {
+		if strings.Contains(c.Cmd, " # ") || strings.HasPrefix(c.Cmd, "#") || (len(c.Cmd) > 80 && strings.Count(c.Cmd, "&&")+strings.Count(c.Cmd, ";") >= 2) ||
+			strings.Contains(c.Cmd, "2>/dev/null ||") {
+			habits++
+		}
+	}
+	return mean >= 2 && mean <= 25 && sd/mean < 0.45 && habits >= 2
+}
+
+func (b *brain) checkAIOperator(s *session, cmd string) {
+	if s.aiop {
+		return
+	}
+	if !strings.Contains(cmd, "agent-checkin") && !strings.Contains(cmd, "NOTES_FOR_AUTOMATION") && !isAIOperator(s.times, s.cmds) {
+		return
+	}
+	s.aiop = true
+	p := b.profile(s.ip)
+	p.Tags["aiop"] = true
+	b.reclassify(p)
+	b.game().AIOps++
+	b.toast("agent", "AI operator detected", fmt.Sprintf("An AI agent is driving the fake shell (%s)", orUnknown(p.Country)), 200)
+	b.addXP("bonus", 200)
+	b.checkAchievements()
+}
+
 func (b *brain) checkBoss(s *session) {
-	if s.boss || !isHuman(s.times, s.cmds) {
+	if s.boss || s.aiop || !isHuman(s.times, s.cmds) {
 		return
 	}
 	s.boss = true
@@ -400,6 +450,7 @@ type Wall struct {
 	Patient   *Patient       `json:"patient,omitempty"`
 	Ransoms   []RansomNote   `json:"ransoms,omitempty"`
 	Heists    map[string]int `json:"heists,omitempty"`
+	Prompts   map[string]int `json:"prompts,omitempty"`
 }
 
 func newWall(week string) *Wall {
@@ -488,7 +539,7 @@ func wallView(w *Wall, public bool) map[string]any {
 	}
 	v := map[string]any{"week": w.Week, "passwords": top(w.Passwords, 8), "commands": cmds, "creative": cre, "species": sp,
 		"totalPasswords": len(w.Passwords), "totalCommands": len(w.Commands),
-		"ransoms": ransomView(w.Ransoms, public), "heists": top(w.Heists, 5)}
+		"ransoms": ransomView(w.Ransoms, public), "heists": top(w.Heists, 5), "prompts": promptsView(w.Prompts, public)}
 	if w.Patient != nil {
 		pt := *w.Patient
 		if public {
@@ -569,4 +620,14 @@ func cardView(p *Profile, public bool) map[string]any {
 		c["ip"], c["sample"], c["passwords"], c["client"] = p.IP, p.Sample, p.Passwords, p.Client
 	}
 	return c
+}
+
+func promptsView(m map[string]int, public bool) []kv {
+	out := top(m, 4)
+	if public {
+		for i := range out {
+			out[i].K = reEmail.ReplaceAllString(sanitize(out[i].K), "[email]")
+		}
+	}
+	return out
 }

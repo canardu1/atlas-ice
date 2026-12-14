@@ -154,6 +154,7 @@ type session struct {
 	cmds  []Cmd
 	times []time.Time
 	boss  bool
+	aiop  bool
 }
 
 type pending struct {
@@ -645,6 +646,7 @@ func (b *brain) onShell(line string) {
 		s.times = append(s.times, time.Now())
 		b.gameCommand(e.Command, e.CommandOutput)
 		b.bestCommand(ip, e.Command, reInjection.MatchString(e.Command) && strings.TrimSpace(e.CommandOutput) == "command not found")
+		b.checkAIOperator(s, e.Command)
 		b.checkBoss(s)
 		if s.boss {
 			b.addXP("shell", 5) // boss fights are worth double

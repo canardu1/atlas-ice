@@ -1,5 +1,5 @@
 [Unit]
-Description=ATLAS//ICE decoys (maze, WordPress, bait files, Elasticsearch, Ethereum, Redis)
+Description=ATLAS//ICE decoys (maze, WordPress, bait files, Elasticsearch, Ethereum, Redis, Ollama, vector DB, AI-agent bait)
 Documentation=https://github.com/canardu1/atlas-ice
 After=network-online.target
 Wants=network-online.target

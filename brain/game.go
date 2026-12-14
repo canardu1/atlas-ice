@@ -29,6 +29,9 @@ type Game struct {
 	Heists     int               `json:"heists"`
 	Agents     int               `json:"agents"`
 	MaxMaze    int               `json:"maxMaze"`
+	GPU        int               `json:"gpu"`
+	MaxBurn    int               `json:"maxBurn"`
+	AIOps      int               `json:"aiOps"`
 	Unlocked   map[string]string `json:"unlocked"` // achievement id -> date
 
 	TodayDay string         `json:"todayDay"`
@@ -128,6 +131,9 @@ var achievements = []achDef{
 	{"rabbit_hole", "Rabbit hole", "A crawler read 1,000 junk pages in the maze", 1000, func(g *Game) float64 { return float64(g.MaxMaze) }},
 	{"rogue_ai", "Rogue AI", "An AI agent called the fake MCP tools", 1, func(g *Game) float64 { return float64(g.Agents) }},
 	{"heist_foiled", "Heist foiled", "A bot tried to drain the fake wallet", 1, func(g *Game) float64 { return float64(g.Heists) }},
+	{"machine_spotted", "Machine spotted", "An AI agent attacking the server was unmasked", 1, func(g *Game) float64 { return float64(g.AIOps) }},
+	{"token_furnace", "Token furnace", "An AI agent went 25 steps down the token burner", 25, func(g *Game) float64 { return float64(g.MaxBurn) }},
+	{"gpu_heist", "GPU heist", "Someone tried to steal the fake GPU or the bait AI key", 1, func(g *Game) float64 { return float64(g.GPU) }},
 }
 
 // ---------- weekly challenges ----------

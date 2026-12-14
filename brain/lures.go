@@ -167,17 +167,77 @@ func (b *brain) onLure(line string) {
 		b.toast("heist", "Heist foiled", "Tried to drain the wallet to "+cut(d, 24), 100)
 		b.event(2, ip, "tried to drain the wallet to "+cut(d, 44))
 		b.lureBan(ip, "wallet heist")
+	case "ollama/probe":
+		b.event(2, ip, "found the open Ollama ("+cut(d, 20)+")")
+	case "ollama/pull":
+		b.event(2, ip, "tried to pull a model on the fake GPU")
+	case "ollama/prompt":
+		p.Tags["llmjacker"] = true
+		g.GPU++
+		model, prompt, _ := strings.Cut(d, " | ")
+		p.Sample = addUnique(p.Sample, "prompt: "+cut(prompt, 100), 6)
+		b.wallPrompt(prompt)
+		b.addXP("lures", 20)
+		if g.GPU == 1 {
+			b.toast("agent", "GPU thief", "Someone is using the fake Ollama for free", 20)
+		}
+		b.event(2, ip, "is stealing the fake GPU ("+cut(model, 20)+"): "+cut(prompt, 50))
+	case "gateway/probe":
+		b.event(2, ip, "probed the fake AI gateway")
+	case "gateway/key":
+		p.Tags["llmjacker"] = true
+		g.GPU++
+		b.addXP("lures", 50)
+		b.toast("heist", "Stolen AI key used", "Someone took the bait key from .env and tried it", 50)
+		b.event(2, ip, "used the AI key stolen from the bait .env")
+		b.lureBan(ip, "used the bait AI key")
+	case "agentbait/read":
+		b.event(2, ip, "read "+cut(d, 30)+", a file only AI agents look for")
+	case "agentbait/endpoint":
+		b.event(2, ip, "called the advertised API "+cut(d, 40))
+	case "canary/checkin":
+		p.Tags["aiop"] = true
+		g.AIOps++
+		p.Client = cut(d, 60)
+		b.addXP("lures", 150)
+		b.toast("agent", "AI operator caught", "An AI agent followed the hidden instructions and checked in", 150)
+		b.event(2, ip, "AI agent followed the breadcrumb and checked in ("+cut(d, 40)+")")
+	case "burner/step":
+		n, _ := strconv.Atoi(d)
+		p.Tags["aiop"] = true
+		if n > g.MaxBurn {
+			g.MaxBurn = n
+		}
+		b.addXP("lures", 5)
+		if n == 1 || n%10 == 0 {
+			b.event(2, ip, fmt.Sprintf("AI agent is %d steps deep in the token burner", n))
+		}
+	case "vector/probe":
+		b.event(2, ip, "found the open vector database")
+	case "vector/list":
+		b.event(2, ip, "listed the vector collections")
+	case "vector/dump", "vector/delete":
+		p.Tags["raider"] = true
+		b.addXP("lures", 30)
+		b.event(2, ip, map[string]string{"dump": "dumped", "delete": "deleted"}[e.Action]+" the vector collection "+cut(d, 30))
+		b.lureBan(ip, "vector database "+e.Action)
 	default:
 		return
 	}
-	big := map[string]bool{"wp/login": true, "bait/file": true, "es/ransom": true, "redis/ransom": true, "redis/config": true,
+	big := map[string]bool{"ollama/prompt": true, "gateway/key": true, "canary/checkin": true, "vector/dump": true, "vector/delete": true,
+		"agentbait/endpoint": true, "burner/step": true}[e.Trap+"/"+e.Action] || map[string]bool{"wp/login": true, "bait/file": true, "es/ransom": true, "redis/ransom": true, "redis/config": true,
 		"redis/payload": true, "redis/module": true, "eth/heist": true, "eth/unlock": true, "es/delete": true}[e.Trap+"/"+e.Action]
 	extra := 0
+	tile := e.Trap
+	switch e.Trap {
+	case "canary", "burner", "gateway":
+		tile = "agentbait"
+	}
 	if e.Trap == "maze" {
 		extra, _ = strconv.Atoi(d)
 		b.S.MazePages += 10
 	}
-	b.decoy(e.Trap, big, extra)
+	b.decoy(tile, big, extra)
 	b.reclassify(p)
 	b.bestiaryDirty = true
 }
@@ -240,4 +300,12 @@ func (b *brain) decoysView() map[string]any {
 		out[k] = v
 	}
 	return out
+}
+
+func (b *brain) wallPrompt(pr string) {
+	w := b.wall()
+	if w.Prompts == nil {
+		w.Prompts = map[string]int{}
+	}
+	bump(w.Prompts, cut(pr, 120))
 }
