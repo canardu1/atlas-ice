@@ -12,6 +12,34 @@ import (
 	"time"
 )
 
+// DecoyStat counts what happened in one decoy.
+type DecoyStat struct {
+	Hits  int    `json:"hits"`  // every logged interaction
+	Big   int    `json:"big"`   // the ones that matter: logins, notes, heists, tool calls...
+	Last  string `json:"last"`  // time of the latest interaction
+	Extra int    `json:"extra"` // decoy-specific: maze pages, bytes...
+}
+
+func (b *brain) decoy(id string, big bool, extra int) {
+	if b.S.Decoys == nil {
+		b.S.Decoys = map[string]*DecoyStat{}
+	}
+	d := b.S.Decoys[id]
+	if d == nil {
+		d = &DecoyStat{}
+		b.S.Decoys[id] = d
+	}
+	d.Hits++
+	if big {
+		d.Big++
+	}
+	if extra > d.Extra {
+		d.Extra = extra
+	}
+	d.Last = time.Now().UTC().Format(time.RFC3339)
+	b.decoysDirty = true
+}
+
 type RansomNote struct {
 	Where   string `json:"where"`
 	Note    string `json:"note"`
@@ -142,6 +170,14 @@ func (b *brain) onLure(line string) {
 	default:
 		return
 	}
+	big := map[string]bool{"wp/login": true, "bait/file": true, "es/ransom": true, "redis/ransom": true, "redis/config": true,
+		"redis/payload": true, "redis/module": true, "eth/heist": true, "eth/unlock": true, "es/delete": true}[e.Trap+"/"+e.Action]
+	extra := 0
+	if e.Trap == "maze" {
+		extra, _ = strconv.Atoi(d)
+		b.S.MazePages += 10
+	}
+	b.decoy(e.Trap, big, extra)
 	b.reclassify(p)
 	b.bestiaryDirty = true
 }
@@ -159,6 +195,7 @@ func (b *brain) onMCP(ip, call string) {
 	if g.Agents == 1 || p.Cmds == 1 {
 		b.toast("agent", "Rogue AI agent", "An agent is calling the fake tools: "+cut(tool, 30), 50)
 	}
+	b.decoy("mcp", true, 0)
 	b.event(2, ip, "AI agent called "+cut(tool, 30)+" "+cut(args, 50))
 	b.reclassify(p)
 	b.lureBan(ip, "AI agent on the fake MCP server")
@@ -193,6 +230,14 @@ func ransomView(list []RansomNote, public bool) []RansomNote {
 			n.Note = reEmail.ReplaceAllString(sanitize(n.Note), "[email]")
 		}
 		out = append(out, n)
+	}
+	return out
+}
+
+func (b *brain) decoysView() map[string]any {
+	out := map[string]any{"mazePages": b.S.MazePages}
+	for k, v := range b.S.Decoys {
+		out[k] = v
 	}
 	return out
 }

@@ -101,6 +101,8 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 
 Besides the tarpit and the AI shell, ATLAS//ICE runs a set of decoys. The installer asks which ones you want (all by default) and leaves out any whose port is already used by a real service: Plesk's MariaDB, a real Redis, and so on.
 
+![The decoys panel: each trap with its counters and a green light when it is busy](docs/images/decoys.png)
+
 | Decoy | Port | What bots find | What you get |
 |-------|------|----------------|--------------|
 | `maze` | 8088 `/archive/` | An endless directory listing for scrapers and AI crawlers that ignore `robots.txt`. Every page is generated on the fly and takes seconds to arrive | *Maze Crawler* cards, *Rabbit hole* achievement |
@@ -154,6 +156,10 @@ With a cloud model, a second call checks every command for prompt injection befo
 To switch later, run `sudo atlas-ice reconfigure`. Only the commands typed by attackers reach the provider: nothing from your server or your sites.
 
 ## The dashboard
+
+The dashboard is built like a terminal from a cyberpunk film: an ASCII banner, a short boot sequence on the first visit of a session (click or press a key to skip; it never plays with reduced motion turned on), ASCII sprites for every species and an ASCII skull when a boss shows up.
+
+![The boot sequence](docs/images/boot.png)
 
 It listens only on `127.0.0.1:8090` and asks for a password (`sudo atlas-ice password`).
 
@@ -220,7 +226,7 @@ Every attacker becomes a collectible card, with a generated name such as *Hungry
 | Uncommon | Crypto Miner, Botnet Recruiter, Tarpit Sleeper, Maze Crawler |
 | Common | Dropper, Recon Drone, Login Hammer, Password Sprayer, Door Knocker |
 
-An attacker that does several things counts for every species it shows; its card wears the rarest. Each new species earns XP, and finding 8 of the 19 unlocks *Zoologist*.
+An attacker that does several things counts for every species it shows; its card wears the rarest. Each new species earns XP, and finding 8 of the 18 unlocks *Zoologist*.
 
 Thousands of bots pass through every week, so the bestiary keeps counts, not every bot:
 
@@ -228,11 +234,13 @@ Thousands of bots pass through every week, so the bestiary keeps counts, not eve
 - **Latest cards**: the 24 most recent attackers that did something worth a card. The plain door knockers, the vast majority, only add to the count.
 - The brain keeps at most 300 cards, so memory and the state file stay small.
 
-![The bestiary: 19 species to discover, the trophy case and the latest attacker cards](docs/images/bestiary.png)
+![The bestiary: 18 species to discover, the trophy case and the latest attacker cards](docs/images/bestiary.png)
 
 ## Boss fights
 
 Scripts fire commands at a steady pace. People pause, think and change direction. When the brain sees that rhythm in the fake shell, a **boss** has arrived: an alarm sounds, the card becomes a legendary *Human Operator*, every command is worth double XP and the session is saved in the boss archive, where you can replay it.
+
+![The boss alert](docs/images/boss-alert.png)
 
 ![A boss fight replayed in the fake shell, and the boss archive](docs/images/boss.png)
 

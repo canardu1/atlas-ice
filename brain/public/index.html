@@ -16,6 +16,13 @@ h1,h2{font-weight:700;line-height:1.05;margin:0}
 .mono{font-family:"JetBrains Mono",monospace}
 .wrap{max-width:1240px;margin:0 auto;padding:0 16px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+body{counter-reset:sec}
+.box{position:relative}
+.box::before,.box::after{position:absolute;font:14px/1 "JetBrains Mono",monospace;color:var(--cy);opacity:.7;pointer-events:none}
+.box::before{content:"┌─";left:-1px;top:-1px}
+.box::after{content:"─┘";right:-1px;bottom:-1px}
+.box h2::before{counter-increment:sec;content:"//" counter(sec,decimal-leading-zero) " ";font:600 13px "JetBrains Mono",monospace;color:var(--dim);vertical-align:middle;margin-right:4px}
+.ascii{font:11px/1.15 "JetBrains Mono",monospace;white-space:pre;margin:0;color:var(--dim)}
 </style>
 </head>
 <body>
@@ -24,6 +31,12 @@ h1,h2{font-weight:700;line-height:1.05;margin:0}
 header{border-bottom:1px solid var(--line);background:linear-gradient(90deg,#ff2a5f22,#0000 40%)}
 header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-block:14px}
 .logo{font-size:clamp(26px,5vw,40px);letter-spacing:.02em}
+.banner{display:flex;gap:0;font:clamp(5px,.62vw,9px)/1.05 "JetBrains Mono",monospace;white-space:pre;margin:0;cursor:default}
+.banner b{font-weight:400;color:var(--rd);text-shadow:0 0 8px #ff2a5f88}
+.banner span{color:var(--cy);text-shadow:0 0 8px color-mix(in srgb,var(--cy) 55%,#0000)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media(min-width:760px){.logo{display:none}}
+@media(max-width:759px){.banner{display:none}}
 .logo b{color:var(--rd);text-shadow:0 0 14px #ff2a5f99}
 .logo span{color:var(--cy);text-shadow:0 0 14px #18f0ff88}
 .status{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--dim)}
@@ -41,6 +54,17 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 </style>
 <header><div class="wrap">
   <h1 class="logo glitch"><b>ATLAS</b><span>//ICE</span></h1>
+  <pre class="banner glitch" aria-hidden="true"><b> █████╗ ████████╗██╗      █████╗ ███████╗
+██╔══██╗╚══██╔══╝██║     ██╔══██╗██╔════╝
+███████║   ██║   ██║     ███████║███████╗
+██╔══██║   ██║   ██║     ██╔══██║╚════██║
+██║  ██║   ██║   ███████╗██║  ██║███████║
+╚═╝  ╚═╝   ╚═╝   ╚══════╝╚═╝  ╚═╝╚══════╝</b><span>    ██╗ ██╗██╗ ██████╗███████╗
+   ██╔╝██╔╝██║██╔════╝██╔════╝
+  ██╔╝██╔╝ ██║██║     █████╗  
+ ██╔╝██╔╝  ██║██║     ██╔══╝  
+██╔╝██╔╝   ██║╚██████╗███████╗
+╚═╝ ╚═╝    ╚═╝ ╚═════╝╚══════╝</span></pre>
   <div class="me">
     <div class="status"><i class="dot"></i><span id="stat">Connecting to node…</span></div>
     <div class="streak" id="streak" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg><span></span></div>
@@ -179,6 +203,25 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 </section>
 
 <style>
+.dcg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px}
+.dc{background:#0b0912;border:1px solid var(--line);padding:12px 14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;align-items:center}
+.dc pre{grid-row:span 3;color:var(--cy);font:11px/1.15 "JetBrains Mono",monospace;margin:0;white-space:pre}
+.dc.hot{border-color:var(--cy)}.dc.off{opacity:.45}
+.dc b{font-size:16px;display:flex;align-items:center;gap:8px}
+.dc b i{width:8px;height:8px;border-radius:50%;background:#3a2f58;flex:none}
+.dc.hot b i{background:#39ff88;box-shadow:0 0 8px #39ff88;animation:bl 1.4s infinite}
+.dc .n{font:600 20px "Chakra Petch",sans-serif;color:var(--ink)}
+.dc .n small{font-size:13px;color:var(--dim);font-weight:400}
+.dc .s{font-size:12px;color:var(--dim)}
+</style>
+<section class="wrap" id="decoyBox" hidden style="padding-bottom:16px">
+  <div class="box">
+    <div class="sub"><h2>Decoys <em>online</em></h2><span class="small">Everything here is fake. Bots don't know that.</span></div>
+    <div class="dcg" id="decoys"></div>
+  </div>
+</section>
+
+<style>
 .rar-common{--r:#8a93a8}.rar-uncommon{--r:#39ff88}.rar-rare{--r:#3aa0ff}.rar-epic{--r:#b46bff}.rar-legendary{--r:#ffb02e}
 .spg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:10px;margin-bottom:18px}
 .sp{display:flex;gap:10px;align-items:center;padding:10px;background:#0b0912;border:1px solid var(--line)}
@@ -200,6 +243,7 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .card code{display:block;font:12px "JetBrains Mono",monospace;color:#9fb3c8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .pw{color:var(--yl)}
 .empty{font-size:14px;color:var(--dim);padding:8px 0}
+.empty::before{content:"[ NO SIGNAL ] ";font:12px "JetBrains Mono",monospace;color:#3a2f58}
 .troph{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px;margin-bottom:18px}
 .troph .card{flex:none}
 .card .won{font-size:12px;color:var(--r)}
@@ -257,6 +301,12 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 .credit{max-width:1240px;margin:0 auto 28px;padding:0 16px;font-size:14px;color:var(--dim)}
 .credit a{color:var(--cy)}
 </style>
+<style>
+.endline{max-width:1240px;margin:8px auto 24px;padding:0 16px;color:#3a2f58;font:12px/1.2 "JetBrains Mono",monospace;white-space:pre;overflow:hidden}
+.endline span{color:var(--dim)}
+</style>
+<pre class="endline" aria-hidden="true">░▒▓████████████████████████████████████████████████████████████████████████████████████████████████▓▒░
+<span>  // ICE WALL HOLDING · ALL TRAPS ARMED · CONNECTION TERMINATED_</span></pre>
 <p class="credit" id="credit" hidden>Live from a real server. Every attack shown here hit a trap: nothing real was touched. Built with <a href="https://github.com/canardu1/atlas-ice">ATLAS//ICE</a>.</p>
 
 <style>
@@ -301,6 +351,13 @@ body.crt{filter:contrast(1.08) saturate(1.2)}
 body.crt::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:8;border-radius:32px;box-shadow:inset 0 0 140px #000,inset 0 0 0 6px #000;background:radial-gradient(ellipse at center,#0000 62%,#0008 100%)}
 </style>
 <div id="toast" aria-live="polite"></div>
+<style>
+#boot{position:fixed;inset:0;z-index:50;background:#030207;color:var(--cy);font:14px/1.5 "JetBrains Mono",monospace;padding:clamp(16px,5vw,60px);white-space:pre-wrap;cursor:pointer;transition:opacity .4s}
+#boot .ok{color:#39ff88}#boot .w{color:var(--yl)}#boot .r{color:var(--rd)}
+#boot.gone{opacity:0;pointer-events:none}
+</style>
+<div id="boot" hidden aria-hidden="true"></div>
+
 
 <style>
 details{margin-bottom:32px}
@@ -513,7 +570,7 @@ const toast=t=>{TQ.push(t);if(!tBusy)nextToast()};
 const nextToast=()=>{
   const t=TQ.shift(),box=$('toast');if(!t){tBusy=false;box.innerHTML='';return}
   tBusy=true;
-  box.innerHTML=`<div class="toast" style="--tc:${TC[t.kind]||'var(--yl)'}"><div class="hex">${svg(t.kind==='achievement'?IC.hourglass:t.kind==='level'?IC.first_blood:t.kind==='unlock'?IC.iron_curtain:IC.week_streak)}</div><div><small>${TL[t.kind]||''}</small><b>${esc(t.kind==='challenge'?t.text:t.title)}</b><span>${esc(t.kind==='challenge'?'':t.text)}${t.xp?` · +${it(t.xp)} XP`:''}</span></div></div>`;
+  box.innerHTML=t.kind==='boss'?`<div class="toast" style="--tc:var(--rd)"><pre class="ascii" style="color:var(--rd);font-size:12px" aria-hidden="true">${esc(SKULL.join('\n'))}</pre><div><small>!! ALERT !!</small><b>${esc(t.title)}</b><span>${esc(t.text)}${t.xp?` · +${it(t.xp)} XP`:''}</span></div></div>`:`<div class="toast" style="--tc:${TC[t.kind]||'var(--yl)'}"><div class="hex">${svg(t.kind==='achievement'?IC.hourglass:t.kind==='level'?IC.first_blood:t.kind==='unlock'?IC.iron_curtain:IC.week_streak)}</div><div><small>${TL[t.kind]||''}</small><b>${esc(t.kind==='challenge'?t.text:t.title)}</b><span>${esc(t.kind==='challenge'?'':t.text)}${t.xp?` · +${it(t.xp)} XP`:''}</span></div></div>`;
   if(t.kind==='boss'){beep(220,.3,'sawtooth',.06);setTimeout(()=>beep(180,.4,'sawtooth',.06),320)}
   else if(on('alarm')&&t.kind!=='unlock')beep(880,.12,'triangle',.05);
   setTimeout(nextToast,5200);
@@ -527,6 +584,7 @@ const dur=s=>s>=3600?(s/3600).toFixed(1)+' h':Math.round(s/60)+' min';
 const initials=n=>n.split(' ').map(w=>w[0]).join('').slice(0,2);
 const cardHTML=(c,extra='')=>`<article class="card rar-${c.rarity}">
     <div class="top"><b>${esc(c.name)}</b><span class="tag">${esc(c.rarity)}</span></div>
+    ${(sp=>sp?`<pre class="ascii" style="color:var(--r)" aria-hidden="true">${esc(sp.join('\n'))}</pre>`:'')(SPRITE[c.speciesId||((B&&B.species.find(x=>x.name===c.species))||{}).id])}
     <div class="meta">${esc(c.species)} · ${esc(c.country||'Unknown')} · <span class="mono">${esc(c.ip)}</span></div>
     <div class="stats"><div><strong>${c.tarpitSec?dur(c.tarpitSec):'–'}</strong>in tarpit</div><div><strong>${it(c.logins)}</strong>logins</div><div><strong>${it(c.cmds)}</strong>commands</div></div>
     ${PUBLIC?'':(c.passwords||[]).slice(0,2).map(p=>`<code class="pw">${esc(p)}</code>`).join('')}
@@ -635,7 +693,54 @@ const startTL=async record=>{
   };
 };
 $('tlPlay').addEventListener('click',()=>startTL(false));
+setInterval(()=>{if(DEC)drawDecoys()},60000);
 $('tlRec').addEventListener('click',()=>startTL(true));
+
+
+/* ---------- ASCII art ---------- */
+const SPRITE={
+  human:[' (o_O) ','/|_ _|\\','  / \\  '],agent:[' [=_=] ','-|[#]|-',' _| |_ '],ransom:[' _____ ','|PAY $|','|_____|'],
+  heist:['  /\\   ',' <()>  ','  \\/   '],prompt:[' ._._. ','<( : )>',' "ok?" '],eraser:[' ____  ','|####| ','\\____\\ '],
+  squatter:['  /\\   ',' /__\\  ',' |##|  '],thief:['  __   ',' (oo)  ',' /$$\\  '],secrets:[' .env  ','[*key*]','  ``   '],
+  miner:['  _/\\  ',' |XMR| ','  \\/   '],botnet:[' o-o-o ',' |\\|/| ',' o-o-o '],sleeper:[' (-_-) ',' Zz z  ','_|__|_ '],
+  crawler:[' /\\_/\\ ','(o . o)',' >~~~< '],dropper:['  |    ',' \\|/   ','  v .sh'],recon:[' (@ @) ','  |=|  ',' / | \\ '],
+  hammer:['  ___  ',' |___|=','   |   '],sprayer:[' :::: ',' |##|  ',' |__|  '],knocker:['  ___  ',' |[.]| ',' |_k_| ']};
+const DECOY=[
+  ['ssh','AI shell','SHELL_PORT',['>_____ ','|>_ AI|','|_____|'],'sessions','commands'],
+  ['telnet','IoT router','TELNET_PORT',[' ||||  ','[o o o]','[_____]'],'logins','commands'],
+  ['mcp','MCP server','MCP_PORT',[' [=_=] ','-|[#]|-',' _| |_ '],'tool calls',''],
+  ['maze','Infinite maze','8088',['|_ |_|','_| _ |','|__|_ '],'pages served','visits'],
+  ['wp','WordPress','8088',[' (W)  ','[****]',' 1B/s '],'guesses','requests'],
+  ['bait','Bait files','8088',[' .env ','[*key*]','  ``  '],'grabbed',''],
+  ['es','Elasticsearch','9200',[' ____ ','(____)','(____)'],'notes & deletes','requests'],
+  ['eth','Ethereum','8545',['  /\\  ',' <()> ','  \\/  '],'heists','calls'],
+  ['redis','Redis','6379',[' /--\\ ','|cube|',' \\--/ '],'tricks','commands']];
+const SKULL=['  .----.  ',' / x  x \\ ','|   /\\   |',' \\ |==| / ','  `----`  '];
+let DEC=null;
+const drawDecoys=()=>{
+  if(!DEC)return;$('decoyBox').hidden=false;
+  $('decoys').innerHTML=DECOY.map(([id,name,port,art,bigL,hitL])=>{
+    const d=DEC[id]||{hits:0,big:0},hot=d.last&&Date.now()-Date.parse(d.last)<600000,off=!d.hits;
+    const main=id==='maze'?`${it(DEC.mazePages||0)} <small>${bigL}</small>`:`${it(d.big)} <small>${bigL}</small>`;
+    const sub=(id==='maze'?`${it(d.hits)} log lines`:hitL?`${it(d.hits)} ${hitL}`:'')+(d.last?` · last ${ago(d.last)}`:' · waiting');
+    return `<div class="dc${hot?' hot':''}${off?' off':''}"><pre aria-hidden="true">${esc(art.join('\n'))}</pre><b><i></i>${esc(name)}</b><div class="n">${main}</div><div class="s">${sub}</div></div>`}).join('');
+};
+const boot=()=>{
+  let seen=false;try{seen=sessionStorage.getItem('atlas-boot')}catch{}
+  if(seen||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  try{sessionStorage.setItem('atlas-boot','1')}catch{}
+  const el=$('boot');el.hidden=false;
+  const L=[['ATLAS//ICE · intrusion countermeasures\n',''],['> loading ice.core ............... ','','[ OK ]','ok'],['> arming tarpit (quicksand) ...... ','','[ OK ]','ok'],
+    ['> deploying decoys ............... ','','[ OK ]','ok'],['> waking the AI shell ............. ','','[ OK ]','ok'],['> syncing community blocklist .... ','','[ OK ]','ok'],
+    ['> scanning for intruders .......... ','','[ HOSTILES DETECTED ]','r'],['\n> welcome back, operator_','w']];
+  let i=0,stop=false;const end=()=>{if(stop)return;stop=true;el.classList.add('gone');setTimeout(()=>el.hidden=true,450)};
+  el.addEventListener('click',end);addEventListener('keydown',end,{once:true});
+  const step=()=>{if(stop)return;if(i>=L.length){setTimeout(end,500);return}
+    const [t,c,ok,okc]=L[i++];const s=document.createElement('span');if(c)s.className=c;s.textContent=t;el.append(s);
+    if(ok){const o=document.createElement('span');o.className=okc;o.textContent=ok+'\n';setTimeout(()=>{el.append(o);step()},120)}else setTimeout(step,160)};
+  step();
+};
+boot();
 
 /* ---------- live o demo ---------- */
 const demo=()=>{
@@ -693,9 +798,14 @@ const demo=()=>{
     heists:[['0x8f2a6b91c04e7d35a2b4f0c1e9d8a7b6c5d4e3f2',3],['0x1d9c0e44bbf2a7c03e5f6d7a8b9c0d1e2f3a4b5c',1]].map(([k,n])=>({k,n}))},last:null};
   BOSSES=[{name:'Grumpy Human Operator #217',country:'Romania',ip:'185.12.x.x',secs:1260,date:new Date(now-864e5).toISOString(),cmds:[{cmd:'ls -la',out:'total 32\ndrwx------ 5 root root 4096 .\n-rw-r--r-- 1 root root  220 notes.txt'},{cmd:'cat notes.txt',out:'remember: backup key in /root/.ssh'},{cmd:'ls /root/.ssh',out:'authorized_keys  id_rsa  known_hosts'},{cmd:'ssh -i /root/.ssh/id_rsa backup@10.0.0.4',out:'ssh: connect to host 10.0.0.4 port 22: Connection timed out'}]}];
   if(location.hash==='#public'){PUBLIC=true;for(const id of ['unlockRow','demoBox','bossBox'])$(id).hidden=true;$('credit').hidden=false;$('term').closest('.box').hidden=true;$('stat').textContent='Demo of the public page'}
+  const ag=m=>new Date(now-m*60000).toISOString();
+  DEC={mazePages:48210,ssh:{hits:1320,big:141,last:ag(2)},telnet:{hits:2210,big:388,last:ag(1)},mcp:{hits:9,big:9,last:ag(300)},maze:{hits:4821,big:0,last:ag(4)},
+    wp:{hits:960,big:860,last:ag(3)},bait:{hits:44,big:44,last:ag(25)},es:{hits:310,big:12,last:ag(90)},eth:{hits:120,big:3,last:ag(700)},redis:{hits:540,big:61,last:ag(8)}};
+  drawDecoys();
   drawBestiary();drawWall();drawBosses();
 
   setTimeout(()=>toast({kind:'achievement',title:'Hourglass',text:'A bot stayed in the tarpit for 6 h 14 min',xp:150}),2500);
+  setTimeout(()=>toast({kind:'boss',title:'Boss encountered',text:'A human is typing in the fake shell (Romania)',xp:300}),9000);
 
   const fire=e=>{if(e.stage===1){S.now=Math.min(99,S.now+1);S.seconds+=600+Math.random()*3000;gain('tarpit',Math.random()*40|0)}if(e.stage===2){gain('shell',5);if(/got into/.test(e.msg))S.ai++}if(e.stage===3){S.bans++;S.now=Math.max(0,S.now-1);gain('bans',25)}onEvent(e,true);drawGame()};
   const tick=()=>{const r=Math.random();fire(mk({stage:r<.6?1:r<.85?2:3}));setTimeout(tick,900+Math.random()*1800)};
@@ -721,7 +831,7 @@ const live=st=>{
   PUBLIC=!!st.public;
   if(PUBLIC){for(const id of ['unlockRow','demoBox'])$(id).hidden=true;$('credit').hidden=false;$('term').closest('.box').hidden=true;
     $('note').textContent='A real server, live. Every attack shown here hit a trap.'}
-  B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];drawBestiary();drawWall();drawBosses();
+  B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];DEC=st.decoys||null;drawBestiary();drawWall();drawBosses();drawDecoys();
   setReplay(S.replay,S.replayIp);if(!S.replay||!S.replay.length)play();
   const es=new EventSource('api/events');
   es.addEventListener('ev',m=>{const d=JSON.parse(m.data);Object.assign(S,{now:d.now,seconds:d.seconds,bans:d.bans,ai:d.ai,community:d.community});onEvent(d.ev,true)});
@@ -729,6 +839,7 @@ const live=st=>{
   es.addEventListener('game',m=>{G=JSON.parse(m.data);drawGame();if(PUBLIC)$('unlockRow').hidden=true});
   es.addEventListener('bestiary',m=>{B=JSON.parse(m.data);drawBestiary()});
   es.addEventListener('wall',m=>{WALLS=JSON.parse(m.data);drawWall()});
+  es.addEventListener('decoys',m=>{DEC=JSON.parse(m.data);drawDecoys()});
   es.addEventListener('bosses',m=>{BOSSES=JSON.parse(m.data)||[];drawBosses()});
   es.addEventListener('toast',m=>toast(JSON.parse(m.data)));
   es.addEventListener('replay',m=>{const d=JSON.parse(m.data);setReplay(d.replay,d.ip)});

@@ -138,6 +138,8 @@ type State struct {
 	Wall      *Wall                   `json:"wall,omitempty"`
 	LastWall  *Wall                   `json:"lastWall,omitempty"`
 	Trophies  map[string]*Trophy      `json:"trophies,omitempty"`
+	Decoys    map[string]*DecoyStat   `json:"decoys,omitempty"`
+	MazePages int                     `json:"mazePages,omitempty"`
 }
 
 type Geo struct {
@@ -184,6 +186,7 @@ type brain struct {
 	tl            []tlPoint
 	gameDirty     bool
 	bestiaryDirty bool
+	decoysDirty   bool
 	wallDirty     bool
 }
 
@@ -616,6 +619,7 @@ func (b *brain) onShell(line string) {
 		}
 	case "Start":
 		b.S.AI++
+		b.decoy(strings.ToLower(e.Protocol), true, 0)
 		b.sessions[e.ID] = &session{ip: ip}
 		if e.Command != "" {
 			b.event(2, ip, "direct command: "+cut(e.Command, 90))
@@ -637,6 +641,7 @@ func (b *brain) onShell(line string) {
 			out = out[:1200]
 		}
 		s.cmds = append(s.cmds, Cmd{Cmd: cut(e.Command, 200), Out: out})
+		b.decoy(strings.ToLower(e.Protocol), false, 0)
 		s.times = append(s.times, time.Now())
 		b.gameCommand(e.Command, e.CommandOutput)
 		b.bestCommand(ip, e.Command, reInjection.MatchString(e.Command) && strings.TrimSpace(e.CommandOutput) == "command not found")
@@ -881,7 +886,8 @@ func (b *brain) routes() http.Handler {
 				"seconds": b.S.Seconds, "bans": b.S.Bans, "ai": b.S.AI, "stages": b.S.Stages,
 				"countries": b.S.Countries, "community": b.S.Community, "now": b.nowOpen(), "version": version,
 				"game": b.gameView(), "bestiary": b.bestiaryView(public), "walls": b.wallsView(public), "public": public,
-				"home": map[string]any{"lat": b.cfg.HomeLat, "lon": b.cfg.HomeLon, "name": b.cfg.NodeName},
+				"decoys": b.decoysView(),
+				"home":   map[string]any{"lat": b.cfg.HomeLat, "lon": b.cfg.HomeLon, "name": b.cfg.NodeName},
 			}
 			if public {
 				feed := make([]Event, len(b.S.Feed))
@@ -1021,6 +1027,10 @@ func main() {
 		if b.bestiaryDirty {
 			b.bestiaryDirty = false
 			b.broadcast("bestiary", b.bestiaryView(false), b.bestiaryView(true))
+		}
+		if b.decoysDirty {
+			b.decoysDirty = false
+			b.broadcast("decoys", b.decoysView(), b.decoysView())
 		}
 		if b.wallDirty {
 			b.wallDirty = false
