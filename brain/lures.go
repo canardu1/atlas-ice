@@ -52,10 +52,9 @@ var reMinerImage = regexp.MustCompile(`(?i)xmrig|miner|monero|xmr|stratum|kinsin
 
 var reEmail = regexp.MustCompile(`[\w.+-]+@[\w-]+\.[\w.-]+`)
 
-func (b *brain) lureBan(ip, reason string) {
+func (b *brain) lureBan(trap, ip, reason string) {
 	if b.cfg.LureBan {
-		b.wk.trapBan(b.lureTrap)
-		go b.ban(ip, reason)
+		go b.banTrap(ip, reason, trap)
 	}
 }
 
@@ -74,7 +73,6 @@ func (b *brain) onLure(line string) {
 		b.wk.miss(e.Detail) // statistics only: no card, no feed, no XP
 		return
 	}
-	b.lureTrap = e.Trap
 	b.wk.hit(e.Trap, ip, 0)
 	b.weekLure(e.Trap+"/"+e.Action, e.Detail)
 	b.rollDay(time.Now())
@@ -118,14 +116,14 @@ func (b *brain) onLure(line string) {
 		b.addXP("lures", 2)
 		b.event(2, ip, "WordPress login "+cut(parts[0], 50)+" · answered one byte a second")
 		if tries >= 10 {
-			b.lureBan(ip, "WordPress brute force")
+			b.lureBan(e.Trap, ip, "WordPress brute force")
 		}
 	case "bait/file":
 		p.Tags["secrets"] = true
 		p.Sample = addUnique(p.Sample, "GET "+cut(d, 100), 6)
 		b.addXP("lures", 25)
 		b.event(2, ip, "grabbed the bait "+cut(d, 70))
-		b.lureBan(ip, "took a bait file")
+		b.lureBan(e.Trap, ip, "took a bait file")
 	case "es/probe":
 		b.event(2, ip, "found the open Elasticsearch")
 	case "es/list":
@@ -142,7 +140,7 @@ func (b *brain) onLure(line string) {
 		b.addXP("lures", 100)
 		b.toast("ransom", "Ransom note collected", fmt.Sprintf("Left in %s from %s", where, orUnknown(p.Country)), 100)
 		b.event(2, ip, "left a ransom note in "+where)
-		b.lureBan(ip, "ransom note")
+		b.lureBan(e.Trap, ip, "ransom note")
 	case "redis/connect":
 		b.event(2, ip, "found the open Redis")
 	case "redis/config":
@@ -150,7 +148,7 @@ func (b *brain) onLure(line string) {
 		p.Sample = addUnique(p.Sample, "CONFIG SET "+cut(d, 90), 6)
 		b.addXP("lures", 10)
 		b.event(2, ip, "tried the Redis cron trick: CONFIG SET "+cut(d, 50))
-		b.lureBan(ip, "Redis CONFIG SET")
+		b.lureBan(e.Trap, ip, "Redis CONFIG SET")
 	case "redis/payload":
 		p.Tags["squatter"] = true
 		b.event(2, ip, "planted a payload in Redis")
@@ -159,7 +157,7 @@ func (b *brain) onLure(line string) {
 	case "redis/module":
 		p.Tags["botnet"] = true
 		b.event(2, ip, "tried to load a rogue Redis module")
-		b.lureBan(ip, "Redis module")
+		b.lureBan(e.Trap, ip, "Redis module")
 	case "redis/cmd":
 		p.Cmds++
 		p.Sample = addUnique(p.Sample, "redis> "+cut(d, 100), 6)
@@ -178,7 +176,7 @@ func (b *brain) onLure(line string) {
 		b.addXP("lures", 100)
 		b.toast("heist", "Heist foiled", "Tried to drain the wallet to "+cut(d, 24), 100)
 		b.event(2, ip, "tried to drain the wallet to "+cut(d, 44))
-		b.lureBan(ip, "wallet heist")
+		b.lureBan(e.Trap, ip, "wallet heist")
 	case "ollama/probe":
 		b.event(2, ip, "found the open Ollama ("+cut(d, 20)+")")
 	case "ollama/pull":
@@ -202,7 +200,7 @@ func (b *brain) onLure(line string) {
 		b.addXP("lures", 50)
 		b.toast("heist", "Stolen AI key used", "Someone took the bait key from .env and tried it", 50)
 		b.event(2, ip, "used the AI key stolen from the bait .env")
-		b.lureBan(ip, "used the bait AI key")
+		b.lureBan(e.Trap, ip, "used the bait AI key")
 	case "agentbait/read":
 		b.event(2, ip, "read "+cut(d, 30)+", a file only AI agents look for")
 	case "agentbait/endpoint":
@@ -276,7 +274,7 @@ func (b *brain) onLure(line string) {
 		}
 		b.event(2, ip, msg)
 		b.checkAchievements()
-		b.lureBan(ip, "Docker API abuse")
+		b.lureBan(e.Trap, ip, "Docker API abuse")
 	case "docker/start":
 		b.event(2, ip, "started its container on the fake Docker: nothing will run")
 	case "docker/exec":
@@ -294,7 +292,7 @@ func (b *brain) onLure(line string) {
 		p.Tags["raider"] = true
 		b.addXP("lures", 30)
 		b.event(2, ip, map[string]string{"dump": "dumped", "delete": "deleted"}[e.Action]+" the vector collection "+cut(d, 30))
-		b.lureBan(ip, "vector database "+e.Action)
+		b.lureBan(e.Trap, ip, "vector database "+e.Action)
 	default:
 		return
 	}
@@ -333,7 +331,7 @@ func (b *brain) onMCP(ip, call string) {
 	b.decoy("mcp", true, 0)
 	b.event(2, ip, "AI agent called "+cut(tool, 30)+" "+cut(args, 50))
 	b.reclassify(p)
-	b.lureBan(ip, "AI agent on the fake MCP server")
+	b.lureBan("mcp", ip, "AI agent on the fake MCP server")
 }
 
 // ---------- wall of shame additions ----------

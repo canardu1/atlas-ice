@@ -204,7 +204,6 @@ type brain struct {
 	wallDirty     bool
 	families      []*Family
 	familiesJSON  string
-	lureTrap      string
 	wk            *Week
 	prevWk        *Week
 	seen          Seen
@@ -697,7 +696,7 @@ func (b *brain) onShell(line string) {
 		}
 		b.event(2, ip, prompt+cut(e.Command, 90))
 		if len(s.cmds) >= b.cfg.BanAfterCmds {
-			go b.ban(ip, fmt.Sprintf("%d commands in the fake shell", len(s.cmds)))
+			go b.banTrap(ip, fmt.Sprintf("%d commands in the fake shell", len(s.cmds)), strings.ToLower(e.Protocol))
 		}
 	case "End":
 		s := b.sessions[e.ID]
@@ -718,7 +717,7 @@ func (b *brain) onShell(line string) {
 			b.S.Replay, b.S.ReplayIP = r, ip
 			b.send("replay", map[string]any{"replay": r, "ip": ip})
 			if b.cfg.BanOnSessionEnd {
-				go b.ban(ip, "fake shell session ended")
+				go b.banTrap(ip, "fake shell session ended", strings.ToLower(e.Protocol))
 			}
 		}
 	}
@@ -778,7 +777,11 @@ func (b *brain) login() (string, error) {
 	return j.Token, nil
 }
 
-func (b *brain) ban(ip, reason string) {
+func (b *brain) ban(ip, reason string) { b.banTrap(ip, reason, "") }
+
+// banTrap bans ip and, the first time only, counts the ban for the weekly report
+// (on trap, when known).
+func (b *brain) banTrap(ip, reason, trap string) {
 	b.mu.Lock()
 	if ip == "" || b.pushed[ip] || b.allowed(ip) {
 		b.mu.Unlock()
@@ -786,6 +789,7 @@ func (b *brain) ban(ip, reason string) {
 	}
 	b.pushed[ip] = true
 	b.wk.Bans++
+	b.wk.trapBan(trap)
 	b.mu.Unlock()
 	if b.cfg.CSMachinePW == "" {
 		log.Printf("ban skipped (no CS_MACHINE_PASSWORD): %s", ip)

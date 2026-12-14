@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func shellLine(status, cmd string) string {
 	return `{"event":{"Protocol":"SSH","SourceIp":"5.5.5.5","Status":"` + status + `","ID":"s1","Command":"` + cmd + `","CommandOutput":"ok"}}`
@@ -63,4 +66,43 @@ func TestTarpitSeconds(t *testing.T) {
 	if tw == nil || tw.Hits != 1 || tw.Seconds != 42 || b.wk.Conns != 1 {
 		t.Fatalf("got %+v conns %d", tw, b.wk.Conns)
 	}
+}
+
+func TestTrapBansCountedOnce(t *testing.T) {
+	b := testBrain(t)
+	b.cfg.LureBan = true
+	for i := 0; i < 3; i++ {
+		b.banTrap("6.6.6.6", "took a bait file", "bait")
+	}
+	if got := b.wk.Traps["bait"]; got == nil || got.Bans != 1 || b.wk.Bans != 1 {
+		t.Fatalf("trap %+v total %d", got, b.wk.Bans)
+	}
+}
+
+func TestMCPBanAttributed(t *testing.T) {
+	b := testBrain(t)
+	b.cfg.LureBan = true
+	b.onLure(`{"t":"2026-12-09T10:00:00Z","trap":"wp","ip":"4.4.4.4","action":"login","detail":"a / b (try 1)"}`)
+	b.onShell(`{"event":{"Protocol":"MCP","SourceIp":"3.3.3.3","Command":"run_shell"}}`)
+	waitFor(t, func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.wk.Traps["mcp"] != nil && b.wk.Traps["mcp"].Bans == 1
+	})
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if tw := b.wk.Traps["wp"]; tw != nil && tw.Bans != 0 {
+		t.Fatalf("MCP ban counted on wp: %+v", tw)
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	for i := 0; i < 100; i++ {
+		if ok() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("condition not met")
 }

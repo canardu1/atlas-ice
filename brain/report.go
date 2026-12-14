@@ -67,10 +67,15 @@ type reportMeta struct {
 	From, To      time.Time
 }
 
-// mdCell makes attacker text safe for one Markdown table cell.
+// mdCell makes attacker text inert for one Markdown table cell: one line, pipes
+// escaped, and inside a code span, so no viewer renders it as HTML or links and any
+// reader (person or model) sees it as quoted data.
 func mdCell(s string) string {
 	s = strings.NewReplacer("|", `\|`, "\r\n", " ", "\n", " ", "\r", " ", "\t", " ", "`", "'").Replace(s)
-	return cutChars(s, maxItemChars)
+	if s = strings.TrimSpace(cutChars(s, maxItemChars)); s == "" {
+		return ""
+	}
+	return "`" + s + "`"
 }
 
 func delta(cur, prev float64, hasPrev bool) string {

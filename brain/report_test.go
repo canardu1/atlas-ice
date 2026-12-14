@@ -24,8 +24,14 @@ func section(md, title string) string {
 }
 
 func TestMdCell(t *testing.T) {
-	if got := mdCell("a|b\nc`d"); got != `a\|b c'd` {
+	if got := mdCell("a|b\nc`d"); got != "`a\\|b c'd`" {
 		t.Fatalf("got %q", got)
+	}
+	if got := mdCell("<img src=x>"); got != "`<img src=x>`" {
+		t.Fatalf("raw HTML not fenced: %q", got)
+	}
+	if got := mdCell("  "); got != "" {
+		t.Fatalf("empty cell: %q", got)
 	}
 }
 
