@@ -200,6 +200,7 @@ type brain struct {
 	wallDirty     bool
 	families      []*Family
 	familiesJSON  string
+	wk            *Week
 }
 
 func newBrain(cfg config) *brain {
@@ -213,6 +214,7 @@ func newBrain(cfg config) *brain {
 	readJSON(filepath.Join(cfg.DataDir, "state.json"), &b.S)
 	readJSON(filepath.Join(cfg.DataDir, "geo.json"), &b.geo)
 	b.tlLoad()
+	b.weekLoad()
 	if b.S.Countries == nil {
 		b.S.Countries = map[string]*Country{}
 	}
@@ -243,6 +245,7 @@ func (b *brain) save() {
 	writeJSON(filepath.Join(b.cfg.DataDir, "state.json"), b.S)
 	writeJSON(filepath.Join(b.cfg.DataDir, "geo.json"), b.geo)
 	b.tlSave()
+	b.weekSave()
 }
 
 func (b *brain) nowOpen() int {
