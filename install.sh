@@ -355,10 +355,13 @@ else
 fi
 rm -f "$ETC/beelzebub/services/"*.yaml
 sed -E "s|^address: .*|address: \":$SHELL_PORT\"|" "$ACTIVE" > "$ETC/beelzebub/services/ssh.yaml"
-# telnet.yaml from before v1.7.2 answered with a literal "$1", a honeypot tell: replace it, keep a copy
-if grep -q 'handler: "sh: \$1: not found"' "$ETC/beelzebub/telnet.yaml" 2>/dev/null; then
-  cp -a "$ETC/beelzebub/telnet.yaml" "$ETC/beelzebub/telnet.yaml.pre-v1.7.2"
-  install -m 640 -g "$SVC_USER" "$SRC/config/beelzebub/telnet.yaml" "$ETC/beelzebub/telnet.yaml"
+# Older telnet.yaml files give bots a honeypot tell: a literal "$1" (before v1.7.2) or busybox
+# replies without the applet name (v1.7.2). Replace such a copy, and keep it alongside.
+TY="$ETC/beelzebub/telnet.yaml"
+if [ -f "$TY" ] && { grep -q 'handler: "sh: \$1: not found"' "$TY" \
+     || { grep -q 'handler: "applet not found"' "$TY" && ! grep -q 'MIRAI: applet not found' "$TY"; }; }; then
+  cp -a "$TY" "$TY.pre-v1.7.3"
+  install -m 640 -g "$SVC_USER" "$SRC/config/beelzebub/telnet.yaml" "$TY"
 fi
 for f in telnet mcp; do
   [ -f "$ETC/beelzebub/$f.yaml" ] || install -m 640 -g "$SVC_USER" "$SRC/config/beelzebub/$f.yaml" "$ETC/beelzebub/$f.yaml"
