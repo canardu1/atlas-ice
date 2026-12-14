@@ -11,8 +11,20 @@ deadlineTimeoutSeconds: 120
 commands:
   - regex: "^(enable|system|shell|sh|linuxshell)$"
     handler: ""
-  - regex: "^/bin/busybox (\\S+)$"
-    handler: "$1: applet not found"
+  # Beelzebub replies are fixed text: "$1" is not replaced by the match, so no reply may contain it.
+  # Bots check that the shell answers with "echo <word>": echo back the words they use most.
+  - regex: "^echo -?e? ?[\"']?SHELL_TEST[\"']?$"
+    handler: "SHELL_TEST"
+  - regex: "^echo -?e? ?[\"']?(ok|OK)[\"']?$"
+    handler: "ok"
+  - regex: "^echo -?e? ?[\"']?1[\"']?$"
+    handler: "1"
+  - regex: "^echo -?e? ?[\"']?hello[\"']?$"
+    handler: "hello"
+  - regex: "^echo( .*)?$"
+    handler: ""
+  - regex: "^/bin/busybox( \\S+)?$"
+    handler: "applet not found"
   - regex: "^(cat /proc/cpuinfo|uname -m)$"
     handler: "mips"
   - regex: "^cat /proc/mounts$"
@@ -22,4 +34,4 @@ commands:
   - regex: "^(wget|tftp|curl) .*$"
     handler: "Connecting to 0.0.0.0 ... connection timed out"
   - regex: "^(.+)$"
-    handler: "sh: $1: not found"
+    handler: "sh: not found"

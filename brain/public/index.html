@@ -640,8 +640,9 @@ const drawLive=()=>{
   }
   drawHead();
   const cur=LIVES.find(x=>x.id===SEL);term.textContent='';
-  for(const {cmd,out} of cur.cmds){term.append(span('p','root@backup-office:~# '),span('c',cmd+'\n'),span('o',(out||'')+(out?'\n':'')))}
-  if(!cur.oneOff)term.append(span('p','root@backup-office:~# '),span('cur','█'));
+  const PR=cur.proto==='telnet'?'router# ':'root@backup-office:~# ';
+  for(const {cmd,out} of cur.cmds){term.append(span('p',PR),span('c',cmd+'\n'),span('o',(out||'')+(out?'\n':'')))}
+  if(!cur.oneOff)term.append(span('p',PR),span('cur','█'));
   term.scrollTop=term.scrollHeight;
 };
 document.addEventListener('click',e=>{const t=e.target.closest('[data-live]');if(t){SEL=t.dataset.live;drawLive()}});

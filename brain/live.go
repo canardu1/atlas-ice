@@ -23,6 +23,7 @@ type LiveSession struct {
 	Cmds    []Cmd    `json:"cmds"`
 	OneOff  bool     `json:"oneOff,omitempty"`
 	Intents []string `json:"intents"`
+	Proto   string   `json:"proto,omitempty"`
 }
 
 type ReplayInfo struct {
@@ -76,7 +77,7 @@ func (b *brain) liveView() []LiveSession {
 			last = s.times[n-1]
 		}
 		out = append(out, LiveSession{ID: id, IP: s.ip, Country: c, CC: cc, Client: b.clientOf(s.ip, s.client),
-			Start: s.start.UTC().Format(time.RFC3339), Last: last.UTC().Format(time.RFC3339), Cmds: lastN(s.cmds, liveCmds), Intents: intentsOfCmds(s.cmds)})
+			Start: s.start.UTC().Format(time.RFC3339), Last: last.UTC().Format(time.RFC3339), Cmds: lastN(s.cmds, liveCmds), Intents: intentsOfCmds(s.cmds), Proto: s.proto})
 	}
 	for ip, d := range b.direct {
 		if len(d.cmds) == 0 {
