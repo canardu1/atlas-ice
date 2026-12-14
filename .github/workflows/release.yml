@@ -39,6 +39,15 @@ jobs:
           mkdir -p upstream dist
           git clone --quiet "$BEELZEBUB_REPO" upstream/beelzebub
           git -C upstream/beelzebub checkout --quiet "$BEELZEBUB_REF"
+          # ATLAS//ICE changes to Beelzebub (see patches/beelzebub/), committed so the
+          # source archive below is exactly what the binaries are built from.
+          for p in patches/beelzebub/*.patch; do
+            [ -e "$p" ] || continue
+            git -C upstream/beelzebub apply --whitespace=nowarn "$PWD/$p"
+          done
+          git -C upstream/beelzebub add -A
+          git -C upstream/beelzebub -c user.name="ATLAS//ICE release" -c user.email="noreply@users.noreply.github.com" \
+            commit --quiet --allow-empty -m "ATLAS//ICE patches"
           # Corresponding source for the GPL-3.0 binaries we ship.
           git -C upstream/beelzebub archive --format=tar.gz --prefix="beelzebub/" -o "$PWD/dist/beelzebub-source.tar.gz" HEAD
 
@@ -46,6 +55,7 @@ jobs:
         run: |
           (cd brain && go vet ./... && go test ./...)
           (cd lures && go vet ./...)
+          (cd upstream/beelzebub && go test ./internal/protocols/strategies/SSH/)
 
       - name: Build and package
         run: |
