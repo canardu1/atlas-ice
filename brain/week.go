@@ -19,6 +19,7 @@ const (
 	capMisses    = 500
 	capSamples   = 50
 	capSessions  = 5000
+	capLogins    = 2000
 	maxItemChars = 120
 )
 
@@ -47,6 +48,10 @@ type Week struct {
 	Samples     map[string]map[string]int  `json:"samples"`
 	AI          map[string]int             `json:"ai"`
 	IntentIPs   map[string]map[string]bool `json:"intentIps"`
+	LoginTries  int                        `json:"loginTries"`
+	Logins      map[string]int             `json:"logins"` // "user / password"
+	Users       map[string]int             `json:"users"`
+	Passwords   map[string]int             `json:"passwords"`
 }
 
 // weekStart is Monday 00:00 UTC of t's ISO week.
@@ -96,6 +101,15 @@ func (w *Week) init() {
 	}
 	if w.IntentIPs == nil {
 		w.IntentIPs = map[string]map[string]bool{}
+	}
+	if w.Logins == nil {
+		w.Logins = map[string]int{}
+	}
+	if w.Users == nil {
+		w.Users = map[string]int{}
+	}
+	if w.Passwords == nil {
+		w.Passwords = map[string]int{}
 	}
 }
 
@@ -166,6 +180,18 @@ func (w *Week) session(cmds int, secs float64, last string) {
 	if last = normCmd(last); last != "" {
 		bumpCap(w.LastCmds, last, capCmds)
 	}
+}
+
+// login counts a username and password a bot tried on the fake SSH or Telnet.
+func (w *Week) login(user, pass string) {
+	w.LoginTries++
+	user, pass = cutChars(user, maxItemChars), cutChars(pass, maxItemChars)
+	if pass == "" {
+		pass = "(empty)"
+	}
+	bumpCap(w.Logins, user+" / "+pass, capLogins)
+	bumpCap(w.Users, user, capLogins)
+	bumpCap(w.Passwords, pass, capLogins)
 }
 
 func (w *Week) cmd(c string) {

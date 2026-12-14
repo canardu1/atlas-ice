@@ -320,8 +320,10 @@ Every Monday the brain writes a Markdown report on the week just ended (ISO week
 - **What they were after**: attackers per goal, read from their fake shell commands.
 - **Decoys**: hits, unique IPs, depth (hits per IP), bans and time held for each decoy; the ones that went silent.
 - **AI shell**: session length, commands per session, the last command typed before leaving (where the fake shell gives itself away) and the most used commands.
+- **Credentials tried**: login attempts on the fake SSH and Telnet, with the most tried username and password pairs, usernames and passwords.
 - **Looked for, not found**: the paths bots ask the decoys for and no decoy answers: ideas for the next trap.
 - **Payloads and downloads**, **AI attackers**, **Families**, and everything **new this week**.
+- **All commands**: every command typed in the fake shell during the week, most used first.
 
 Reports are kept in `/var/lib/atlas-ice/reports/` (the last 26). Open them from the **Reports** panel of the dashboard, or:
 

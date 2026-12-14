@@ -713,6 +713,7 @@ func (b *brain) onShell(line string) {
 			if e.Protocol == "TELNET" {
 				b.profile(ip).Tags["iot"] = true
 			}
+			b.wk.login(e.User, e.Password)
 			b.event(2, ip, fmt.Sprintf("tries login %s / %s", cut(e.User, 20), cut(e.Password, 20)))
 		}
 	case "Start":
