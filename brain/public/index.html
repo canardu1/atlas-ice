@@ -406,7 +406,7 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .fam .tag{font-size:12px;color:#07060b;background:#ff5ac8;padding:1px 7px;white-space:nowrap}
 .fam svg{width:100%;height:auto;display:block;background:radial-gradient(circle at 50% 50%,#ff5ac814,#0000 60%)}
 .fam svg line{stroke-dasharray:1}
-.fam svg .fh,.fam svg rect,.fam svg circle{transform-box:fill-box;transform-origin:center}
+.fam svg .fh,.fam svg .ft,.fam svg circle{transform-box:fill-box;transform-origin:center} /* not rect: its rotate(45 x y) must keep its own origin */
 .fam svg.unbuilt .fh,.fam svg.unbuilt .ft,.fam svg.unbuilt .fm{opacity:0}
 .fam svg .ft,.fam svg .fm{transition:opacity .2s}
 .fam svg.dim .fm:not(.hl),.fam svg.dim .ft:not(.hl){opacity:.22}
@@ -1250,7 +1250,7 @@ const famBuild=a=>{
   const ts=sv.querySelectorAll('.ft'),ms=sv.querySelectorAll('.fm'),o={fill:'backwards',easing:'cubic-bezier(.2,.8,.2,1)'};
   sv.querySelector('.fh').animate([{transform:'scale(0)',opacity:0},{transform:'scale(1.25)',opacity:1,offset:.7},{transform:'scale(1)'}],{...o,duration:320});
   ts.forEach((g,i)=>{g.querySelector('line').animate([{strokeDashoffset:1},{strokeDashoffset:0}],{...o,duration:220,delay:200+i*80});
-    g.querySelector('rect').animate([{transform:'scale(.2)',opacity:0},{transform:'scale(1)',opacity:1}],{...o,duration:220,delay:320+i*80})});
+    g.animate([{transform:'scale(.4)',opacity:0},{transform:'scale(1)',opacity:1}],{...o,duration:240,delay:200+i*80})});
   const base=320+ts.length*80,stp=Math.min(45,900/Math.max(1,ms.length));
   ms.forEach((g,i)=>{const d=base+i*stp;
     g.querySelector('line').animate([{strokeDashoffset:1},{strokeDashoffset:0}],{...o,duration:260,delay:d});
