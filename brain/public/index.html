@@ -192,10 +192,10 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 @keyframes blink{50%{opacity:0}}
 .livebadge{font-size:13px;color:var(--rd);border:1px solid var(--rd);padding:2px 8px;margin-left:8px;vertical-align:middle;letter-spacing:.05em}
 .ltabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}.ltabs:empty{display:none}
-.ltabs button{font:inherit;font-size:12px;background:#030207;color:var(--dim);border:1px solid var(--line);padding:3px 8px;cursor:pointer}
+.ltabs button{margin:0;min-height:0;clip-path:none;font:inherit;font-size:12px;background:#030207;color:var(--dim);border:1px solid var(--line);padding:3px 8px;cursor:pointer}
 .ltabs button[aria-selected=true]{color:var(--yl);border-color:var(--yl)}
 .thead{font-size:12px;color:var(--dim);margin:0 0 6px;min-height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.thead button{font:inherit;color:var(--cy);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted}
+.thead button{margin:0;min-height:0;clip-path:none;font:inherit;color:var(--cy);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted}
 #ctry>div{display:grid;grid-template-columns:7em minmax(0,1fr) 3em;align-items:center;gap:10px;margin-bottom:8px;font-size:15px}
 #ctry>div>span:last-child{text-align:end;color:var(--dim)}
 </style>
