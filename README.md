@@ -6,6 +6,10 @@
 curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh | sudo bash
 ```
 
+![The ATLAS//ICE dashboard: a 3D globe with incoming attacks, live counters, event feed, trap stages, a fake-shell replay and attack origins](docs/images/dashboard.png)
+
+<sub>The dashboard in demo mode, with simulated traffic.</sub>
+
 ---
 
 ## How it works
@@ -96,6 +100,22 @@ It listens only on `127.0.0.1:8090` and asks for a password (`sudo atlas-ice pas
 - **Anywhere:** use an SSH tunnel, `ssh -L 8090:127.0.0.1:8090 you@server`, then open `http://localhost:8090`.
 
 Opened without a backend, for example as a static file, the page runs in demo mode with simulated traffic.
+
+## Gamification (coming next)
+
+Defending a server is more fun as a game. The next version turns the dashboard into one:
+
+- **XP** for every minute a bot spends in the tarpit, every command it types in the fake shell, every ban and every new country.
+- **Levels and ranks**, from *Script Kiddie Hunter* to *Black Ice*.
+- **Achievements** such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials) or *Not today* (a prompt injection blocked by the AI shell).
+- **Weekly challenges** and a daily streak.
+- **Cosmetic unlocks**: color themes, globe skins, sounds and terminal effects. Protection is never locked: every defense is on from level 1.
+
+The brain will compute XP on the server and keep it with the rest of the dashboard's state.
+
+![Concept of the gamified dashboard: level and XP, achievements, weekly challenges, ranks and cosmetic unlocks](docs/images/gamification-concept.png)
+
+<sub>Concept mockup with sample data: not in the current release yet.</sub>
 
 ## Don't lock yourself out
 
