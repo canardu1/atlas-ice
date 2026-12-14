@@ -1,0 +1,11 @@
+[Unit]
+Description=ATLAS//ICE settings requests from the dashboard
+Documentation=https://github.com/canardu1/atlas-ice
+
+[Path]
+PathExists=/var/lib/atlas-ice/settings-request.json
+TriggerLimitIntervalSec=60
+TriggerLimitBurst=5
+
+[Install]
+WantedBy=multi-user.target

@@ -55,6 +55,7 @@ jobs:
         run: |
           (cd brain && go vet ./... && go test ./...)
           (cd lures && go vet ./...)
+          python3 -m unittest discover -s scripts -p 'test_*.py'
           (cd upstream/beelzebub && go test ./internal/protocols/strategies/SSH/)
 
       - name: Build and package

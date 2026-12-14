@@ -1022,6 +1022,7 @@ func (b *brain) routes() http.Handler {
 	}
 	mux.HandleFunc("/api/state", auth(state(false)))
 	mux.HandleFunc("/api/history", auth(b.historyAPI))
+	mux.HandleFunc("/api/settings", auth(b.settingsAPI))
 	b.intelRoutes(mux, auth)
 	b.weeklyRoutes(mux, auth)
 	mux.HandleFunc("/api/events", auth(b.stream(false)))

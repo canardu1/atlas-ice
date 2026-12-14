@@ -1,0 +1,10 @@
+[Unit]
+Description=ATLAS//ICE apply settings from the dashboard
+Documentation=https://github.com/canardu1/atlas-ice
+
+[Service]
+# Root on purpose: it updates /etc/atlas-ice and restarts the services. It accepts only
+# the settings listed in settings.py and validates every value; the brain can only ask.
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/atlas-ice/current/scripts/settings.py apply
+TimeoutStartSec=20min
