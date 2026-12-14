@@ -15,30 +15,51 @@ import (
 )
 
 var (
-	reKey      = regexp.MustCompile(`AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|\b[A-Za-z0-9/+]{40}\b`)
+	reKey = regexp.MustCompile(`AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}`)
+	// a 40-character AWS secret: base64 can start or end with / or +, where \b does not hold
+	reSecret40 = regexp.MustCompile(`(^|[^A-Za-z0-9/+])[A-Za-z0-9/+]{40}($|[^A-Za-z0-9/+])`)
 	reDLTarget = regexp.MustCompile(`(?i)^(?:[a-z]+://)?([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:/\S*)?$`)
-	reCmdSep   = regexp.MustCompile(`&&|\|\||[;|\n]`)
+	reCmdSep   = regexp.MustCompile(`&&|\|\||[;|&\n]`)
+	reQuoting  = regexp.MustCompile("[\"'`()]")
 )
+
+// maskKeys hides API keys and AWS secrets.
+func maskKeys(s string) string {
+	s = reKey.ReplaceAllString(s, "[key]")
+	for i := 0; i < 2; i++ { // twice: two secrets side by side share the character between them
+		s = reSecret40.ReplaceAllString(s, "${1}[key]${2}")
+	}
+	return s
+}
+
+// hideHosts replaces each host or link, longest first and ignoring case, with [link].
+func hideHosts(s string, hosts []string) string {
+	hs := append([]string(nil), hosts...)
+	sort.Slice(hs, func(i, j int) bool { return len(hs[i]) > len(hs[j]) })
+	for _, h := range hs {
+		if h != "" {
+			s = regexp.MustCompile(`(?i)`+regexp.QuoteMeta(h)).ReplaceAllString(s, "[link]")
+		}
+	}
+	return s
+}
 
 var downloaders = map[string]bool{"wget": true, "curl": true, "tftp": true, "ftpget": true}
 
 // downloadHosts lists what download commands fetch from: each target argument whole and
-// its host alone, so the host can be hidden in the output too.
-func downloadHosts(cmd string) []string {
+// its host alone, so the host can be hidden in the output too. A download command counts
+// wherever it appears in the text (after sudo, nohup, a prompt, inside quotes or sh -c, in
+// a script the bot printed), because bots wrap their droppers in every way.
+func downloadHosts(text string) []string {
 	var out []string
-	for _, seg := range reCmdSep.Split(cmd, -1) {
-		f := strings.Fields(seg)
-		if len(f) > 1 && (f[0] == "$" || strings.HasSuffix(f[0], "#")) { // a shell prompt, as in the feed
-			f = f[1:]
-		}
-		if len(f) > 1 && path.Base(f[0]) == "busybox" {
-			f = f[1:]
-		}
-		if len(f) < 2 || !downloaders[path.Base(f[0])] {
-			continue
-		}
-		for _, a := range f[1:] {
-			if strings.HasPrefix(a, "-") {
+	for _, seg := range reCmdSep.Split(reQuoting.ReplaceAllString(text, " "), -1) {
+		in := false
+		for _, a := range strings.Fields(seg) {
+			if downloaders[strings.ToLower(path.Base(a))] {
+				in = true
+				continue
+			}
+			if !in || strings.HasPrefix(a, "-") {
 				continue
 			}
 			if m := reDLTarget.FindStringSubmatch(a); m != nil {
@@ -53,14 +74,8 @@ func downloadHosts(cmd string) []string {
 // to n runes keeping its line breaks.
 func maskShellText(s string, hosts []string, n int) string {
 	s = reURL.ReplaceAllString(s, "[link]")
-	hs := append([]string(nil), hosts...)
-	sort.Slice(hs, func(i, j int) bool { return len(hs[i]) > len(hs[j]) }) // longest first
-	for _, h := range hs {
-		if h != "" {
-			s = strings.ReplaceAll(s, h, "[link]")
-		}
-	}
-	s = reKey.ReplaceAllString(s, "[key]")
+	s = hideHosts(s, hosts)
+	s = maskKeys(s)
 	s = reEmail.ReplaceAllString(s, "[email]")
 	s = reIPv4.ReplaceAllString(s, "$1.$2.x.x")
 	if r := []rune(s); len(r) > n {
@@ -72,7 +87,7 @@ func maskShellText(s string, hosts []string, n int) string {
 func publicCmds(c []Cmd) []Cmd {
 	out := make([]Cmd, len(c))
 	for i, x := range c {
-		h := downloadHosts(x.Cmd)
+		h := downloadHosts(x.Cmd + "\n" + x.Out) // a printed script can name hosts too
 		out[i] = Cmd{Cmd: maskShellText(x.Cmd, h, 120), Out: maskShellText(x.Out, h, 300)}
 	}
 	return out
