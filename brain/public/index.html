@@ -486,6 +486,21 @@ button.tchip:hover,button.tchip:focus-visible{background:#1c1728}
 .toast span{font-size:14px;color:var(--dim)}
 @keyframes tin{from{opacity:0;transform:translateY(-12px)}}
 body.hit .globe,body.hit .logo{animation:hit .45s}
+/* console atmosphere: a light band sweeps the screen now and then, corners and titles
+   glow, numbers glitch when they change, bans send a red wave, a boss shakes the page */
+#sweep{position:fixed;left:0;right:0;top:-140px;height:140px;z-index:10;pointer-events:none;
+  background:linear-gradient(#18f0ff00,#18f0ff0d 45%,#18f0ff1a 50%,#18f0ff0d 55%,#18f0ff00);animation:sweep 9s linear infinite}
+@keyframes sweep{0%{transform:translateY(0)}24%{transform:translateY(calc(100vh + 140px))}24.01%,100%{transform:translateY(calc(100vh + 140px));opacity:0}}
+.wave{position:fixed;left:0;right:0;top:-30vh;height:30vh;z-index:10;pointer-events:none;
+  background:linear-gradient(#ff2a5f00,#ff2a5f22 70%,#ff2a5f66 96%,#ff2a5f00)}
+.wrap .box:hover::before,.wrap .box:hover::after{opacity:1;text-shadow:0 0 6px var(--cy),0 0 14px var(--cy)}
+.fam{transition:border-color .2s,box-shadow .2s}.fam:hover{border-color:#ff5ac8;box-shadow:0 0 0 1px #ff5ac844,0 0 22px #ff5ac82e}
+.box h2{text-shadow:0 0 14px #18f0ff2e}.box h2 em{text-shadow:0 0 10px currentColor}
+.gl{animation:ngl .3s steps(3)}
+@keyframes ngl{0%{text-shadow:2px 0 var(--rd),-2px 0 var(--cy);transform:translateX(1px)}50%{text-shadow:-2px 0 var(--rd),2px 0 var(--cy);transform:translateX(-1px)}100%{text-shadow:none;transform:none}}
+body.boss>header,body.boss>section,body.boss>details{animation:hit .5s}
+#boot.grid{background:linear-gradient(#18f0ff22 1px,#0000 1px) 0 0/100% 36px,linear-gradient(90deg,#18f0ff22 1px,#0000 1px) 0 0/36px 100%,#030207}
+@media (prefers-reduced-motion:reduce){#sweep{display:none}}
 @keyframes hit{20%{transform:translate(4px,-2px);filter:hue-rotate(90deg)}40%{transform:translate(-4px,2px)}60%{transform:translate(2px,1px);filter:hue-rotate(-60deg)}}
 body.crt{filter:contrast(1.08) saturate(1.2)}
 body.crt::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:8;border-radius:32px;box-shadow:inset 0 0 140px #000,inset 0 0 0 6px #000;background:radial-gradient(ellipse at center,#0000 62%,#0008 100%)}
@@ -497,6 +512,7 @@ body.crt::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:8
 #boot.gone{opacity:0;pointer-events:none}
 </style>
 <div id="boot" hidden aria-hidden="true"></div>
+<div id="sweep" aria-hidden="true"></div>
 
 
 <style>
@@ -709,6 +725,7 @@ const countTo=(el,v,fmt,calm)=>{
   if(!v&&calm){cancelAnimationFrame(el._raf);el.classList.add('calm');el.textContent=calm;el._v=0;return}
   el.classList.remove('calm');
   const from=el._v||0;el._v=v;cancelAnimationFrame(el._raf);
+  if(!STILL&&from!==v&&!document.hidden){el.classList.remove('gl');void el.offsetWidth;el.classList.add('gl');clearTimeout(el._gl);el._gl=setTimeout(()=>el.classList.remove('gl'),320)}
   if(STILL||from===v||document.hidden){el.textContent=fmt(v);return}
   const t0=performance.now(),step=t=>{const k=Math.min(1,Math.max(0,(t-t0)/600));el.textContent=fmt(from+(v-from)*(1-(1-k)**3));if(k<1)el._raf=requestAnimationFrame(step)};
   el._raf=requestAnimationFrame(step);
@@ -867,9 +884,21 @@ const applyPrefs=()=>{
 let AC=null;
 const beep=(f,d,type='square',vol=.04)=>{try{AC=AC||new AudioContext();const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.value=f;g.gain.value=vol;g.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch{}};
 const on=id=>P[id]&&G&&owned(G.unlocks.find(u=>u.id===id));
+let WAVE_AT=0;
+const banWave=()=>{
+  if(STILL||document.hidden||Date.now()-WAVE_AT<10000)return;WAVE_AT=Date.now();
+  const w=document.createElement('div');w.className='wave';document.body.append(w);
+  w.animate([{transform:'translateY(0)'},{transform:'translateY(160vh)'}],{duration:700,easing:'cubic-bezier(.4,0,.6,1)'}).finished.then(()=>w.remove(),()=>w.remove());
+};
+const bossGlitch=()=>{
+  if(STILL)return;document.body.classList.remove('boss');void document.body.offsetWidth;
+  document.body.classList.add('boss');setTimeout(()=>document.body.classList.remove('boss'),520);
+};
+window.atlasFx={banWave,bossGlitch}; // for checking the effects from the browser console
 const fx=stage=>{
   if(on('click'))beep(1800,.03,'square',.02);
   if(stage===3){
+    banWave();
     if(on('alarm')){beep(660,.18,'sawtooth');setTimeout(()=>beep(440,.25,'sawtooth'),180)}
     if(on('glitch')){document.body.classList.add('hit');setTimeout(()=>document.body.classList.remove('hit'),460)}
   }
@@ -920,7 +949,7 @@ const nextToast=()=>{
   tBusy=true;
   const big=t.kind==='boss'||t.kind==='agent',bc=t.kind==='boss'?'var(--rd)':'#b46bff';
   box.innerHTML=big?`<div class="toast" style="--tc:${bc}"><pre class="ascii" style="color:${bc};font-size:12px" aria-hidden="true">${esc((t.kind==='boss'?SKULL:ROBOT).join('\n'))}</pre><div><small>${t.kind==='boss'?'!! ALERT !!':'// MACHINE DETECTED'}</small><b>${esc(t.title)}</b><span>${esc(t.text)}${t.xp?` · +${it(t.xp)} XP`:''}</span></div></div>`:`<div class="toast" style="--tc:${TC[t.kind]||'var(--yl)'}"><div class="hex">${svg(t.kind==='achievement'?IC.hourglass:t.kind==='level'?IC.first_blood:t.kind==='unlock'?IC.iron_curtain:IC.week_streak)}</div><div><small>${TL[t.kind]||''}</small><b>${esc(t.kind==='challenge'?t.text:t.title)}</b><span>${esc(t.kind==='challenge'?'':t.text)}${t.xp?` · +${it(t.xp)} XP`:''}</span></div></div>`;
-  if(t.kind==='boss'){beep(220,.3,'sawtooth',.06);setTimeout(()=>beep(180,.4,'sawtooth',.06),320)}
+  if(t.kind==='boss'){bossGlitch();beep(220,.3,'sawtooth',.06);setTimeout(()=>beep(180,.4,'sawtooth',.06),320)}
   else if(on('alarm')&&t.kind!=='unlock')beep(880,.12,'triangle',.05);
   setTimeout(nextToast,5200);
 };
@@ -1416,8 +1445,8 @@ const boot=()=>{
   const el=$('boot');el.hidden=false;
   const L=[['ATLAS//ICE · intrusion countermeasures\n',''],['> loading ice.core ............... ','','[ OK ]','ok'],['> arming tarpit (quicksand) ...... ','','[ OK ]','ok'],
     ['> deploying decoys ............... ','','[ OK ]','ok'],['> waking the AI shell ............. ','','[ OK ]','ok'],['> syncing community blocklist .... ','','[ OK ]','ok'],
-    ['> scanning for intruders .......... ','','[ HOSTILES DETECTED ]','r'],['\n> welcome back, operator_','w']];
-  let i=0,stop=false;const end=()=>{if(stop)return;stop=true;el.classList.add('gone');setTimeout(()=>el.hidden=true,450)};
+    ['> linking botnet nodes ........... ','','[ OK ]','ok'],['> scanning for intruders .......... ','','[ HOSTILES DETECTED ]','r'],['\n> welcome back, operator_','w']];
+  let i=0,stop=false;const end=()=>{if(stop)return;stop=true;el.textContent='';el.classList.add('grid','gone');setTimeout(()=>el.hidden=true,450)};
   el.addEventListener('click',end);addEventListener('keydown',end,{once:true});
   const step=()=>{if(stop)return;if(i>=L.length){setTimeout(end,500);return}
     const [t,c,ok,okc]=L[i++];const s=document.createElement('span');if(c)s.className=c;s.textContent=t;el.append(s);
