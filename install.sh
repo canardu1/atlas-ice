@@ -77,8 +77,8 @@ if [ ! -x "$SELF_DIR/bin/atlas-ice-brain" ]; then
 fi
 
 SRC="$SELF_DIR"
-VERSION="$(cat "$SRC/VERSION" 2>/dev/null || echo dev)"
-info "Installing ATLAS//ICE $VERSION from $SRC"
+ATLAS_VERSION="$(cat "$SRC/VERSION" 2>/dev/null || echo dev)"   # not VERSION: /etc/os-release sets that
+info "Installing ATLAS//ICE $ATLAS_VERSION from $SRC"
 
 # ---------------------------------------------------------------- preflight
 . /etc/os-release 2>/dev/null || true
@@ -303,10 +303,13 @@ fi
 # ---------------------------------------------------------------- files
 info "Installing ATLAS//ICE files"
 id "$SVC_USER" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir "$STATE" --shell /usr/sbin/nologin "$SVC_USER"
+# the services read their files under $ETC (Beelzebub its YAML): the directory must be theirs to enter
+chgrp "$SVC_USER" "$ETC" "$ETC/beelzebub" "$ETC/beelzebub/services"
+chmod 750 "$ETC" "$ETC/beelzebub" "$ETC/beelzebub/services"
 install -d -m 755 "$PREFIX" "$PREFIX/releases"
 install -d -m 750 -o "$SVC_USER" -g "$SVC_USER" "$LOGDIR" "$LOGDIR/tarpit" "$LOGDIR/shell" "$LOGDIR/lures" "$STATE"
 
-REL="$PREFIX/releases/$VERSION"
+REL="$PREFIX/releases/$ATLAS_VERSION"
 if [ "$SRC" != "$REL" ]; then rm -rf "$REL"; mkdir -p "$REL"; cp -a "$SRC/." "$REL/"; fi
 chmod 755 "$REL"/bin/* "$REL"/scripts/*.sh "$REL/install.sh" "$REL/uninstall.sh"
 PREV="$(readlink -f "$PREFIX/current" 2>/dev/null || true)"
@@ -499,6 +502,21 @@ if [ "$PLESK" -eq 1 ]; then
   done
 fi
 
+# ---------------------------------------------------------------- Plesk firewall
+if [ "$PLESK" -eq 1 ]; then
+  FW_PORTS="$TARPIT_PORT/tcp,$SHELL_PORT/tcp"
+  { lure_on maze || lure_on wp || lure_on bait || lure_on agentbait; } && FW_PORTS+=",$LURE_HTTP_PORT/tcp"
+  lure_on es && FW_PORTS+=",$LURE_ES_PORT/tcp"
+  lure_on eth && FW_PORTS+=",$LURE_ETH_PORT/tcp"
+  lure_on redis && FW_PORTS+=",$LURE_REDIS_PORT/tcp"
+  lure_on telnet && FW_PORTS+=",$TELNET_PORT/tcp"
+  lure_on mcp && FW_PORTS+=",$MCP_PORT/tcp"
+  lure_on ollama && FW_PORTS+=",$LURE_OLLAMA_PORT/tcp"
+  lure_on vector && FW_PORTS+=",$LURE_VECTOR_PORT/tcp"
+  lure_on docker && FW_PORTS+=",$LURE_DOCKER_PORT/tcp"
+  bash "$REL/scripts/plesk-firewall.sh" open "$FW_PORTS" || warn "Open the trap ports ($FW_PORTS) in Tools & Settings > Firewall."
+fi
+
 # ---------------------------------------------------------------- health check
 sleep 3
 FAILED=()
@@ -514,14 +532,14 @@ ls -1dt "$PREFIX"/releases/*/ 2>/dev/null | tail -n +4 | while read -r old; do
   [ "$(readlink -f "$old")" = "$(readlink -f "$PREFIX/current")" ] || rm -rf "$old"
 done
 
-[ "$UPGRADE" -eq 1 ] && { info "Updated to $VERSION."; exit 0; }
+[ "$UPGRADE" -eq 1 ] && { info "Updated to $ATLAS_VERSION."; exit 0; }
 
 NOKEY=""
 case "$AI_PROVIDER" in openai|deepseek) [ -n "$OPEN_AI_SECRET_KEY" ] || NOKEY="  (no API key: it answers 'command not found')" ;; esac
 cat <<EOF
 
 ${c_cyan}=============================== ATLAS//ICE is live ===============================${c_off}
-  Version        $VERSION
+  Version        $ATLAS_VERSION
   Decoys         ${LURES:-none}$( [ -n "${BAITED:-}" ] && echo " · bait files on $BAITED" )
   Tarpit         port $TARPIT_PORT · quicksand $QUICKSAND · bans for tarpit scanners $TARPIT_BAN
   AI shell       port $SHELL_PORT · ${AI_PROVIDER}${AI_MODEL:+ ($AI_MODEL)}${NOKEY}
@@ -531,7 +549,7 @@ ${c_cyan}=============================== ATLAS//ICE is live ====================
   Public page    $( [ "$PUBLIC_PAGE" = true ] && echo "${DASH_URL:+${DASH_URL}public/}${DASH_URL:-on, at /public/ of the dashboard}" || echo off )
   Auto-update    $AUTO_UPDATE
 
-  If the Plesk firewall is on, open the trap ports ($TARPIT_PORT, $SHELL_PORT and the decoys') in
-  Tools & Settings > Firewall.  Useful commands:  atlas-ice status | logs | unban IP
+  With the Plesk firewall on, the trap ports are opened by its rule "ATLAS ICE traps".
+  Useful commands:  atlas-ice status | logs | unban IP
 ${c_cyan}===================================================================================${c_off}
 EOF

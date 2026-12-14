@@ -24,6 +24,8 @@ for d in ${BAITD//,/ }; do
   /usr/local/psa/admin/sbin/httpdmng --reconfigure-domain "$d" >/dev/null 2>&1 || true
 done
 
+[ -x /opt/atlas-ice/current/scripts/plesk-firewall.sh ] && bash /opt/atlas-ice/current/scripts/plesk-firewall.sh close
+
 if command -v cscli >/dev/null; then
   cscli machines delete atlas-ice-brain >/dev/null 2>&1 || true
   cscli bouncers delete atlas-ice-dashboard >/dev/null 2>&1 || true
