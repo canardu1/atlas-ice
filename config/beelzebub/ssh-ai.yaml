@@ -1,6 +1,8 @@
-# ATLAS//ICE fake SSH shell, answered by an LLM.
-# The OpenAI key comes from OPEN_AI_SECRET_KEY in /etc/atlas-ice/secrets.env.
-# The installer keeps your edits to this file; it only rewrites the "address" line.
+# ATLAS//ICE fake SSH shell, answered by an LLM (OpenAI, DeepSeek or a local Ollama).
+# The API key comes from OPEN_AI_SECRET_KEY in /etc/atlas-ice/secrets.env.
+# Edit /etc/atlas-ice/beelzebub/ssh-ai.yaml freely: the installer keeps your edits and
+# only rewrites the lines it manages (address, llmProvider, llmModel, host,
+# inputValidationEnabled) from AI_* in /etc/atlas-ice/atlas-ice.env.
 apiVersion: "v1"
 protocol: "ssh"
 address: ":__SHELL_PORT__"
@@ -16,10 +18,7 @@ deadlineTimeoutSeconds: 900
 plugin:
   llmProvider: "openai"
   llmModel: "gpt-4o-mini"
-  # To use a local Ollama instead of OpenAI:
-  # llmProvider: "ollama"
-  # llmModel: "llama3.2:3b"
-  # host: "http://127.0.0.1:11434/api/chat"
+  host: ""
   rateLimitEnabled: true
   rateLimitRequests: 10
   rateLimitWindowSeconds: 60

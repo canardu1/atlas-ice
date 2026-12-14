@@ -46,7 +46,7 @@ Everything is defensive: the traps waste the attackers' time and record what the
 - Ubuntu 22.04 or 24.04 (amd64 or arm64), with systemd
 - root access
 - about 300 MB of RAM for the whole stack
-- optional: an OpenAI API key for the AI shell (use a project with a monthly spending limit)
+- for the AI shell, one of: a DeepSeek or OpenAI API key (set a spending limit), or 2–4 GB of free RAM for a local model with Ollama. Without any, the fake shell uses canned answers
 - optional: Plesk, to publish the dashboard on one of your domains over HTTPS
 
 ## Install
@@ -62,7 +62,8 @@ The installer asks a few questions (press Enter to accept the default):
 | Tarpit port | `2222` |
 | AI shell port | `2223` |
 | Never ban these | the IP you are connected from |
-| OpenAI API key | none |
+| AI for the fake shell | `deepseek` (or `openai`, `ollama`, `none`) |
+| API key / model | asked only when they apply |
 | Plesk domain for the dashboard | none |
 | Node name | the server's hostname |
 | Automatic updates | `true` |
@@ -71,7 +72,8 @@ Non-interactive install, for scripts:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh \
-  | sudo TARPIT_PORT=2222 SHELL_PORT=2223 ALLOWLIST=home.duckdns.org OPEN_AI_SECRET_KEY=sk-... bash -s -- --yes
+  | sudo TARPIT_PORT=2222 SHELL_PORT=2223 ALLOWLIST=home.duckdns.org \
+         AI_PROVIDER=deepseek OPEN_AI_SECRET_KEY=sk-... bash -s -- --yes
 ```
 
 ### What the installer does
@@ -87,10 +89,26 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 |------|----------|
 | `/opt/atlas-ice/current` | the running release (`previous` points to the one before) |
 | `/etc/atlas-ice/atlas-ice.env` | settings |
-| `/etc/atlas-ice/secrets.env` | OpenAI key, dashboard password, CrowdSec credentials (root only) |
-| `/etc/atlas-ice/beelzebub/services/ssh.yaml` | the fake shell and its LLM prompt: edit freely, upgrades keep it |
+| `/etc/atlas-ice/secrets.env` | API key, dashboard password, CrowdSec credentials (root only) |
+| `/etc/atlas-ice/beelzebub/ssh-ai.yaml` | the AI fake shell and its prompt: edit freely, upgrades keep it |
+| `/etc/atlas-ice/beelzebub/ssh-static.yaml` | the canned-answers shell used with `AI_PROVIDER=none` |
 | `/var/log/atlas-ice/` | trap logs (14 days) |
 | `/var/lib/atlas-ice/` | dashboard state |
+
+## Choosing the AI behind the fake shell
+
+The fake shell only has to play an Ubuntu terminal, so a small, cheap model is enough.
+
+| `AI_PROVIDER` | Cost | Notes |
+|---------------|------|-------|
+| `deepseek` (default) | very low per command | OpenAI-compatible API; default model `deepseek-chat` |
+| `openai` | low with `gpt-4o-mini` | default model `gpt-4o-mini` |
+| `ollama` | free | runs on the server. The installer can install Ollama on `127.0.0.1` only, capped at half a CPU and 4 GB of RAM so your websites stay fast. Default model `qwen2.5:1.5b`; `llama3.2:3b` is more convincing but heavier |
+| `none` | free | canned answers for a few common commands, `command not found` for the rest |
+
+With a cloud model, a second call checks every command for prompt injection before the model sees it (`AI_VALIDATE=true`). It is off by default with Ollama, to spare the CPU. Model names change over time: check your provider's current one.
+
+To switch later, run `sudo atlas-ice reconfigure`. Only the commands typed by attackers reach the provider: nothing from your server or your sites.
 
 ## The dashboard
 
@@ -181,6 +199,8 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `GEO` | `ip-api` | geolocation for the globe (`off` to disable); ip-api.com is free for non-commercial use |
 | `HOME_LAT` / `HOME_LON` | `43.46` / `11.88` | where your server sits on the globe |
 | `AUTO_UPDATE` | `true` | daily update check |
+| `AI_PROVIDER` / `AI_MODEL` | `deepseek` / `deepseek-chat` | the model behind the fake shell; change with `sudo atlas-ice reconfigure` |
+| `AI_VALIDATE` | `true` (`false` with Ollama) | the anti prompt-injection check |
 
 ## Updates
 
@@ -206,7 +226,7 @@ Protect this repository like the servers it updates: use 2FA on GitHub and prote
 ## Security notes
 
 - The traps run as an unprivileged user with a read-only system. A trap that gets broken into gets nothing.
-- The AI shell sends what attackers type to OpenAI. Don't put anything real in its prompt, and set a spending limit on the key.
+- With a cloud model, the AI shell sends what attackers type to DeepSeek or OpenAI. Don't put anything real in its prompt, and set a spending limit on the key.
 - The logs hold attackers' IP addresses and everything they typed. Treat them as personal data (GDPR) and don't publish them unredacted.
 - `bank_credentials.txt` in the fake shell is fake. You can swap in a canary token (canarytokens.org) to get an email if someone tries to use it.
 - Never add retaliation (zip bombs, payloads, scans of the attackers). It hurts the owners of infected machines and is illegal in many countries.
@@ -218,7 +238,7 @@ sudo atlas-ice uninstall          # keeps logs and data
 sudo atlas-ice uninstall --purge  # deletes them too
 ```
 
-CrowdSec stays installed. Remove it with `sudo apt purge crowdsec crowdsec-firewall-bouncer-iptables`.
+CrowdSec, and Ollama if the installer added it, stay installed. Remove them with `sudo apt purge crowdsec crowdsec-firewall-bouncer-iptables` and by following Ollama's uninstall guide.
 
 ## Troubleshooting
 
@@ -228,7 +248,7 @@ CrowdSec stays installed. Remove it with `sudo apt purge crowdsec crowdsec-firew
 | No bans appear | `sudo cscli machines list`, `sudo cscli bouncers list`, `systemctl status crowdsec-firewall-bouncer` |
 | CrowdSec failed to start during install | something else uses its port: `sudo ss -ltnp \| grep 8099`, then change `listen_uri` in `/etc/crowdsec/config.yaml.local` |
 | The traps are unreachable | open the ports in the Plesk firewall or your provider's firewall |
-| The AI shell says "command not found" to everything | no or invalid OpenAI key: `sudo atlas-ice reconfigure` |
+| The AI shell says "command not found" to everything | no or invalid API key, or Ollama not running (`systemctl status ollama`): `sudo atlas-ice reconfigure`, then `atlas-ice logs shell` |
 | The globe shows no arcs | geolocation is off or ip-api.com is unreachable from the server |
 
 ## Credits and license

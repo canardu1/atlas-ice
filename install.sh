@@ -9,7 +9,8 @@
 #   --version V  install release tag V instead of the latest
 #
 # Settings can also be passed as environment variables (sudo -E or VAR=x before bash):
-#   TARPIT_PORT SHELL_PORT OPEN_AI_SECRET_KEY ALLOWLIST DASH_DOMAIN NODE_NAME AUTO_UPDATE
+#   TARPIT_PORT SHELL_PORT ALLOWLIST DASH_DOMAIN NODE_NAME AUTO_UPDATE
+#   AI_PROVIDER (deepseek|openai|ollama|none) AI_MODEL OPEN_AI_SECRET_KEY (API key) OLLAMA_INSTALL (yes|no)
 set -Eeuo pipefail
 
 REPO="${ATLAS_REPO:-canardu1/atlas-ice}"
@@ -128,6 +129,8 @@ D_DOMAIN="${DASH_DOMAIN:-$(getv DASH_DOMAIN "$CONF")}"
 D_NODE="${NODE_NAME:-$(getv NODE_NAME "$CONF")}";      D_NODE="${D_NODE:-$(hostname -s)}"
 D_AUTO="${AUTO_UPDATE:-$(getv AUTO_UPDATE "$CONF")}";  D_AUTO="${D_AUTO:-true}"
 D_KEY="${OPEN_AI_SECRET_KEY:-$(getv OPEN_AI_SECRET_KEY "$SECRETS")}"
+D_PROV="${AI_PROVIDER:-$(getv AI_PROVIDER "$CONF")}"; D_PROV="${D_PROV:-deepseek}"
+D_MODEL="${AI_MODEL:-$(getv AI_MODEL "$CONF")}"
 
 if [ "$UPGRADE" -eq 0 ] && [ "$TTY" -eq 1 ]; then
   cat >/dev/tty <<'EOF'
@@ -155,7 +158,39 @@ while :; do
   D_TARPIT="$TARPIT_PORT"; D_SHELL="$SHELL_PORT"
 done
 ask ALLOWLIST "Never ban these (IPs, CIDRs or dynamic-DNS hostnames, comma separated)" "$D_ALLOW"
-ask_secret OPEN_AI_SECRET_KEY "OpenAI API key for the AI shell" "$D_KEY"
+# ----- AI behind the fake shell
+default_model() { case "$1" in openai) echo gpt-4o-mini ;; deepseek) echo deepseek-chat ;; ollama) echo qwen2.5:1.5b ;; *) echo "" ;; esac; }
+while :; do
+  ask AI_PROVIDER "AI for the fake shell: deepseek (cheap), openai, ollama (local, free) or none" "$D_PROV"
+  AI_PROVIDER="$(echo "$AI_PROVIDER" | tr '[:upper:]' '[:lower:]')"
+  case "$AI_PROVIDER" in deepseek|openai|ollama|none) break ;; esac
+  warn "Choose deepseek, openai, ollama or none."
+  [ "$TTY" -eq 1 ] || die "AI_PROVIDER must be deepseek, openai, ollama or none."
+done
+[ "$AI_PROVIDER" != "$D_PROV" ] && D_MODEL=""   # provider changed: suggest its own model
+case "$AI_PROVIDER" in
+  openai|deepseek)
+    if [ "$AI_PROVIDER" = deepseek ]; then KEYNAME=DeepSeek; else KEYNAME=OpenAI; fi
+    ask_secret OPEN_AI_SECRET_KEY "$KEYNAME API key" "$D_KEY"
+    [ -n "$OPEN_AI_SECRET_KEY" ] || warn "No API key: the fake shell will answer 'command not found' to everything." ;;
+  *) OPEN_AI_SECRET_KEY="$D_KEY" ;;
+esac
+AI_MODEL=""
+[ "$AI_PROVIDER" != none ] && ask AI_MODEL "Model" "${D_MODEL:-$(default_model "$AI_PROVIDER")}"
+case "$AI_PROVIDER" in
+  deepseek) AI_HOST="https://api.deepseek.com/chat/completions" ;;
+  ollama)   AI_HOST="http://127.0.0.1:11434/api/chat" ;;
+  *)        AI_HOST="" ;;
+esac
+# The anti prompt-injection check costs a second call per command: on for cloud models, off for local ones.
+AI_VALIDATE="$(getv AI_VALIDATE "$CONF")"
+if [ -z "$AI_VALIDATE" ] || [ "$AI_PROVIDER" != "$D_PROV" ]; then
+  if [ "$AI_PROVIDER" = ollama ]; then AI_VALIDATE=false; else AI_VALIDATE=true; fi
+fi
+OLLAMA_INSTALL="${OLLAMA_INSTALL:-}"
+if [ "$AI_PROVIDER" = ollama ] && ! command -v ollama >/dev/null; then
+  ask OLLAMA_INSTALL "Ollama is not installed. Install it here, limited to half a CPU and 4 GB of RAM? (yes/no)" "${OLLAMA_INSTALL:-yes}"
+fi
 if [ "$PLESK" -eq 1 ]; then
   ask DASH_DOMAIN "Plesk domain for the dashboard (must exist, HTTPS on; empty = none)" "$D_DOMAIN"
 else
@@ -224,12 +259,52 @@ PREV="$(readlink -f "$PREFIX/current" 2>/dev/null || true)"
 ln -sfn "$REL" "$PREFIX/current"
 ln -sfn "$PREFIX/current/scripts/atlas-ice.sh" /usr/local/bin/atlas-ice
 
-# Beelzebub config: keep the user's edits, only update the listening port.
+# Beelzebub config: keep the user's edits to the two shell files, rewrite only the managed lines,
+# then activate the right one (AI or canned answers) as services/ssh.yaml.
 install -m 640 -g "$SVC_USER" "$SRC/config/beelzebub/beelzebub.yaml" "$ETC/beelzebub/beelzebub.yaml"
-SSHY="$ETC/beelzebub/services/ssh.yaml"
-[ -f "$SSHY" ] || install -m 640 -g "$SVC_USER" "$SRC/config/beelzebub/services/ssh.yaml" "$SSHY"
-sed -i -E "s|^address: .*|address: \":$SHELL_PORT\"|" "$SSHY"
-chgrp -R "$SVC_USER" "$ETC/beelzebub"; chmod 750 "$ETC/beelzebub" "$ETC/beelzebub/services"
+for f in ssh-ai.yaml ssh-static.yaml; do
+  [ -f "$ETC/beelzebub/$f" ] || install -m 640 -g "$SVC_USER" "$SRC/config/beelzebub/$f" "$ETC/beelzebub/$f"
+done
+AIY="$ETC/beelzebub/ssh-ai.yaml"
+if [ "$AI_PROVIDER" != none ]; then
+  BZ_PROVIDER=openai; [ "$AI_PROVIDER" = ollama ] && BZ_PROVIDER=ollama
+  grep -q '^  host:' "$AIY" || sed -i -E 's|^(  llmModel:.*)$|\1\n  host: ""|' "$AIY"
+  sed -i -E \
+    -e "s|^(  llmProvider:).*|\1 \"$BZ_PROVIDER\"|" \
+    -e "s|^(  llmModel:).*|\1 \"$AI_MODEL\"|" \
+    -e "s|^(  host:).*|\1 \"$AI_HOST\"|" \
+    -e "s|^(  inputValidationEnabled:).*|\1 $AI_VALIDATE|" "$AIY"
+  ACTIVE="$AIY"
+else
+  ACTIVE="$ETC/beelzebub/ssh-static.yaml"
+fi
+rm -f "$ETC/beelzebub/services/"*.yaml
+sed -E "s|^address: .*|address: \":$SHELL_PORT\"|" "$ACTIVE" > "$ETC/beelzebub/services/ssh.yaml"
+chgrp -R "$SVC_USER" "$ETC/beelzebub"
+chmod 640 "$ETC/beelzebub"/*.yaml "$ETC/beelzebub/services/ssh.yaml"
+chmod 750 "$ETC/beelzebub" "$ETC/beelzebub/services"
+
+# Local model: Ollama on 127.0.0.1 only, with CPU and memory limits so websites stay fast.
+if [ "$AI_PROVIDER" = ollama ]; then
+  if ! command -v ollama >/dev/null && [ "${OLLAMA_INSTALL:-no}" = yes ]; then
+    info "Installing Ollama"
+    curl -fsSL https://ollama.com/install.sh | sh
+  fi
+  if command -v ollama >/dev/null; then
+    mkdir -p /etc/systemd/system/ollama.service.d
+    printf '%s\n' "# Added by ATLAS//ICE: keep the local model polite on a shared server." "[Service]" \
+      "Environment=OLLAMA_HOST=127.0.0.1:11434" "Environment=OLLAMA_KEEP_ALIVE=30m" "CPUQuota=50%" "MemoryMax=4G" \
+      > /etc/systemd/system/ollama.service.d/atlas-ice.conf
+    systemctl daemon-reload
+    systemctl enable ollama >/dev/null 2>&1 || true
+    systemctl restart ollama || warn "Ollama did not start: check 'journalctl -u ollama'."
+    for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fsS http://127.0.0.1:11434/api/version >/dev/null 2>&1 && break; sleep 2; done
+    info "Downloading the model $AI_MODEL (can take a few minutes)"
+    ollama pull "$AI_MODEL" || warn "Could not download $AI_MODEL: run 'ollama pull $AI_MODEL' later."
+  else
+    warn "Ollama is not installed: the fake shell answers 'command not found' until it is (https://ollama.com)."
+  fi
+fi
 
 umask 077
 cat > "$CONF" <<EOF
@@ -240,6 +315,9 @@ ALLOWLIST=$ALLOWLIST
 DASH_DOMAIN=$DASH_DOMAIN
 NODE_NAME=$NODE_NAME
 AUTO_UPDATE=$AUTO_UPDATE
+AI_PROVIDER=$AI_PROVIDER
+AI_MODEL=$AI_MODEL
+AI_VALIDATE=$AI_VALIDATE
 LISTEN=127.0.0.1:$DASH_PORT
 DASH_PORT=$DASH_PORT
 DASH_USER=$DASH_USER
@@ -319,12 +397,14 @@ done
 
 [ "$UPGRADE" -eq 1 ] && { info "Updated to $VERSION."; exit 0; }
 
+NOKEY=""
+case "$AI_PROVIDER" in openai|deepseek) [ -n "$OPEN_AI_SECRET_KEY" ] || NOKEY="  (no API key: it answers 'command not found')" ;; esac
 cat <<EOF
 
 ${c_cyan}=============================== ATLAS//ICE is live ===============================${c_off}
   Version        $VERSION
   Tarpit         port $TARPIT_PORT
-  AI shell       port $SHELL_PORT$( [ -z "$OPEN_AI_SECRET_KEY" ] && echo "  (no OpenAI key: the shell answers 'command not found')" )
+  AI shell       port $SHELL_PORT · ${AI_PROVIDER}${AI_MODEL:+ ($AI_MODEL)}${NOKEY}
   Never banned   ${ALLOWLIST:-nobody}
   Dashboard      ${DASH_URL:-ssh -L $DASH_PORT:127.0.0.1:$DASH_PORT root@this-server, then http://localhost:$DASH_PORT}
   Login          $DASH_USER / $DASH_PASS
