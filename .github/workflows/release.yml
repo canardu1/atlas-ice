@@ -54,7 +54,7 @@ jobs:
       - name: Test
         run: |
           (cd brain && go vet ./... && go test ./...)
-          (cd lures && go vet ./...)
+          (cd lures && go vet ./... && go test ./...)
           python3 -m unittest discover -s scripts -p 'test_*.py'
           (cd upstream/beelzebub && go test ./internal/protocols/strategies/SSH/)
 
