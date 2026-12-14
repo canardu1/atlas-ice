@@ -23,6 +23,23 @@ body{counter-reset:sec}
 .box::after{content:"─┘";right:-1px;bottom:-1px}
 .box h2::before{counter-increment:sec;content:"//" counter(sec,decimal-leading-zero) " ";font:600 13px "JetBrains Mono",monospace;color:var(--dim);vertical-align:middle;margin-right:4px}
 .ascii{font:11px/1.15 "JetBrains Mono",monospace;white-space:pre;margin:0;color:var(--dim)}
+/* sections reveal once as they scroll in: the frame draws itself from the corners, the
+   content rises, the bars fill */
+@property --edge{syntax:'<color>';inherits:false;initial-value:#18f0ff}
+.rv .box{border-color:transparent;background:
+  linear-gradient(var(--edge),var(--edge)) left top/0 1px no-repeat border-box,
+  linear-gradient(var(--edge),var(--edge)) left top/1px 0 no-repeat border-box,
+  linear-gradient(var(--edge),var(--edge)) right bottom/0 1px no-repeat border-box,
+  linear-gradient(var(--edge),var(--edge)) right bottom/1px 0 no-repeat border-box,var(--panel)}
+.rv.in .box{background-size:100% 1px,1px 100%,100% 1px,1px 100%,auto;--edge:var(--line);
+  transition:background-size .55s cubic-bezier(.6,0,.2,1),--edge .8s .7s}
+.rv .box::before,.rv .box::after{opacity:0;transition:opacity .3s,transform .5s}
+.rv .box::before{transform:translate(-8px,-8px)}.rv .box::after{transform:translate(8px,8px)}
+.rv.in .box::before,.rv.in .box::after{opacity:.7;transform:none}
+.rv>*>*,.rv>summary~*{opacity:0;transform:translateY(12px)}
+.rv.in>*>*,.rv.in>summary~*{opacity:1;transform:none;transition:opacity .5s calc(.15s + var(--i,0)*70ms),transform .5s calc(.15s + var(--i,0)*70ms)}
+.rv:not(.in) .bar i{width:0!important}
+.rv.in .bar i{transition-delay:.35s}
 </style>
 </head>
 <body>
@@ -388,6 +405,15 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .fam b{font-size:18px;color:var(--ink)}
 .fam .tag{font-size:12px;color:#07060b;background:#ff5ac8;padding:1px 7px;white-space:nowrap}
 .fam svg{width:100%;height:auto;display:block;background:radial-gradient(circle at 50% 50%,#ff5ac814,#0000 60%)}
+.fam svg line{stroke-dasharray:1}
+.fam svg .fh,.fam svg .ft,.fam svg circle{transform-box:fill-box;transform-origin:center} /* not rect: its rotate(45 x y) must keep its own origin */
+.fam svg.unbuilt .fh,.fam svg.unbuilt .ft,.fam svg.unbuilt .fm{opacity:0}
+.fam svg .ft,.fam svg .fm{transition:opacity .2s}
+.fam svg.dim .fm:not(.hl),.fam svg.dim .ft:not(.hl){opacity:.22}
+.fam svg .fm.hl line{stroke-opacity:1;stroke-width:1.6}.fam svg .fm.hl circle{r:7}
+.fam svg .ft.hl line{stroke-opacity:1}.fam svg .ft.hl rect{fill:#ff5ac8}
+.fam svg .fm{cursor:crosshair}
+.fpulse{fill:#fff;filter:drop-shadow(0 0 4px #18f0ff) drop-shadow(0 0 8px #18f0ff);pointer-events:none}
 .fam .meta{font-size:13px;color:var(--dim)}
 .fam .tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;font-size:13px;border-top:1px solid var(--line);padding-top:6px}
 .fam .tr code{display:block;font:12px "JetBrains Mono",monospace;color:#ff9ee0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -460,6 +486,21 @@ button.tchip:hover,button.tchip:focus-visible{background:#1c1728}
 .toast span{font-size:14px;color:var(--dim)}
 @keyframes tin{from{opacity:0;transform:translateY(-12px)}}
 body.hit .globe,body.hit .logo{animation:hit .45s}
+/* console atmosphere: a light band sweeps the screen now and then, corners and titles
+   glow, numbers glitch when they change, bans send a red wave, a boss shakes the page */
+#sweep{position:fixed;left:0;right:0;top:-140px;height:140px;z-index:10;pointer-events:none;
+  background:linear-gradient(#18f0ff00,#18f0ff0d 45%,#18f0ff1a 50%,#18f0ff0d 55%,#18f0ff00);animation:sweep 9s linear infinite}
+@keyframes sweep{0%{transform:translateY(0)}24%{transform:translateY(calc(100vh + 140px))}24.01%,100%{transform:translateY(calc(100vh + 140px));opacity:0}}
+.wave{position:fixed;left:0;right:0;top:-30vh;height:30vh;z-index:10;pointer-events:none;
+  background:linear-gradient(#ff2a5f00,#ff2a5f22 70%,#ff2a5f66 96%,#ff2a5f00)}
+.wrap .box:hover::before,.wrap .box:hover::after{opacity:1;text-shadow:0 0 6px var(--cy),0 0 14px var(--cy)}
+.fam{transition:border-color .2s,box-shadow .2s}.fam:hover{border-color:#ff5ac8;box-shadow:0 0 0 1px #ff5ac844,0 0 22px #ff5ac82e}
+.box h2{text-shadow:0 0 14px #18f0ff2e}.box h2 em{text-shadow:0 0 10px currentColor}
+.gl{animation:ngl .3s steps(3)}
+@keyframes ngl{0%{text-shadow:2px 0 var(--rd),-2px 0 var(--cy);transform:translateX(1px)}50%{text-shadow:-2px 0 var(--rd),2px 0 var(--cy);transform:translateX(-1px)}100%{text-shadow:none;transform:none}}
+body.boss>header,body.boss>section,body.boss>details{animation:hit .5s}
+#boot.grid{background:linear-gradient(#18f0ff22 1px,#0000 1px) 0 0/100% 36px,linear-gradient(90deg,#18f0ff22 1px,#0000 1px) 0 0/36px 100%,#030207}
+@media (prefers-reduced-motion:reduce){#sweep{display:none}}
 @keyframes hit{20%{transform:translate(4px,-2px);filter:hue-rotate(90deg)}40%{transform:translate(-4px,2px)}60%{transform:translate(2px,1px);filter:hue-rotate(-60deg)}}
 body.crt{filter:contrast(1.08) saturate(1.2)}
 body.crt::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:8;border-radius:32px;box-shadow:inset 0 0 140px #000,inset 0 0 0 6px #000;background:radial-gradient(ellipse at center,#0000 62%,#0008 100%)}
@@ -471,6 +512,7 @@ body.crt::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:8
 #boot.gone{opacity:0;pointer-events:none}
 </style>
 <div id="boot" hidden aria-hidden="true"></div>
+<div id="sweep" aria-hidden="true"></div>
 
 
 <style>
@@ -633,12 +675,65 @@ const it=n=>Number(n||0).toLocaleString('en-GB');
 // numbers count up to their new value; a zero becomes a quiet sentence
 const STILL=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const itr=n=>it(Math.round(n)),hrs=s=>(s/3600).toFixed(1)+' h';
+/* ---------- motion ---------- */
+// onSeen(el,fn): fn(el) once, the first time el is at least 15% on screen (also when it
+// was hidden and is shown later). One observer for the whole page.
+// "Seen" is 15% of the element, or a third of the screen for an element too tall to ever
+// show 15% of itself at once (12 family cards on a phone).
+const SEEN=new WeakMap(),SEEN_IO='IntersectionObserver' in window?new IntersectionObserver(es=>es.forEach(e=>{
+  if(!e.isIntersecting||(e.intersectionRatio<.15&&e.intersectionRect.height<.3*innerHeight))return;
+  const f=SEEN.get(e.target);SEEN_IO.unobserve(e.target);SEEN.delete(e.target);f&&f(e.target);
+}),{threshold:[0,.05,.1,.15]}):null;
+const onSeen=(el,fn)=>{if(!el)return;if(!SEEN_IO){fn(el);return}SEEN.set(el,fn);SEEN_IO.observe(el)};
+const offSeen=el=>{if(SEEN_IO&&SEEN.has(el)){SEEN_IO.unobserve(el);SEEN.delete(el)}};
+// scramble(el,ms): the text of el runs through random glyphs and lands on the real text.
+// A text node the page rewrites meanwhile is left alone, so live titles stay right.
+const GLYPHS='#$%&@01<>/\\|=+*';
+const scramble=(el,ms=400)=>{
+  if(!el||STILL)return;cancelAnimationFrame(el._scr);
+  const real=el._real??el.textContent;el._real=real;el.setAttribute('aria-label',real.trim());
+  const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),ns=[];
+  for(let n;(n=w.nextNode());)if(n.data.trim())ns.push({n,txt:n._orig??n.data,last:null});
+  ns.forEach(x=>{x.n._orig=x.txt});
+  const t0=performance.now(),step=t=>{
+    const k=Math.min(1,(t-t0)/ms);
+    ns.forEach(x=>{
+      if(x.last!==null&&x.n.data!==x.last){x.dead=true;return} // rewritten by the page: leave it
+      if(x.dead)return;
+      const keep=Math.floor(x.txt.length*k);
+      x.last=x.n.data=x.txt.slice(0,keep)+[...x.txt.slice(keep)].map(c=>c===' '?' ':GLYPHS[Math.random()*GLYPHS.length|0]).join('');
+    });
+    if(k<1)el._scr=requestAnimationFrame(step);
+    else{ns.forEach(x=>{if(!x.dead)x.n.data=x.txt;delete x.n._orig});delete el._real;el.removeAttribute('aria-label')}
+  };
+  el._scr=requestAnimationFrame(step);
+};
+// every top-level section but the hero and the demo tools reveals once
+let REV_NEXT=0;
+const reveal=el=>{
+  const now=performance.now(),at=Math.max(now,REV_NEXT);REV_NEXT=at+120;
+  setTimeout(()=>{el.classList.add('in');el.querySelectorAll('h2,summary').forEach(h=>{if(!h.closest('.fam'))scramble(h)})},at-now);
+};
+const initReveal=()=>{
+  document.querySelectorAll('body>section.wrap,body>details.wrap').forEach(el=>{
+    if(el.classList.contains('hero')||el.querySelector('#demoBox'))return;
+    el.classList.add('rv');
+    [...el.querySelectorAll(':scope>*>*,:scope>summary~*')].forEach((c,i)=>c.style.setProperty('--i',Math.min(i,8)));
+    if(STILL)el.classList.add('in');else onSeen(el,reveal);
+  });
+  // a section jumped over (End, a fling, an anchor) is revealed as soon as it is above
+  // the screen, so scrolling back never finds it blank
+  if(STILL)return;let pend=false;
+  addEventListener('scroll',()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;
+    document.querySelectorAll('.rv:not(.in)').forEach(el=>{const r=el.getBoundingClientRect();if(r.height&&r.bottom<0){offSeen(el);el.classList.add('in')}})})},{passive:true});
+};
 const CALM={now:'no bots in the tarpit right now',time:'no time wasted yet',bans:'no bans yet',ai:'nobody in the fake shell yet',community:'no community reports yet'};
 const countTo=(el,v,fmt,calm)=>{
   if(!el)return;v=+v||0;
   if(!v&&calm){cancelAnimationFrame(el._raf);el.classList.add('calm');el.textContent=calm;el._v=0;return}
   el.classList.remove('calm');
   const from=el._v||0;el._v=v;cancelAnimationFrame(el._raf);
+  if(!STILL&&fmt(from)!==fmt(v)&&!document.hidden){el.classList.remove('gl');void el.offsetWidth;el.classList.add('gl');clearTimeout(el._gl);el._gl=setTimeout(()=>el.classList.remove('gl'),320)}
   if(STILL||from===v||document.hidden){el.textContent=fmt(v);return}
   const t0=performance.now(),step=t=>{const k=Math.min(1,Math.max(0,(t-t0)/600));el.textContent=fmt(from+(v-from)*(1-(1-k)**3));if(k<1)el._raf=requestAnimationFrame(step)};
   el._raf=requestAnimationFrame(step);
@@ -797,9 +892,21 @@ const applyPrefs=()=>{
 let AC=null;
 const beep=(f,d,type='square',vol=.04)=>{try{AC=AC||new AudioContext();const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.value=f;g.gain.value=vol;g.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch{}};
 const on=id=>P[id]&&G&&owned(G.unlocks.find(u=>u.id===id));
+let WAVE_AT=0;
+const banWave=()=>{
+  if(STILL||document.hidden||Date.now()-WAVE_AT<10000)return;WAVE_AT=Date.now();
+  const w=document.createElement('div');w.className='wave';document.body.append(w);
+  w.animate([{transform:'translateY(0)'},{transform:'translateY(160vh)'}],{duration:700,easing:'cubic-bezier(.4,0,.6,1)'}).finished.then(()=>w.remove(),()=>w.remove());
+};
+const bossGlitch=()=>{
+  if(STILL)return;document.body.classList.remove('boss');void document.body.offsetWidth;
+  document.body.classList.add('boss');setTimeout(()=>document.body.classList.remove('boss'),520);
+};
+window.atlasFx={banWave,bossGlitch}; // for checking the effects from the browser console
 const fx=stage=>{
   if(on('click'))beep(1800,.03,'square',.02);
   if(stage===3){
+    banWave();
     if(on('alarm')){beep(660,.18,'sawtooth');setTimeout(()=>beep(440,.25,'sawtooth'),180)}
     if(on('glitch')){document.body.classList.add('hit');setTimeout(()=>document.body.classList.remove('hit'),460)}
   }
@@ -850,7 +957,7 @@ const nextToast=()=>{
   tBusy=true;
   const big=t.kind==='boss'||t.kind==='agent',bc=t.kind==='boss'?'var(--rd)':'#b46bff';
   box.innerHTML=big?`<div class="toast" style="--tc:${bc}"><pre class="ascii" style="color:${bc};font-size:12px" aria-hidden="true">${esc((t.kind==='boss'?SKULL:ROBOT).join('\n'))}</pre><div><small>${t.kind==='boss'?'!! ALERT !!':'// MACHINE DETECTED'}</small><b>${esc(t.title)}</b><span>${esc(t.text)}${t.xp?` · +${it(t.xp)} XP`:''}</span></div></div>`:`<div class="toast" style="--tc:${TC[t.kind]||'var(--yl)'}"><div class="hex">${svg(t.kind==='achievement'?IC.hourglass:t.kind==='level'?IC.first_blood:t.kind==='unlock'?IC.iron_curtain:IC.week_streak)}</div><div><small>${TL[t.kind]||''}</small><b>${esc(t.kind==='challenge'?t.text:t.title)}</b><span>${esc(t.kind==='challenge'?'':t.text)}${t.xp?` · +${it(t.xp)} XP`:''}</span></div></div>`;
-  if(t.kind==='boss'){beep(220,.3,'sawtooth',.06);setTimeout(()=>beep(180,.4,'sawtooth',.06),320)}
+  if(t.kind==='boss'){bossGlitch();beep(220,.3,'sawtooth',.06);setTimeout(()=>beep(180,.4,'sawtooth',.06),320)}
   else if(on('alarm')&&t.kind!=='unlock')beep(880,.12,'triangle',.05);
   setTimeout(nextToast,5200);
 };
@@ -1047,13 +1154,15 @@ const famSVG=f=>{
   const W=340,H=170,cx=W/2,cy=H/2,ms=(f.members||[]).slice(0,28),tr=(f.traits||[]).slice(0,4);
   let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(f.name)}: ${f.size} attackers linked by ${tr.length} shared traits">`;
   const tp=tr.map((t,i)=>{const a=-Math.PI/2+.2+(i+.5)*2*Math.PI/Math.max(1,tr.length)-Math.PI/Math.max(1,ms.length);return[cx+Math.cos(a)*34,cy+Math.sin(a)*30]});
-  ms.forEach((m,i)=>{const a=i*2*Math.PI/ms.length-Math.PI/2+.2,x=cx+Math.cos(a)*(118+(i%2)*14),y=cy+Math.sin(a)*(58+(i%2)*8),c=RC[m.rarity]||'#8a93a8',t=tp[Math.floor(i*tp.length/ms.length)]||[cx,cy];
-    s+=`<line x1="${t[0].toFixed(1)}" y1="${t[1].toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-opacity=".35"/>`+
-       `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${c}" style="filter:drop-shadow(0 0 4px ${c})"><title>${esc(m.name||m.ip)}</title></circle>`});
-  tp.forEach((p,i)=>{s+=`<line x1="${cx}" y1="${cy}" x2="${p[0].toFixed(1)}" y2="${p[1].toFixed(1)}" stroke="#ff5ac8" stroke-opacity=".6"/>`+
-    `<rect x="${(p[0]-5).toFixed(1)}" y="${(p[1]-5).toFixed(1)}" width="10" height="10" fill="#07060b" stroke="#ff5ac8" transform="rotate(45 ${p[0].toFixed(1)} ${p[1].toFixed(1)})"><title>${esc(tr[i].label)}</title></rect>`});
-  s+=`<polygon points="${[0,1,2,3,4,5].map(k=>{const a=Math.PI/6+k*Math.PI/3;return(cx+Math.cos(a)*17).toFixed(1)+','+(cy+Math.sin(a)*17).toFixed(1)}).join(' ')}" fill="#ff5ac8" style="filter:drop-shadow(0 0 8px #ff5ac8)"/>`+
-     `<text x="${cx}" y="${cy+4}" text-anchor="middle" font-family="Chakra Petch,sans-serif" font-weight="700" font-size="12" fill="#07060b">${esc(initials(f.name))}</text></svg>`;
+  // groups, so the graph can be built and lit piece by piece: .fh hexagon, .ft trait
+  // (spoke + diamond), .fm member (line from its trait + dot); data-k is the index
+  ms.forEach((m,i)=>{const a=i*2*Math.PI/ms.length-Math.PI/2+.2,x=cx+Math.cos(a)*(118+(i%2)*14),y=cy+Math.sin(a)*(58+(i%2)*8),c=RC[m.rarity]||'#8a93a8',ti=Math.floor(i*tp.length/ms.length),t=tp[ti]||[cx,cy];
+    s+=`<g class="fm" data-k="${i}" data-t="${tp.length?ti:-1}"><line pathLength="1" x1="${t[0].toFixed(1)}" y1="${t[1].toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-opacity=".35"/>`+
+       `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${c}" style="filter:drop-shadow(0 0 4px ${c})"><title>${esc(m.name||m.ip)}</title></circle></g>`});
+  tp.forEach((p,i)=>{s+=`<g class="ft" data-k="${i}" data-x="${p[0].toFixed(1)}" data-y="${p[1].toFixed(1)}"><line pathLength="1" x1="${cx}" y1="${cy}" x2="${p[0].toFixed(1)}" y2="${p[1].toFixed(1)}" stroke="#ff5ac8" stroke-opacity=".6"/>`+
+    `<rect x="${(p[0]-5).toFixed(1)}" y="${(p[1]-5).toFixed(1)}" width="10" height="10" fill="#07060b" stroke="#ff5ac8" transform="rotate(45 ${p[0].toFixed(1)} ${p[1].toFixed(1)})"><title>${esc(tr[i].label)}</title></rect></g>`});
+  s+=`<g class="fh"><polygon points="${[0,1,2,3,4,5].map(k=>{const a=Math.PI/6+k*Math.PI/3;return(cx+Math.cos(a)*17).toFixed(1)+','+(cy+Math.sin(a)*17).toFixed(1)}).join(' ')}" fill="#ff5ac8" style="filter:drop-shadow(0 0 8px #ff5ac8)"/>`+
+     `<text x="${cx}" y="${cy+4}" text-anchor="middle" font-family="Chakra Petch,sans-serif" font-weight="700" font-size="12" fill="#07060b">${esc(initials(f.name))}</text></g></svg>`;
   return s;
 };
 /* ---------- weekly reports ---------- */
@@ -1121,7 +1230,8 @@ $('repDl').onclick=()=>{if(!repCur)return;const a=document.createElement('a');
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 const drawFamilies=()=>{
   if(!FAM)return;$('famBox').hidden=false;
-  $('fams').innerHTML=FAM.length?FAM.map(f=>`<article class="fam">
+  famUnwatch();
+  $('fams').innerHTML=FAM.length?FAM.map(f=>`<article class="fam" data-name="${esc(f.name)}">
     <div class="top"><b>${esc(f.name)}</b><span class="tag">${it(f.size)} attackers</span></div>
     ${famSVG(f)}
     <div class="meta">${it(f.countries)} ${f.countries===1?'country':'countries'} · active since ${ago(f.first)} · last seen ${ago(f.last)}</div>
@@ -1129,7 +1239,47 @@ const drawFamilies=()=>{
     <div class="tchips">${(f.members||[]).slice(0,8).map(m=>PUBLIC?`<span class="tchip" style="--r:${RC[m.rarity]}">${esc(m.ip)}</span>`
       :`<button type="button" class="tchip" style="--r:${RC[m.rarity]}" data-ip="${esc(m.ip)}" title="${esc(m.name)}">${esc(m.ip)}</button>`).join('')}${f.size>8?`<span class="tchip">+${it(f.size-8)}</span>`:''}</div>
   </article>`).join(''):'<p class="empty">No families yet: they show up when two attackers share a dropper, a rare password, a script or an image.</p>';
+  famWatch();
 };
+/* family graphs come alive: each builds once when first seen, a pulse runs through a
+   visible one every few seconds, hovering a member lights its path */
+const BUILT=new Set(),FAM_ON=new Set();let FAM_OBS=[];
+const FAM_VIS='IntersectionObserver' in window?new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting?FAM_ON.add(e.target):FAM_ON.delete(e.target))):null;
+const famUnwatch=()=>{FAM_OBS.forEach(a=>{offSeen(a);FAM_VIS&&FAM_VIS.unobserve(a)});FAM_OBS=[];FAM_ON.clear()};
+const famWatch=()=>{
+  document.querySelectorAll('#fams .fam').forEach(a=>{
+    FAM_OBS.push(a);FAM_VIS&&FAM_VIS.observe(a);
+    if(STILL||BUILT.has(a.dataset.name))return;
+    a.querySelector('svg').classList.add('unbuilt');onSeen(a,famBuild);
+  });
+};
+const famBuild=a=>{
+  const sv=a.querySelector('svg');if(!sv)return;BUILT.add(a.dataset.name);sv.classList.remove('unbuilt');
+  const ts=sv.querySelectorAll('.ft'),ms=sv.querySelectorAll('.fm'),o={fill:'backwards',easing:'cubic-bezier(.2,.8,.2,1)'};
+  sv.querySelector('.fh').animate([{transform:'scale(0)',opacity:0},{transform:'scale(1.25)',opacity:1,offset:.7},{transform:'scale(1)'}],{...o,duration:320});
+  ts.forEach((g,i)=>{g.querySelector('line').animate([{strokeDashoffset:1},{strokeDashoffset:0}],{...o,duration:220,delay:200+i*80});
+    g.animate([{transform:'scale(.4)',opacity:0},{transform:'scale(1)',opacity:1}],{...o,duration:240,delay:200+i*80})});
+  const base=320+ts.length*80,stp=Math.min(45,900/Math.max(1,ms.length));
+  ms.forEach((g,i)=>{const d=base+i*stp;
+    g.querySelector('line').animate([{strokeDashoffset:1},{strokeDashoffset:0}],{...o,duration:260,delay:d});
+    g.querySelector('circle').animate([{transform:'scale(0)',opacity:0},{transform:'scale(1.6)',opacity:1,offset:.6},{transform:'scale(1)'}],{...o,duration:260,delay:d+200})});
+};
+const famPulse=()=>{
+  if(STILL||document.hidden||!FAM_ON.size)return;
+  const cards=[...FAM_ON].filter(a=>a.isConnected&&!a.querySelector('svg.unbuilt'));if(!cards.length)return;
+  const sv=cards[Math.random()*cards.length|0].querySelector('svg'),ms=sv.querySelectorAll('.fm');if(!ms.length)return;
+  const m=ms[Math.random()*ms.length|0],c=m.querySelector('circle'),t=sv.querySelector(`.ft[data-k="${m.dataset.t}"]`);
+  const pt=(x,y)=>({transform:`translate(${x}px,${y}px)`});
+  const fr=[pt(170,85)];if(t)fr.push({...pt(t.dataset.x,t.dataset.y),offset:.4});fr.push(pt(c.getAttribute('cx'),c.getAttribute('cy')));
+  const p=document.createElementNS('http://www.w3.org/2000/svg','circle');p.setAttribute('r','2.6');p.setAttribute('class','fpulse');sv.append(p);
+  p.animate(fr,{duration:900,easing:'ease-in-out'}).finished.then(()=>p.remove(),()=>p.remove());
+};
+setInterval(famPulse,3500);
+$('fams').addEventListener('pointerover',e=>{const m=e.target.closest('.fm');if(!m)return;const sv=m.ownerSVGElement;
+  sv.querySelectorAll('.hl').forEach(x=>x.classList.remove('hl'));sv.classList.add('dim');m.classList.add('hl');
+  const t=sv.querySelector(`.ft[data-k="${m.dataset.t}"]`);t&&t.classList.add('hl')});
+$('fams').addEventListener('pointerout',e=>{const m=e.target.closest('.fm');if(!m||m.contains(e.relatedTarget))return;const sv=m.ownerSVGElement;
+  sv.classList.remove('dim');sv.querySelectorAll('.hl').forEach(x=>x.classList.remove('hl'))});
 
 /* ---------- attacker dossier ---------- */
 let DOS=null,dosBack=null;
@@ -1303,14 +1453,15 @@ const boot=()=>{
   const el=$('boot');el.hidden=false;
   const L=[['ATLAS//ICE · intrusion countermeasures\n',''],['> loading ice.core ............... ','','[ OK ]','ok'],['> arming tarpit (quicksand) ...... ','','[ OK ]','ok'],
     ['> deploying decoys ............... ','','[ OK ]','ok'],['> waking the AI shell ............. ','','[ OK ]','ok'],['> syncing community blocklist .... ','','[ OK ]','ok'],
-    ['> scanning for intruders .......... ','','[ HOSTILES DETECTED ]','r'],['\n> welcome back, operator_','w']];
-  let i=0,stop=false;const end=()=>{if(stop)return;stop=true;el.classList.add('gone');setTimeout(()=>el.hidden=true,450)};
+    ['> linking botnet nodes ........... ','','[ OK ]','ok'],['> scanning for intruders .......... ','','[ HOSTILES DETECTED ]','r'],['\n> welcome back, operator_','w']];
+  let i=0,stop=false;const end=()=>{if(stop)return;stop=true;el.textContent='';el.classList.add('grid','gone');setTimeout(()=>el.hidden=true,450)};
   el.addEventListener('click',end);addEventListener('keydown',end,{once:true});
   const step=()=>{if(stop)return;if(i>=L.length){setTimeout(end,500);return}
     const [t,c,ok,okc]=L[i++];const s=document.createElement('span');if(c)s.className=c;s.textContent=t;el.append(s);
     if(ok){const o=document.createElement('span');o.className=okc;o.textContent=ok+'\n';setTimeout(()=>{el.append(o);step()},120)}else setTimeout(step,160)};
   step();
 };
+initReveal();
 boot();
 
 /* ---------- live o demo ---------- */
