@@ -69,6 +69,7 @@ func (b *brain) onLure(line string) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	defer b.muteWeek(ip)()
 	if e.Trap == "miss" {
 		b.wk.miss(e.Detail) // statistics only: no card, no feed, no XP
 		return
@@ -293,6 +294,11 @@ func (b *brain) onLure(line string) {
 		b.addXP("lures", 30)
 		b.event(2, ip, map[string]string{"dump": "dumped", "delete": "deleted"}[e.Action]+" the vector collection "+cut(d, 30))
 		b.lureBan(e.Trap, ip, "vector database "+e.Action)
+	case "mcp/probe": // the fake MCP on the web lure port
+		b.event(2, ip, "looked for an MCP server ("+cut(d, 30)+")")
+	case "mcp/call":
+		b.onMCP(ip, d)
+		return
 	default:
 		return
 	}

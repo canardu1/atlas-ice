@@ -57,7 +57,7 @@ func TestRenderDelta(t *testing.T) {
 	cur.Conns, prev.Conns = 150, 100
 	line := func(md string) string {
 		for _, l := range strings.Split(section(md, "Summary"), "\n") {
-			if strings.HasPrefix(l, "| Connections") {
+			if strings.HasPrefix(l, "| Tarpit connections") {
 				return l
 			}
 		}

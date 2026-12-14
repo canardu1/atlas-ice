@@ -222,6 +222,19 @@ func (b *brain) weekSave() {
 }
 
 // weekLure records the samples and AI signals of one decoy event.
+// muteWeek keeps an allowed IP (the owner's own tests) out of the weekly statistics: it
+// swaps in a scratch week until the returned func restores the real one. The IP still
+// shows on the dashboard. Call with b.mu held, and restore before unlocking:
+// defer b.muteWeek(ip)() after the deferred unlock.
+func (b *brain) muteWeek(ip string) func() {
+	if !b.allowed(ip) {
+		return func() {}
+	}
+	real := b.wk
+	b.wk = newWeek(time.Now())
+	return func() { b.wk = real }
+}
+
 func (b *brain) weekLure(ev, d string) {
 	switch ev {
 	case "docker/pull", "docker/create":

@@ -128,7 +128,7 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 		p("| %s | %s | %s | %s |", name, show(c), show(pv), delta(c, pv, hasPrev))
 	}
 	num := func(x float64) string { return fmt.Sprintf("%.0f", x) }
-	row("Connections", float64(cur.Conns), float64(prev.Conns), num)
+	row("Tarpit connections", float64(cur.Conns), float64(prev.Conns), num)
 	row("Unique IPs", float64(len(cur.IPs)), float64(len(prev.IPs)), num)
 	row("Time wasted", cur.Seconds, prev.Seconds, fmtDur)
 	row("Bans", float64(cur.Bans), float64(prev.Bans), num)

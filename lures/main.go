@@ -280,6 +280,9 @@ func webLures(on map[string]bool) http.Handler {
 		if on["agentbait"] && agentBait(w, r) {
 			return
 		}
+		if (on["agentbait"] || on["mcp"]) && mcpWeb(w, r) {
+			return
+		}
 		switch {
 		case p == "/robots.txt":
 			io.WriteString(w, "User-agent: *\nDisallow: /archive/\n") // polite crawlers stay out of the maze
