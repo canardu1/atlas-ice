@@ -300,6 +300,32 @@ The brain picks the categories from what the attacker did (SSH brute force, hack
 
 To report every banned attacker automatically, answer `true` to the installer's question (`ABUSEIPDB_AUTO=true`). Automatic reports stop at `ABUSEIPDB_DAILY` a day (200 by default; the free plan allows 1,000), and the same address is reported at most once a day.
 
+## Weekly report
+
+Every Monday the brain writes a Markdown report on the week just ended (ISO week, UTC), made to improve the traps rather than to show off:
+
+- **Summary**: connections, unique IPs, time wasted, bans, shell sessions, with the change from the week before.
+- **Decoys**: hits, unique IPs, depth (hits per IP), bans and time held for each decoy; the ones that went silent.
+- **AI shell**: session length, commands per session, the last command typed before leaving (where the fake shell gives itself away) and the most used commands.
+- **Looked for, not found**: the paths bots ask the decoys for and no decoy answers: ideas for the next trap.
+- **Payloads and downloads**, **AI attackers**, **Families**, and everything **new this week**.
+
+Reports are kept in `/var/lib/atlas-ice/reports/` (the last 26). Open them from the **Reports** panel of the dashboard, or:
+
+```bash
+sudo atlas-ice report        # the last report
+sudo atlas-ice report now    # this week so far
+```
+
+To fetch them from another machine without the dashboard password, create a read-only token. It opens the reports and nothing else:
+
+```bash
+sudo atlas-ice report-token
+curl -H "Authorization: Bearer <token>" https://ice.example.com/atlas-ice/api/weekly/latest.md
+```
+
+The reports hold attacker IPs and the passwords they tried: keep them private.
+
 ## Boss fights
 
 Scripts fire commands at a steady pace. People pause, think and change direction. When the brain sees that rhythm in the fake shell, a **boss** has arrived: an alarm sounds, the card becomes a legendary *Human Operator*, every command is worth double XP and the session is saved in the boss archive, where you can replay it.
@@ -363,6 +389,7 @@ atlas-ice logs          follow the brain's log (or: logs tarpit, logs shell, log
 sudo atlas-ice bans     list active bans
 sudo atlas-ice unban IP remove a ban
 sudo atlas-ice update   update now
+sudo atlas-ice report [now]   the weekly report
 sudo atlas-ice reconfigure
 sudo atlas-ice uninstall [--purge]
 ```
@@ -382,6 +409,7 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `BAIT_DOMAINS` | none | Plesk websites that get the bait files |
 | `LURE_HTTP_PORT`, `LURE_ES_PORT`, `LURE_ETH_PORT`, `LURE_REDIS_PORT`, `TELNET_PORT`, `MCP_PORT`, `LURE_OLLAMA_PORT`, `LURE_VECTOR_PORT`, `LURE_DOCKER_PORT` | 8088, 9200, 8545, 6379, 23, 8000, 11434, 6333, 2375 | decoy ports |
 | `ABUSEIPDB_KEY` | none | AbuseIPDB API key, in `secrets.env`: turns on the report button |
+| `REPORT_TOKEN` | none | read-only token for the weekly reports, in `secrets.env`; create it with `sudo atlas-ice report-token` |
 | `ABUSEIPDB_AUTO` / `ABUSEIPDB_DAILY` | `false` / `200` | report every banned attacker automatically, at most this many a day |
 | `QUICKSAND` | `true` | slower tarpit for returning bots |
 | `TARPIT_BAN` | `false` | also ban IPs that scan the tarpit (see Quicksand) |
