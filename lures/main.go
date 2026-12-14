@@ -1,0 +1,527 @@
+// ATLAS//ICE lures: decoy services that look valuable and are not.
+//
+//	http   an infinite archive for scrapers, a WordPress login that answers at a crawl,
+//	       and bait files (.env, .git/config, wp-config.php.bak) with canary keys
+//	es     an Elasticsearch with no password, where bots leave ransom notes
+//	eth    an Ethereum node with an "unlocked" wallet, where bots try to drain it
+//	redis  a Redis with no password, for the CONFIG SET cron trick and ransom notes
+//
+// Every interaction is one JSON line in the log, read by the brain.
+// Nothing here runs or forwards anything an attacker sends.
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"hash/fnv"
+	"io"
+	"log"
+	"math/rand"
+	"net"
+	"net/http"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+var version = "dev"
+
+// ---------- log ----------
+
+type logger struct {
+	mu sync.Mutex
+	f  *os.File
+}
+
+func (l *logger) put(trap, ip, action, detail string) {
+	if len(detail) > 600 {
+		detail = detail[:600]
+	}
+	j, _ := json.Marshal(map[string]string{"t": time.Now().UTC().Format(time.RFC3339), "trap": trap, "ip": ip, "action": action, "detail": detail})
+	l.mu.Lock()
+	l.f.Write(append(j, '\n'))
+	l.mu.Unlock()
+}
+
+var L logger
+
+func env(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return d
+}
+
+var reXMLRPC = regexp.MustCompile(`(?s)<string>([^<]{0,64})</string>.*?<string>([^<]{0,64})</string>`)
+
+// slow answers hold a connection open: cap how many at once
+var slots = make(chan struct{}, 500)
+
+var reRansom = regexp.MustCompile(`(?i)bitcoin|\bbtc\b|ransom|recover your|backup.*(?:deleted|removed)|send .*0\.\d+|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[a-z0-9]{20,60}|monero|xmr|tox id|@protonmail|@onionmail`)
+
+func main() {
+	logPath := flag.String("log", env("LURES_LOG", "/var/log/atlas-ice/lures/lures.log"), "log file")
+	enabled := flag.String("lures", env("LURES", "maze,wp,bait,es,eth,redis"), "which lures to run")
+	httpPort := flag.String("http", env("LURE_HTTP_PORT", "8088"), "port of the web lures (maze, WordPress, bait files)")
+	esPort := flag.String("es", env("LURE_ES_PORT", "9200"), "Elasticsearch port")
+	ethPort := flag.String("eth", env("LURE_ETH_PORT", "8545"), "Ethereum JSON-RPC port")
+	redisPort := flag.String("redis", env("LURE_REDIS_PORT", "6379"), "Redis port")
+	showVersion := flag.Bool("version", false, "print the version")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
+	f, err := os.OpenFile(*logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+	if err != nil {
+		log.Fatalf("log: %v", err)
+	}
+	L.f = f
+	on := map[string]bool{}
+	for _, s := range strings.Split(*enabled, ",") {
+		on[strings.TrimSpace(s)] = true
+	}
+	started := 0
+	if on["maze"] || on["wp"] || on["bait"] {
+		go serveHTTP(":"+*httpPort, webLures(on))
+		started++
+	}
+	if on["es"] {
+		go serveHTTP(":"+*esPort, http.HandlerFunc(elastic))
+		started++
+	}
+	if on["eth"] {
+		go serveHTTP(":"+*ethPort, http.HandlerFunc(ethereum))
+		started++
+	}
+	if on["redis"] {
+		go serveRedis(":" + *redisPort)
+		started++
+	}
+	if started == 0 {
+		log.Fatal("no lures enabled")
+	}
+	log.Printf("ATLAS//ICE lures %s: %s", version, *enabled)
+	select {}
+}
+
+func serveHTTP(addr string, h http.Handler) {
+	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 20 * time.Second, MaxHeaderBytes: 32 << 10}
+	log.Fatal(srv.ListenAndServe())
+}
+
+// client IP: the connection's, or nginx's X-Forwarded-For when the request came through the local proxy
+func clientIP(r *http.Request) string {
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if host == "127.0.0.1" || host == "::1" {
+		if xff := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0]); net.ParseIP(xff) != nil {
+			return xff
+		}
+	}
+	return host
+}
+
+func readBody(r *http.Request) string {
+	b, _ := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	return string(b)
+}
+
+// drip writes s slowly: a few bytes, then a pause, until done or the client leaves.
+// When too many slow answers are running, it answers at once.
+func drip(w http.ResponseWriter, s string, chunk int, pause time.Duration) {
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+	default:
+		io.WriteString(w, s)
+		return
+	}
+	fl, _ := w.(http.Flusher)
+	for i := 0; i < len(s); i += chunk {
+		end := i + chunk
+		if end > len(s) {
+			end = len(s)
+		}
+		if _, err := io.WriteString(w, s[i:end]); err != nil {
+			return
+		}
+		if fl != nil {
+			fl.Flush()
+		}
+		time.Sleep(pause)
+	}
+}
+
+// ---------- web lures ----------
+
+var words = strings.Fields(`invoice ledger quarterly backup archive report draft contract minutes payroll budget forecast
+customer vendor audit summary review policy schedule inventory shipment receipt statement balance account
+project roadmap meeting notes appendix revision final approved pending internal confidential legacy export
+annual monthly weekly regional central northern southern division branch office department team committee`)
+
+type counter struct {
+	mu sync.Mutex
+	m  map[string]int
+}
+
+func (c *counter) inc(k string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.m) > 50000 {
+		c.m = map[string]int{}
+	}
+	c.m[k]++
+	return c.m[k]
+}
+
+var mazePages = &counter{m: map[string]int{}}
+var wpTries = &counter{m: map[string]int{}}
+
+func seeded(path string) *rand.Rand {
+	h := fnv.New64a()
+	h.Write([]byte(path))
+	return rand.New(rand.NewSource(int64(h.Sum64())))
+}
+
+func mazePage(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	n := mazePages.inc(ip)
+	if n == 1 || n%10 == 0 {
+		L.put("maze", ip, "pages", strconv.Itoa(n))
+	}
+	rnd := seeded(r.URL.Path)
+	var b strings.Builder
+	title := strings.Title(words[rnd.Intn(len(words))] + " " + words[rnd.Intn(len(words))]) //nolint:staticcheck // ASCII words
+	fmt.Fprintf(&b, "<!doctype html><html><head><title>Index of %s</title></head><body><h1>Index of %s</h1><ul>\n", r.URL.Path, r.URL.Path)
+	for i := 0; i < 12+rnd.Intn(14); i++ {
+		name := fmt.Sprintf("%s_%s_%d", words[rnd.Intn(len(words))], words[rnd.Intn(len(words))], 2015+rnd.Intn(11))
+		if rnd.Intn(3) == 0 {
+			fmt.Fprintf(&b, "<li><a href=\"%s%s.html\">%s.html</a></li>\n", r.URL.Path, name, name)
+		} else {
+			fmt.Fprintf(&b, "<li><a href=\"%s%s/\">%s/</a></li>\n", r.URL.Path, name, name)
+		}
+	}
+	fmt.Fprintf(&b, "</ul><h2>%s</h2>\n", title)
+	for p := 0; p < 3+rnd.Intn(4); p++ {
+		b.WriteString("<p>")
+		for i := 0; i < 40+rnd.Intn(60); i++ {
+			b.WriteString(words[rnd.Intn(len(words))] + " ")
+		}
+		b.WriteString("</p>\n")
+	}
+	b.WriteString("</body></html>\n")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	drip(w, b.String(), 256, 400*time.Millisecond) // a few seconds per page
+}
+
+const wpLogin = `<!DOCTYPE html><html lang="en-US"><head><meta charset="UTF-8"><title>Log In &lsaquo; Backup Office &#8212; WordPress</title></head>
+<body class="login"><div id="login"><h1><a href="https://wordpress.org/">Powered by WordPress</a></h1>
+<form name="loginform" id="loginform" action="/wp-login.php" method="post">
+<p><label for="user_login">Username or Email Address</label><input type="text" name="log" id="user_login" size="20"></p>
+<p><label for="user_pass">Password</label><input type="password" name="pwd" id="user_pass" size="20"></p>
+<p class="submit"><input type="submit" name="wp-submit" id="wp-submit" value="Log In"></p></form></div></body></html>
+`
+
+const wpError = `<!DOCTYPE html><html><head><title>Log In</title></head><body><div id="login_error"><strong>Error:</strong> The password you entered for that username is incorrect. <a href="/wp-login.php?action=lostpassword">Lost your password?</a></div>` + wpLoginTail
+
+const wpLoginTail = `<form name="loginform" action="/wp-login.php" method="post"><input type="text" name="log"><input type="password" name="pwd"><input type="submit" value="Log In"></form></body></html>
+`
+
+func baitBody(path string) (string, bool) {
+	key := env("BAIT_AWS_KEY_ID", "AKIA4ATLASICEBAIT7Q2X")
+	secret := env("BAIT_AWS_SECRET", "q8Zr1v+atlas/ICE+bait+e5tLm0nWk3yP9hFd2sXcV")
+	switch path {
+	case "/.env":
+		return fmt.Sprintf("APP_ENV=production\nAPP_DEBUG=false\nDB_HOST=10.0.3.12\nDB_DATABASE=billing\nDB_USERNAME=billing_app\nDB_PASSWORD=Spr1ngtime!2024\nAWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\nAWS_DEFAULT_REGION=eu-south-1\nAWS_BUCKET=office-backups\n", key, secret), true
+	case "/.git/config":
+		return "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://deploy:ghp_atlasICEbaitToken0000000000000000@github.com/backup-office/billing.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n", true
+	case "/wp-config.php.bak":
+		return fmt.Sprintf("<?php\ndefine( 'DB_NAME', 'wp_office' );\ndefine( 'DB_USER', 'wp_admin' );\ndefine( 'DB_PASSWORD', 'Spr1ngtime!2024' );\ndefine( 'DB_HOST', 'localhost' );\n// S3 offload\ndefine( 'AS3CF_SETTINGS', serialize( array( 'access-key-id' => '%s', 'secret-access-key' => '%s' ) ) );\n", key, secret), true
+	case "/.aws/credentials":
+		return fmt.Sprintf("[default]\naws_access_key_id = %s\naws_secret_access_key = %s\n", key, secret), true
+	}
+	return "", false
+}
+
+func webLures(on map[string]bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip := clientIP(r)
+		p := r.URL.Path
+		w.Header().Set("Server", "Apache/2.4.41 (Ubuntu)")
+		switch {
+		case p == "/robots.txt":
+			io.WriteString(w, "User-agent: *\nDisallow: /archive/\n") // polite crawlers stay out of the maze
+		case on["bait"] && func() bool { _, ok := baitBody(p); return ok }():
+			body, _ := baitBody(p)
+			L.put("bait", ip, "file", p+" on "+cutHost(r.Host))
+			w.Header().Set("Content-Type", "text/plain")
+			io.WriteString(w, body)
+		case on["wp"] && (p == "/wp-login.php" || p == "/xmlrpc.php"):
+			if r.Method == http.MethodPost {
+				user, pass := "", ""
+				if p == "/wp-login.php" {
+					r.ParseForm()
+					user, pass = r.PostForm.Get("log"), r.PostForm.Get("pwd")
+				} else {
+					body := readBody(r)
+					if m := reXMLRPC.FindStringSubmatch(body); m != nil {
+						user, pass = m[1], m[2]
+					}
+				}
+				n := wpTries.inc(ip)
+				L.put("wp", ip, "login", fmt.Sprintf("%s / %s (try %d)", user, pass, n))
+				drip(w, wpError, 1, time.Second) // one byte a second: minutes per guess
+				return
+			}
+			if p == "/xmlrpc.php" {
+				io.WriteString(w, "XML-RPC server accepts POST requests only.")
+				return
+			}
+			io.WriteString(w, wpLogin)
+		case on["maze"] && strings.HasPrefix(p, "/archive/"):
+			mazePage(w, r)
+		case p == "/":
+			w.Header().Set("Content-Type", "text/html")
+			io.WriteString(w, "<html><body><h1>It works!</h1><p><a href=\"/archive/\">archive</a> · <a href=\"/wp-login.php\">admin</a></p></body></html>\n")
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+func cutHost(h string) string {
+	if len(h) > 80 {
+		return h[:80]
+	}
+	return h
+}
+
+// ---------- Elasticsearch ----------
+
+func elastic(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	p := r.URL.Path
+	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
+	w.Header().Set("X-elastic-product", "Elasticsearch")
+	switch {
+	case p == "/" && r.Method == http.MethodGet:
+		L.put("es", ip, "probe", "GET /")
+		io.WriteString(w, `{"name":"backup-office-01","cluster_name":"office-cluster","cluster_uuid":"pW3q8Hk2TSq1bV9mZx7a1A","version":{"number":"7.10.2","build_flavor":"default","lucene_version":"8.7.0"},"tagline":"You Know, for Search"}`)
+	case strings.HasPrefix(p, "/_cat/indices"):
+		L.put("es", ip, "list", "indices")
+		w.Header().Set("Content-Type", "text/plain")
+		io.WriteString(w, "green open customers  9Xk2 1 1  48211 0  31.2mb 15.6mb\ngreen open invoices   aQ7d 1 1 210430 0 190.4mb 95.2mb\ngreen open payments  Lm3s 1 1  91233 0  60.1mb 30.0mb\n")
+	case r.Method == http.MethodDelete:
+		L.put("es", ip, "delete", p)
+		io.WriteString(w, `{"acknowledged":true}`)
+	case r.Method == http.MethodPut || r.Method == http.MethodPost:
+		body := readBody(r)
+		if reRansom.MatchString(body) || strings.Contains(strings.ToLower(p), "read") {
+			L.put("es", ip, "ransom", strings.TrimSpace(body))
+		} else {
+			L.put("es", ip, "write", p)
+		}
+		io.WriteString(w, `{"_index":"read_me","_id":"1","result":"created","_shards":{"total":2,"successful":1,"failed":0}}`)
+	default:
+		L.put("es", ip, "query", r.Method+" "+p)
+		io.WriteString(w, `{"took":3,"timed_out":false,"hits":{"total":{"value":48211,"relation":"eq"},"hits":[]}}`)
+	}
+}
+
+// ---------- Ethereum JSON-RPC ----------
+
+const wallet = "0x7a3f9c2b5e8d1046f2a9b7c3e5d8f0a1b2c3d4e5"
+
+func ethereum(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	body := strings.TrimSpace(readBody(r))
+	w.Header().Set("Content-Type", "application/json")
+	var reqs []map[string]any
+	if strings.HasPrefix(body, "[") {
+		json.Unmarshal([]byte(body), &reqs)
+	} else {
+		var one map[string]any
+		if json.Unmarshal([]byte(body), &one) == nil {
+			reqs = []map[string]any{one}
+		}
+	}
+	if len(reqs) == 0 {
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}`)
+		return
+	}
+	var out []map[string]any
+	for _, q := range reqs {
+		m, _ := q["method"].(string)
+		var res any = nil
+		switch m {
+		case "web3_clientVersion":
+			res = "Geth/v1.13.14-stable/linux-amd64/go1.21.7"
+		case "net_version", "eth_chainId":
+			res = map[bool]any{true: "1", false: "0x1"}[m == "net_version"]
+		case "eth_blockNumber":
+			res = "0x12a4f3c"
+		case "eth_accounts", "personal_listAccounts":
+			res = []string{wallet}
+		case "eth_getBalance":
+			res = "0x56bc75e2d63100000" // 100 ETH
+		case "eth_gasPrice":
+			res = "0x4a817c800"
+		case "personal_unlockAccount":
+			L.put("eth", ip, "unlock", fmt.Sprint(q["params"]))
+			res = true
+		case "eth_sendTransaction", "eth_signTransaction", "personal_sendTransaction", "eth_sendRawTransaction":
+			to := ""
+			if ps, ok := q["params"].([]any); ok && len(ps) > 0 {
+				if tx, ok := ps[0].(map[string]any); ok {
+					to, _ = tx["to"].(string)
+				} else if s, ok := ps[0].(string); ok && m == "eth_sendRawTransaction" {
+					to = "raw:" + s[:min(len(s), 24)]
+				}
+			}
+			L.put("eth", ip, "heist", to)
+			res = "0x" + strings.Repeat("3f9a", 16)
+		default:
+			L.put("eth", ip, "rpc", m)
+			res = nil
+		}
+		out = append(out, map[string]any{"jsonrpc": "2.0", "id": q["id"], "result": res})
+	}
+	if len(out) == 1 && !strings.HasPrefix(body, "[") {
+		json.NewEncoder(w).Encode(out[0])
+		return
+	}
+	json.NewEncoder(w).Encode(out)
+}
+
+// ---------- Redis ----------
+
+func serveRedis(addr string) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Fatalf("redis: %v", err)
+	}
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			time.Sleep(50 * time.Millisecond)
+			continue
+		}
+		go redisConn(c)
+	}
+}
+
+func readRESP(br *bufio.Reader) ([]string, error) {
+	line, err := br.ReadString('\n')
+	if err != nil {
+		return nil, err
+	}
+	line = strings.TrimRight(line, "\r\n")
+	if !strings.HasPrefix(line, "*") { // inline command
+		return strings.Fields(line), nil
+	}
+	n, err := strconv.Atoi(line[1:])
+	if err != nil || n < 0 || n > 64 {
+		return nil, fmt.Errorf("bad array")
+	}
+	args := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		h, err := br.ReadString('\n')
+		if err != nil {
+			return nil, err
+		}
+		h = strings.TrimRight(h, "\r\n")
+		if !strings.HasPrefix(h, "$") {
+			return nil, fmt.Errorf("bad bulk")
+		}
+		size, err := strconv.Atoi(h[1:])
+		if err != nil || size < 0 || size > 64<<10 {
+			return nil, fmt.Errorf("bad size")
+		}
+		buf := make([]byte, size+2)
+		if _, err := io.ReadFull(br, buf); err != nil {
+			return nil, err
+		}
+		args = append(args, string(buf[:size]))
+	}
+	return args, nil
+}
+
+func redisConn(c net.Conn) {
+	defer c.Close()
+	ip, _, _ := net.SplitHostPort(c.RemoteAddr().String())
+	br := bufio.NewReaderSize(c, 4096)
+	store := map[string]string{"backup:billing": "1", "session:admin": "a8f3c1", "invoices:last": "2024-Q2"}
+	L.put("redis", ip, "connect", "")
+	for i := 0; i < 300; i++ {
+		c.SetDeadline(time.Now().Add(5 * time.Minute))
+		args, err := readRESP(br)
+		if err != nil {
+			return
+		}
+		if len(args) == 0 {
+			continue
+		}
+		cmd := strings.ToUpper(args[0])
+		line := strings.Join(args, " ")
+		reply := "+OK\r\n"
+		switch cmd {
+		case "PING":
+			reply = "+PONG\r\n"
+		case "INFO":
+			info := "# Server\r\nredis_version:6.2.6\r\nos:Linux 5.15.0-91-generic x86_64\r\n# Keyspace\r\ndb0:keys=3,expires=0\r\n"
+			reply = fmt.Sprintf("$%d\r\n%s\r\n", len(info), info)
+		case "KEYS":
+			reply = fmt.Sprintf("*%d\r\n", len(store))
+			for k := range store {
+				reply += fmt.Sprintf("$%d\r\n%s\r\n", len(k), k)
+			}
+		case "GET":
+			v, ok := "", false
+			if len(args) > 1 {
+				v, ok = store[args[1]]
+			}
+			reply = "$-1\r\n"
+			if ok {
+				reply = fmt.Sprintf("$%d\r\n%s\r\n", len(v), v)
+			}
+		case "SET":
+			if len(args) > 2 {
+				if len(store) < 100 {
+					store[args[1]] = args[2]
+				}
+				if reRansom.MatchString(args[2]) {
+					L.put("redis", ip, "ransom", args[2])
+				} else if strings.Contains(args[2], "* * *") || strings.Contains(args[2], "ssh-rsa") {
+					L.put("redis", ip, "payload", args[2])
+				}
+			}
+		case "CONFIG":
+			if len(args) > 2 && strings.EqualFold(args[1], "SET") {
+				L.put("redis", ip, "config", strings.Join(args[2:], " "))
+			} else {
+				reply = "*2\r\n$3\r\ndir\r\n$14\r\n/var/lib/redis\r\n"
+			}
+		case "FLUSHALL", "FLUSHDB":
+			L.put("redis", ip, "flush", cmd)
+			store = map[string]string{}
+		case "SLAVEOF", "REPLICAOF", "MODULE":
+			L.put("redis", ip, "module", line)
+		case "SAVE", "BGSAVE", "SELECT", "AUTH", "CLIENT", "QUIT":
+			if cmd == "QUIT" {
+				c.Write([]byte(reply))
+				return
+			}
+		default:
+			L.put("redis", ip, "cmd", line)
+		}
+		if _, err := c.Write([]byte(reply)); err != nil {
+			return
+		}
+	}
+}

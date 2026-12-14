@@ -2,7 +2,7 @@
 # atlas-ice: small helper for day-to-day use.
 set -uo pipefail
 PREFIX=/opt/atlas-ice
-UNITS=(atlas-ice-tarpit atlas-ice-shell atlas-ice-brain)
+UNITS=(atlas-ice-tarpit atlas-ice-shell atlas-ice-brain atlas-ice-lures)
 need_root() { [ "$(id -u)" -eq 0 ] || { echo "Run with sudo."; exit 1; }; }
 
 case "${1:-help}" in
@@ -22,7 +22,7 @@ case "${1:-help}" in
   bans)
     need_root; cscli decisions list ;;
   restart)
-    need_root; systemctl restart "${UNITS[@]}" ;;
+    need_root; for u in "${UNITS[@]}"; do systemctl is-enabled --quiet "$u" && systemctl restart "$u"; done ;;
   update)
     need_root; "$PREFIX/current/scripts/update.sh" --force ;;
   reconfigure)
@@ -37,7 +37,7 @@ case "${1:-help}" in
     cat <<'HELP'
 Usage: atlas-ice <command>
   status        services, auto-update and active bans
-  logs [svc]    follow logs: brain (default), tarpit, shell
+  logs [svc]    follow logs: brain (default), tarpit, shell, lures
   bans          list active bans               (sudo)
   unban IP      remove a ban                   (sudo)
   restart       restart the traps and the brain (sudo)

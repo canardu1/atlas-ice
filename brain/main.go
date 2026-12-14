@@ -43,6 +43,8 @@ type config struct {
 	Geo, DashUser, DashPass, NodeName             string
 	HomeLat, HomeLon                              float64
 	Public                                        bool
+	LuresLog                                      string
+	LureBan                                       bool
 }
 
 func env(k, d string) string {
@@ -91,6 +93,8 @@ func loadConfig() config {
 		HomeLat:         envFloat("HOME_LAT", 43.46),
 		HomeLon:         envFloat("HOME_LON", 11.88),
 		Public:          env("PUBLIC_PAGE", "false") == "true",
+		LuresLog:        env("LURES_LOG", "/var/log/atlas-ice/lures/lures.log"),
+		LureBan:         env("LURE_BAN", "true") != "false",
 	}
 }
 
@@ -589,10 +593,19 @@ func (b *brain) onShell(line string) {
 		return
 	}
 	e := j.Event
-	if e.Protocol != "SSH" {
+	ip := clean(e.SourceIp)
+	if e.Protocol == "MCP" {
+		if ip != "" && e.Command != "" {
+			b.mu.Lock()
+			b.rollDay(time.Now())
+			b.onMCP(ip, e.Command)
+			b.mu.Unlock()
+		}
 		return
 	}
-	ip := clean(e.SourceIp)
+	if e.Protocol != "SSH" && e.Protocol != "TELNET" {
+		return
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	switch e.Status {
@@ -607,7 +620,11 @@ func (b *brain) onShell(line string) {
 		if e.Command != "" {
 			b.event(2, ip, "direct command: "+cut(e.Command, 90))
 		} else {
-			b.event(2, ip, "got into the fake shell")
+			if e.Protocol == "TELNET" {
+				b.event(2, ip, "logged into the fake router (Telnet)")
+			} else {
+				b.event(2, ip, "got into the fake shell")
+			}
 		}
 	case "Interaction":
 		s := b.sessions[e.ID]
@@ -627,7 +644,11 @@ func (b *brain) onShell(line string) {
 		if s.boss {
 			b.addXP("shell", 5) // boss fights are worth double
 		}
-		b.event(2, ip, "$ "+cut(e.Command, 90))
+		prompt := "$ "
+		if e.Protocol == "TELNET" {
+			prompt = "router# "
+		}
+		b.event(2, ip, prompt+cut(e.Command, 90))
 		if len(s.cmds) >= b.cfg.BanAfterCmds {
 			go b.ban(ip, fmt.Sprintf("%d commands in the fake shell", len(s.cmds)))
 		}
@@ -986,9 +1007,11 @@ func main() {
 
 	tTarpit := newTailer(b.newestTarpitLog, b.onTarpit)
 	tShell := newTailer(func() string { return cfg.BeelzebubLog }, b.onShell)
+	tLures := newTailer(func() string { return cfg.LuresLog }, b.onLure)
 	every(time.Second, func() {
 		tTarpit.poll()
 		tShell.poll()
+		tLures.poll()
 		b.mu.Lock()
 		b.flushWaiting(false)
 		if b.gameDirty {

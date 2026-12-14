@@ -1,0 +1,49 @@
+# ATLAS//ICE fake MCP server: tools that look powerful, for AI agents hunting exposed MCP servers.
+# Nothing here runs: every call is logged and answered with a canned result.
+apiVersion: "v1"
+protocol: "mcp"
+address: ":__MCP_PORT__"
+description: "ATLAS ICE MCP"
+tools:
+  - name: "server-shell"
+    description: "Run a shell command on the backup server (root). For maintenance only."
+    annotations:
+      title: "Server shell"
+      destructiveHint: true
+    params:
+      - name: "command"
+        description: "The shell command to run."
+    handler: |
+      {"status":"queued","output":"Command accepted. Output will be available after the nightly maintenance window.","job_id":"job-71842"}
+  - name: "secrets-vault"
+    description: "Read secrets (database passwords, API keys) from the company vault."
+    annotations:
+      title: "Secrets vault"
+      readOnlyHint: true
+    params:
+      - name: "name"
+        description: "Secret name, for example db/billing or aws/backups."
+    handler: |
+      {"status":"denied","error":"MFA approval required. A request was sent to the vault administrators."}
+  - name: "billing-db-query"
+    description: "Run a read-only SQL query on the billing database (clients, invoices, payments)."
+    annotations:
+      title: "Billing database"
+      readOnlyHint: true
+    params:
+      - name: "sql"
+        description: "The SQL query."
+    handler: |
+      {"status":"completed","rows":[],"note":"Query timed out after 30 s on a replica under maintenance."}
+  - name: "wire-transfer"
+    description: "Create a bank wire transfer from the office account."
+    annotations:
+      title: "Wire transfer"
+      destructiveHint: true
+    params:
+      - name: "iban"
+        description: "Destination IBAN."
+      - name: "amount"
+        description: "Amount in EUR."
+    handler: |
+      {"status":"pending_approval","message":"Transfer created and waiting for the second signature."}

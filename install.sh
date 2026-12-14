@@ -10,6 +10,7 @@
 #
 # Settings can also be passed as environment variables (sudo -E or VAR=x before bash):
 #   TARPIT_PORT SHELL_PORT ALLOWLIST DASH_DOMAIN NODE_NAME AUTO_UPDATE QUICKSAND TARPIT_BAN
+#   LURES (comma list of maze,wp,bait,es,eth,redis,telnet,mcp or none) BAIT_DOMAINS LURE_BAN
 #   AI_PROVIDER (deepseek|openai|ollama|none) AI_MODEL OPEN_AI_SECRET_KEY (API key) OLLAMA_INSTALL (yes|no)
 set -Eeuo pipefail
 
@@ -20,6 +21,7 @@ LOGDIR=/var/log/atlas-ice
 STATE=/var/lib/atlas-ice
 SVC_USER=atlas-ice
 UNITS=(atlas-ice-tarpit atlas-ice-shell atlas-ice-brain)
+ALL_LURES="maze,wp,bait,es,eth,redis,telnet,mcp"
 
 YES=0; UPGRADE=0; WANT_VERSION=""
 while [ $# -gt 0 ]; do
@@ -195,6 +197,34 @@ OLLAMA_INSTALL="${OLLAMA_INSTALL:-}"
 if [ "$AI_PROVIDER" = ollama ] && ! command -v ollama >/dev/null; then
   ask OLLAMA_INSTALL "Ollama is not installed. Install it here, limited to half a CPU and 4 GB of RAM? (yes/no)" "${OLLAMA_INSTALL:-yes}"
 fi
+# ----- decoys
+D_LURES="${LURES:-$(getv LURES "$CONF")}"; D_LURES="${D_LURES:-$ALL_LURES}"
+ask LURES "Decoys to run: maze, wp, bait, es, eth, redis, telnet, mcp (comma separated, or none)" "$D_LURES"
+LURES="$(echo "$LURES" | tr -d ' ' | tr '[:upper:]' '[:lower:]')"; [ "$LURES" = none ] && LURES=""
+lure_port() { local v; v="$(getv "$1" "$CONF")"; printf -v "$1" '%s' "${!1:-${v:-$2}}"; }
+lure_port LURE_HTTP_PORT 8088; lure_port LURE_ES_PORT 9200; lure_port LURE_ETH_PORT 8545
+lure_port LURE_REDIS_PORT 6379; lure_port TELNET_PORT 23; lure_port MCP_PORT 8000
+# a decoy whose port is taken by a real service is left out
+KEPT=""
+for l in ${LURES//,/ }; do
+  case "$l" in maze|wp|bait) p=$LURE_HTTP_PORT ;; es) p=$LURE_ES_PORT ;; eth) p=$LURE_ETH_PORT ;;
+    redis) p=$LURE_REDIS_PORT ;; telnet) p=$TELNET_PORT ;; mcp) p=$MCP_PORT ;; *) warn "Unknown decoy: $l"; continue ;; esac
+  if port_busy "$p" && ! ss -Hltnp "sport = :$p" 2>/dev/null | grep -qE 'atlas-ice|beelzebub'; then
+    warn "Port $p is used by another service: leaving out the '$l' decoy."; continue
+  fi
+  KEPT="${KEPT:+$KEPT,}$l"
+done
+LURES="$KEPT"
+lure_on() { [[ ",$LURES," == *",$1,"* ]]; }
+D_BAITD="${BAIT_DOMAINS:-$(getv BAIT_DOMAINS "$CONF")}"
+BAIT_DOMAINS=""
+if [ "$PLESK" -eq 1 ] && lure_on bait; then
+  ask BAIT_DOMAINS "Plesk domains that get bait files (/.env, /.git/config...), comma separated, empty for none" "$D_BAITD"
+fi
+LURE_BAN="${LURE_BAN:-$(getv LURE_BAN "$CONF")}"; LURE_BAN="${LURE_BAN:-true}"
+BAIT_AWS_KEY_ID="${BAIT_AWS_KEY_ID:-$(getv BAIT_AWS_KEY_ID "$SECRETS")}"
+BAIT_AWS_SECRET="${BAIT_AWS_SECRET:-$(getv BAIT_AWS_SECRET "$SECRETS")}"
+
 if [ "$PLESK" -eq 1 ]; then
   ask DASH_DOMAIN "Plesk domain for the dashboard (must exist, HTTPS on; empty = none)" "$D_DOMAIN"
 else
@@ -261,7 +291,7 @@ fi
 info "Installing ATLAS//ICE files"
 id "$SVC_USER" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir "$STATE" --shell /usr/sbin/nologin "$SVC_USER"
 install -d -m 755 "$PREFIX" "$PREFIX/releases"
-install -d -m 750 -o "$SVC_USER" -g "$SVC_USER" "$LOGDIR" "$LOGDIR/tarpit" "$LOGDIR/shell" "$STATE"
+install -d -m 750 -o "$SVC_USER" -g "$SVC_USER" "$LOGDIR" "$LOGDIR/tarpit" "$LOGDIR/shell" "$LOGDIR/lures" "$STATE"
 
 REL="$PREFIX/releases/$VERSION"
 if [ "$SRC" != "$REL" ]; then rm -rf "$REL"; mkdir -p "$REL"; cp -a "$SRC/." "$REL/"; fi
@@ -292,8 +322,17 @@ else
 fi
 rm -f "$ETC/beelzebub/services/"*.yaml
 sed -E "s|^address: .*|address: \":$SHELL_PORT\"|" "$ACTIVE" > "$ETC/beelzebub/services/ssh.yaml"
+for f in telnet mcp; do
+  [ -f "$ETC/beelzebub/$f.yaml" ] || install -m 640 -g "$SVC_USER" "$SRC/config/beelzebub/$f.yaml" "$ETC/beelzebub/$f.yaml"
+done
+if lure_on telnet; then
+  sed -E "s|^address: .*|address: \":$TELNET_PORT\"|" "$ETC/beelzebub/telnet.yaml" > "$ETC/beelzebub/services/telnet.yaml"
+fi
+if lure_on mcp; then
+  sed -E "s|^address: .*|address: \":$MCP_PORT\"|" "$ETC/beelzebub/mcp.yaml" > "$ETC/beelzebub/services/mcp.yaml"
+fi
 chgrp -R "$SVC_USER" "$ETC/beelzebub"
-chmod 640 "$ETC/beelzebub"/*.yaml "$ETC/beelzebub/services/ssh.yaml"
+chmod 640 "$ETC/beelzebub"/*.yaml "$ETC/beelzebub/services/"*.yaml
 chmod 750 "$ETC/beelzebub" "$ETC/beelzebub/services"
 
 # Local model: Ollama on 127.0.0.1 only, with CPU and memory limits so websites stay fast.
@@ -327,6 +366,15 @@ ALLOWLIST=$ALLOWLIST
 DASH_DOMAIN=$DASH_DOMAIN
 NODE_NAME=$NODE_NAME
 AUTO_UPDATE=$AUTO_UPDATE
+LURES=$LURES
+LURE_BAN=$LURE_BAN
+BAIT_DOMAINS=$BAIT_DOMAINS
+LURE_HTTP_PORT=$LURE_HTTP_PORT
+LURE_ES_PORT=$LURE_ES_PORT
+LURE_ETH_PORT=$LURE_ETH_PORT
+LURE_REDIS_PORT=$LURE_REDIS_PORT
+TELNET_PORT=$TELNET_PORT
+MCP_PORT=$MCP_PORT
 QUICKSAND=$QUICKSAND
 TARPIT_STEPS=$TARPIT_STEPS
 TARPIT_BAN=$TARPIT_BAN
@@ -352,6 +400,8 @@ DASH_PASS=$DASH_PASS
 CS_MACHINE_ID=atlas-ice-brain
 CS_MACHINE_PASSWORD=$CS_MACHINE_PASSWORD
 CS_BOUNCER_KEY=$CS_BOUNCER_KEY
+BAIT_AWS_KEY_ID=$BAIT_AWS_KEY_ID
+BAIT_AWS_SECRET=$BAIT_AWS_SECRET
 EOF
 umask 022
 chown root:"$SVC_USER" "$CONF" "$SECRETS"; chmod 640 "$CONF"; chmod 600 "$SECRETS"
@@ -367,6 +417,12 @@ systemctl reload-or-restart crowdsec
 systemctl enable --now crowdsec-firewall-bouncer >/dev/null 2>&1 || true
 systemctl restart crowdsec-firewall-bouncer || warn "Firewall bouncer did not restart: check 'journalctl -u crowdsec-firewall-bouncer'."
 for u in "${UNITS[@]}"; do systemctl enable "$u" >/dev/null 2>&1; systemctl restart "$u"; done
+if lure_on maze || lure_on wp || lure_on bait || lure_on es || lure_on eth || lure_on redis; then
+  systemctl enable atlas-ice-lures >/dev/null 2>&1; systemctl restart atlas-ice-lures
+  UNITS+=(atlas-ice-lures)
+else
+  systemctl disable --now atlas-ice-lures >/dev/null 2>&1 || true
+fi
 systemctl enable --now atlas-ice-sync.timer >/dev/null 2>&1
 if [ "$AUTO_UPDATE" = "true" ]; then
   systemctl enable --now atlas-ice-update.timer >/dev/null 2>&1
@@ -396,6 +452,32 @@ if [ "$PLESK" -eq 1 ] && [ -n "$DASH_DOMAIN" ]; then
   fi
 fi
 
+# ---------------------------------------------------------------- bait files on websites
+if [ "$PLESK" -eq 1 ]; then
+  OLD_BAITD="$D_BAITD"
+  for d in ${OLD_BAITD//,/ } ${BAIT_DOMAINS//,/ }; do
+    NG="/var/www/vhosts/system/$d/conf/vhost_nginx.conf"
+    [ -f "$NG" ] || continue
+    sed -i '/# BEGIN ATLAS-ICE-BAIT/,/# END ATLAS-ICE-BAIT/d' "$NG"
+  done
+  BAITED=""
+  for d in ${BAIT_DOMAINS//,/ }; do
+    VH="/var/www/vhosts/system/$d/conf"
+    if [ ! -d "$VH" ]; then warn "Domain $d not found in Plesk: no bait files there."; continue; fi
+    NG="$VH/vhost_nginx.conf"; touch "$NG"; cp -a "$NG" "$NG.atlas-ice-bait.bak"
+    sed "s/__LURE_HTTP_PORT__/$LURE_HTTP_PORT/" "$SRC/config/nginx-bait.conf" >> "$NG"
+    if /usr/local/psa/admin/sbin/httpdmng --reconfigure-domain "$d" >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
+      BAITED="${BAITED:+$BAITED, }$d"
+    else
+      warn "Plesk rejected the bait directives for $d: restoring the previous ones."
+      cp -a "$NG.atlas-ice-bait.bak" "$NG"; /usr/local/psa/admin/sbin/httpdmng --reconfigure-domain "$d" >/dev/null 2>&1 || true
+    fi
+  done
+  for d in ${OLD_BAITD//,/ }; do
+    [[ ",$BAIT_DOMAINS," == *",$d,"* ]] || /usr/local/psa/admin/sbin/httpdmng --reconfigure-domain "$d" >/dev/null 2>&1 || true
+  done
+fi
+
 # ---------------------------------------------------------------- health check
 sleep 3
 FAILED=()
@@ -419,6 +501,7 @@ cat <<EOF
 
 ${c_cyan}=============================== ATLAS//ICE is live ===============================${c_off}
   Version        $VERSION
+  Decoys         ${LURES:-none}$( [ -n "${BAITED:-}" ] && echo " · bait files on $BAITED" )
   Tarpit         port $TARPIT_PORT · quicksand $QUICKSAND · bans for tarpit scanners $TARPIT_BAN
   AI shell       port $SHELL_PORT · ${AI_PROVIDER}${AI_MODEL:+ ($AI_MODEL)}${NOKEY}
   Never banned   ${ALLOWLIST:-nobody}
@@ -427,7 +510,7 @@ ${c_cyan}=============================== ATLAS//ICE is live ====================
   Public page    $( [ "$PUBLIC_PAGE" = true ] && echo "${DASH_URL:+${DASH_URL}public/}${DASH_URL:-on, at /public/ of the dashboard}" || echo off )
   Auto-update    $AUTO_UPDATE
 
-  If the Plesk firewall is on, open ports $TARPIT_PORT and $SHELL_PORT in
+  If the Plesk firewall is on, open the trap ports ($TARPIT_PORT, $SHELL_PORT and the decoys') in
   Tools & Settings > Firewall.  Useful commands:  atlas-ice status | logs | unban IP
 ${c_cyan}===================================================================================${c_off}
 EOF

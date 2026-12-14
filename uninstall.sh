@@ -5,8 +5,9 @@ set -uo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Run as root (sudo)."; exit 1; }
 PURGE=0; [ "${1:-}" = "--purge" ] && PURGE=1
 DOMAIN="$(grep -E '^DASH_DOMAIN=' /etc/atlas-ice/atlas-ice.env 2>/dev/null | cut -d= -f2-)"
+BAITD="$(grep -E '^BAIT_DOMAINS=' /etc/atlas-ice/atlas-ice.env 2>/dev/null | cut -d= -f2-)"
 
-for u in atlas-ice-update.timer atlas-ice-sync.timer atlas-ice-brain atlas-ice-shell atlas-ice-tarpit; do
+for u in atlas-ice-update.timer atlas-ice-sync.timer atlas-ice-brain atlas-ice-shell atlas-ice-tarpit atlas-ice-lures; do
   systemctl disable --now "$u" >/dev/null 2>&1 || true
 done
 rm -f /etc/systemd/system/atlas-ice-*.service /etc/systemd/system/atlas-ice-*.timer
@@ -16,6 +17,12 @@ if [ -n "$DOMAIN" ] && [ -f "/var/www/vhosts/system/$DOMAIN/conf/vhost_nginx.con
   sed -i '/# BEGIN ATLAS-ICE/,/# END ATLAS-ICE/d' "/var/www/vhosts/system/$DOMAIN/conf/vhost_nginx.conf"
   /usr/local/psa/admin/sbin/httpdmng --reconfigure-domain "$DOMAIN" >/dev/null 2>&1 || true
 fi
+
+for d in ${BAITD//,/ }; do
+  NG="/var/www/vhosts/system/$d/conf/vhost_nginx.conf"
+  [ -f "$NG" ] && sed -i '/# BEGIN ATLAS-ICE-BAIT/,/# END ATLAS-ICE-BAIT/d' "$NG"
+  /usr/local/psa/admin/sbin/httpdmng --reconfigure-domain "$d" >/dev/null 2>&1 || true
+done
 
 if command -v cscli >/dev/null; then
   cscli machines delete atlas-ice-brain >/dev/null 2>&1 || true

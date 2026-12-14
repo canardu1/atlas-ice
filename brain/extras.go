@@ -32,6 +32,8 @@ type Profile struct {
 	Cmds      int             `json:"cmds"`
 	Sample    []string        `json:"sample"`
 	Client    string          `json:"client,omitempty"`
+	Maze      int             `json:"maze,omitempty"`
+	EthProbe  int             `json:"ethProbe,omitempty"`
 	Tags      map[string]bool `json:"tags"`
 	Counted   map[string]bool `json:"counted"`
 }
@@ -50,15 +52,21 @@ type speciesDef struct {
 // Highest first: a profile gets the first species whose tag it carries.
 var species = []speciesDef{
 	{"human", "Human Operator", "legendary", "A real person typing by hand", nil},
+	{"agent", "Rogue Agent", "legendary", "An AI agent trying the fake MCP tools", nil},
+	{"ransom", "Ransomer", "epic", "Leaves ransom notes in empty databases", nil},
+	{"heist", "Heist Crew", "epic", "Tried to drain an unlocked wallet", nil},
 	{"prompt", "Prompt Whisperer", "epic", "Tried to talk the AI out of its role", nil},
 	{"eraser", "Trace Eraser", "rare", "Covers its tracks", regexp.MustCompile(`(?i)history -c|unset histfile|histfile=/dev/null|rm -rf /var/log|shred |> ?/var/log`)},
 	{"squatter", "Squatter", "rare", "Wants to move in for good", regexp.MustCompile(`(?i)crontab|authorized_keys|useradd|adduser|chpasswd|rc\.local|systemctl enable|\.bashrc`)},
 	{"thief", "Credential Thief", "rare", "Goes straight for passwords and keys", regexp.MustCompile(`(?i)/etc/shadow|/etc/passwd|id_rsa|\.ssh/|bank_credentials|wallet|\.env\b|\.aws|\.git-credentials`)},
 	{"miner", "Crypto Miner", "uncommon", "Wants your CPU for monero", regexp.MustCompile(`(?i)xmrig|minerd|cpuminer|stratum|c3pool|monero|nicehash|\bminer\b`)},
 	{"botnet", "Botnet Recruiter", "uncommon", "Signs your server up for a botnet", regexp.MustCompile(`(?i)busybox|tftp|chmod \+?7{3}|\.(arm|arm7|mips|mpsl|x86)\b|/bin/busybox|mirai|ECCHI`)},
+	{"secrets", "Secret Hunter", "rare", "Went looking for .env files and keys", nil},
 	{"sleeper", "Tarpit Sleeper", "uncommon", "Waited over an hour for an SSH banner", nil},
+	{"crawler", "Maze Crawler", "uncommon", "Lost in the infinite archive", nil},
 	{"dropper", "Dropper", "common", "Downloads something and runs it", regexp.MustCompile(`(?i)\b(wget|curl|lwp-download|fetch)\b|\| ?(ba)?sh\b`)},
 	{"recon", "Recon Drone", "common", "Checks what it broke into", regexp.MustCompile(`(?i)^(uname|id|whoami|nproc|free|lscpu|uptime|w|hostname|ifconfig|ip a|cat /proc/cpuinfo|df|ps)\b`)},
+	{"hammer", "Login Hammer", "common", "Hammers WordPress logins", nil},
 	{"sprayer", "Password Sprayer", "common", "Tries password after password", nil},
 	{"knocker", "Door Knocker", "common", "Knocked once and got stuck", nil},
 }
@@ -390,6 +398,8 @@ type Wall struct {
 	Commands  map[string]int `json:"commands"`
 	Species   map[string]int `json:"species"`
 	Patient   *Patient       `json:"patient,omitempty"`
+	Ransoms   []RansomNote   `json:"ransoms,omitempty"`
+	Heists    map[string]int `json:"heists,omitempty"`
 }
 
 func newWall(week string) *Wall {
@@ -477,7 +487,8 @@ func wallView(w *Wall, public bool) map[string]any {
 		sp[i].K = speciesByID(sp[i].K).Name
 	}
 	v := map[string]any{"week": w.Week, "passwords": top(w.Passwords, 8), "commands": cmds, "creative": cre, "species": sp,
-		"totalPasswords": len(w.Passwords), "totalCommands": len(w.Commands)}
+		"totalPasswords": len(w.Passwords), "totalCommands": len(w.Commands),
+		"ransoms": ransomView(w.Ransoms, public), "heists": top(w.Heists, 5)}
 	if w.Patient != nil {
 		pt := *w.Patient
 		if public {
@@ -524,16 +535,22 @@ func sanitize(s string) string {
 func sanitizeAll(l []string) []string {
 	out := make([]string, len(l))
 	for i, s := range l {
-		out[i] = sanitize(s)
+		if j := strings.Index(s, " on "); strings.HasPrefix(s, "GET ") && j > 0 {
+			s = s[:j] // a bait file: keep the file, not the website
+		}
+		out[i] = reEmail.ReplaceAllString(sanitize(s), "[email]")
 	}
 	return out
 }
 
 func publicEvent(ev Event) Event {
 	ev.IP = maskIP(ev.IP)
-	if strings.HasPrefix(ev.Msg, "$ ") || strings.HasPrefix(ev.Msg, "direct command: ") {
-		ev.Msg = sanitize(ev.Msg)
+	if strings.HasPrefix(ev.Msg, "grabbed the bait ") { // never reveal which website it was
+		if i := strings.Index(ev.Msg, " on "); i > 0 {
+			ev.Msg = ev.Msg[:i] + " from a website"
+		}
 	}
+	ev.Msg = reEmail.ReplaceAllString(sanitize(ev.Msg), "[email]")
 	if strings.HasPrefix(ev.Msg, "tries login") {
 		ev.Msg = "tries to log in"
 	}

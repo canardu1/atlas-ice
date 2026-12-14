@@ -25,6 +25,10 @@ type Game struct {
 	Bait       bool              `json:"bait"`
 	Injection  bool              `json:"injection"`
 	Bosses     int               `json:"bosses"`
+	Ransoms    int               `json:"ransoms"`
+	Heists     int               `json:"heists"`
+	Agents     int               `json:"agents"`
+	MaxMaze    int               `json:"maxMaze"`
 	Unlocked   map[string]string `json:"unlocked"` // achievement id -> date
 
 	TodayDay string         `json:"todayDay"`
@@ -120,6 +124,10 @@ var achievements = []achDef{
 	{"quicksand", "Quicksand", "A bot stuck in the tarpit for 24 hours", 1, func(g *Game) float64 { return flag(g.MaxTrap >= 24*3600) }},
 	{"boss_fight", "Boss fight", "A human typed in the fake shell", 1, func(g *Game) float64 { return float64(g.Bosses) }},
 	{"zoologist", "Zoologist", "8 species in the bestiary", 8, func(g *Game) float64 { return float64(g.speciesFound) }},
+	{"ransom_collector", "Ransom collector", "5 ransom notes left in the fake databases", 5, func(g *Game) float64 { return float64(g.Ransoms) }},
+	{"rabbit_hole", "Rabbit hole", "A crawler read 1,000 junk pages in the maze", 1000, func(g *Game) float64 { return float64(g.MaxMaze) }},
+	{"rogue_ai", "Rogue AI", "An AI agent called the fake MCP tools", 1, func(g *Game) float64 { return float64(g.Agents) }},
+	{"heist_foiled", "Heist foiled", "A bot tried to drain the fake wallet", 1, func(g *Game) float64 { return float64(g.Heists) }},
 }
 
 // ---------- weekly challenges ----------

@@ -15,18 +15,18 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 ## How it works
 
 ```
-                internet
-                   │
-      ┌────────────┴─────────────┐
-      │ :2222                    │ :2223
-      ▼                          ▼
-   tarpit                     AI shell
-   endless banner             Beelzebub + LLM
-   one line every 10 s,       weak passwords work,
-   slower when they return    an LLM plays a real server
-      │ logs                     │ logs (JSON)
-      └────────────┬─────────────┘
-                   ▼
+                           internet
+                              │
+      ┌───────────────────────┼──────────────────────────────┐
+      │ :2222                 │ :2223 · :23 · :8000          │ :8088 · :9200 · :8545 · :6379
+      ▼                       ▼                              ▼
+   tarpit                  Beelzebub                       decoys
+   endless banner,         AI shell, fake router,          maze, WordPress, bait files,
+   slower when they        fake MCP server                 Elasticsearch, Ethereum, Redis
+   come back
+      │ logs                  │ logs                         │ logs
+      └───────────────────────┼──────────────────────────────┘
+                              ▼
                  brain ─── ban ───► CrowdSec ───► firewall bouncer
                    │                (+ community      blocks the IP on
                    ▼                  blocklist)      every port
@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 | Stage | What happens to the bot |
 |-------|-------------------------|
 | **1. Tarpit** | It connects to the fake SSH port and waits for a banner that never ends. Bots stay stuck for minutes or hours, and longer each time they come back (quicksand). |
-| **2. AI shell** | It "guesses" a weak password and lands in a convincing Ubuntu shell: the backup server of a small accounting firm, with bait files and downloads that never finish. Every command and answer is logged. |
+| **2. Decoys** | It "guesses" a weak password and lands in a convincing Ubuntu shell run by an LLM, or in one of the other decoys: a fake router, an infinite archive, a WordPress login that answers one byte a second, `.env` files with canary keys, open databases, an unlocked wallet, an MCP server for AI agents. Everything it does is logged. |
 | **3. Ban** | After `BAN_AFTER_CMDS` commands, or when the session ends, the brain asks CrowdSec to ban the IP everywhere. CrowdSec also bans SSH brute force on your real SSH (and, if you want, tarpit scanners) on its own, and shares what it sees with the CrowdSec community. |
 
 Everything is defensive: the traps waste the attackers' time and record what they do. They never attack back. Most attacking IPs are themselves infected machines, so ATLAS//ICE only reports and blocks.
@@ -97,6 +97,35 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 | `/var/log/atlas-ice/` | trap logs (14 days) |
 | `/var/lib/atlas-ice/` | dashboard state |
 
+## Decoys
+
+Besides the tarpit and the AI shell, ATLAS//ICE runs a set of decoys. The installer asks which ones you want (all by default) and leaves out any whose port is already used by a real service: Plesk's MariaDB, a real Redis, and so on.
+
+| Decoy | Port | What bots find | What you get |
+|-------|------|----------------|--------------|
+| `maze` | 8088 `/archive/` | An endless directory listing for scrapers and AI crawlers that ignore `robots.txt`. Every page is generated on the fly and takes seconds to arrive | *Maze Crawler* cards, *Rabbit hole* achievement |
+| `wp` | 8088 `/wp-login.php` | A WordPress login that answers one byte a second: minutes per guess | Their passwords on the wall of shame, *Login Hammer* cards |
+| `bait` | 8088, and your websites | `/.env`, `/.git/config`, `/wp-config.php.bak`, `/.aws/credentials` full of believable secrets | *Secret Hunter* cards, an instant ban, and an email if you use canary keys |
+| `es` | 9200 | An Elasticsearch with customers and invoices and no password. Bots "delete" it and leave a ransom note | The **ransom note collection** on the wall of shame, *Ransomer* cards |
+| `eth` | 8545 | An Ethereum node with an unlocked wallet holding 100 ETH | The wallets they tried to drain into, *Heist Crew* cards |
+| `redis` | 6379 | A Redis with no password, perfect for the `CONFIG SET dir /var/spool/cron` trick | Ransom notes and payloads, *Squatter* cards |
+| `telnet` | 23 | A home router running BusyBox, for Mirai-style botnets | Their loaders, *Botnet Recruiter* cards |
+| `mcp` | 8000 | An MCP server with tempting tools: a root shell, a secrets vault, the billing database, wire transfers | *Rogue Agent* cards: AI agents hunting AI tools |
+
+Nothing a bot sends is ever run or forwarded: the decoys only answer with canned data and write a log line. Bots that take a bait file, leave a ransom note, try to drain the wallet, use the Redis trick, call an MCP tool or hammer WordPress more than 10 times are banned (`LURE_BAN=false` to only watch).
+
+### Bait files on your websites
+
+On Plesk, the installer can add the bait files to websites you choose (`BAIT_DOMAINS`). Only those four exact paths are sent to the decoy; nothing else on the site changes, and a real `.env` should never be public anyway. Check one after installing: `curl -s https://example.com/.env`.
+
+### Canary keys
+
+By default the bait files hold keys that look real and open nothing. For an email the moment someone tries them, use a canary token:
+
+1. On [canarytokens.org](https://canarytokens.org) create an **AWS API key** token with your email.
+2. Put the two values in `/etc/atlas-ice/secrets.env` as `BAIT_AWS_KEY_ID` and `BAIT_AWS_SECRET`.
+3. Run `sudo atlas-ice restart`.
+
 ## Quicksand
 
 The tarpit remembers every IP for a week. The first visit gets a line every 10 seconds, the second every 30, from the third on every 60: the more a bot insists, the deeper it sinks. Returning bots show up in the feed as *back for visit 3: quicksand*, earn you a small bonus, and a bot that stays 24 hours unlocks the *Quicksand* achievement.
@@ -154,7 +183,7 @@ Defending a server is more fun as a game. Every bot that falls into a trap earns
 | A weekly challenge | 200 to 400 |
 
 - **Levels and ranks**: from *Script Kiddie Hunter* through *Packet Ghoul*, *Ghost Operator* and *ICE Architect* to *Black Ice*.
-- **14 achievements**, such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials), *Not today* (a prompt injection blocked by the AI shell) and *Night shift* (100 attacks between 3 and 6 am). Locked ones show how far you are.
+- **19 achievements**, such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials), *Not today* (a prompt injection blocked by the AI shell) and *Night shift* (100 attacks between 3 and 6 am). Locked ones show how far you are.
 - **Three weekly challenges**, rotating every Monday, and a daily streak.
 - **Notifications** when you unlock an achievement, finish a challenge or level up.
 
@@ -185,13 +214,13 @@ Every attacker becomes a collectible card, with a generated name such as *Hungry
 
 | Rarity | Species |
 |--------|---------|
-| Legendary | Human Operator |
-| Epic | Prompt Whisperer |
-| Rare | Trace Eraser, Squatter, Credential Thief |
-| Uncommon | Crypto Miner, Botnet Recruiter, Tarpit Sleeper |
-| Common | Dropper, Recon Drone, Password Sprayer, Door Knocker |
+| Legendary | Human Operator, Rogue Agent |
+| Epic | Ransomer, Heist Crew, Prompt Whisperer |
+| Rare | Trace Eraser, Squatter, Credential Thief, Secret Hunter |
+| Uncommon | Crypto Miner, Botnet Recruiter, Tarpit Sleeper, Maze Crawler |
+| Common | Dropper, Recon Drone, Login Hammer, Password Sprayer, Door Knocker |
 
-An attacker that does several things counts for every species it shows; its card wears the rarest. Each new species earns XP, and finding 8 of the 12 unlocks *Zoologist*.
+An attacker that does several things counts for every species it shows; its card wears the rarest. Each new species earns XP, and finding 8 of the 19 unlocks *Zoologist*.
 
 Thousands of bots pass through every week, so the bestiary keeps counts, not every bot:
 
@@ -199,7 +228,7 @@ Thousands of bots pass through every week, so the bestiary keeps counts, not eve
 - **Latest cards**: the 24 most recent attackers that did something worth a card. The plain door knockers, the vast majority, only add to the count.
 - The brain keeps at most 300 cards, so memory and the state file stay small.
 
-![The bestiary: 12 species to discover, the trophy case and the latest attacker cards](docs/images/bestiary.png)
+![The bestiary: 19 species to discover, the trophy case and the latest attacker cards](docs/images/bestiary.png)
 
 ## Boss fights
 
@@ -211,7 +240,7 @@ Spotting a human by rhythm alone is a guess: expect the odd miss or false alarm.
 
 ## Wall of shame
 
-Every week the dashboard collects the most tried passwords, the most patient bot, the most creative command, the most typed commands and the species of the week. Last week's wall stays one click away. **Download image** makes a 1200×630 picture ready for LinkedIn or a blog post, with addresses masked.
+Every week the dashboard collects the most tried passwords, the most patient bot, the most creative command, the most typed commands, the species of the week, the ransom notes left in the fake databases and the wallets bots tried to drain the fake funds into. Last week's wall stays one click away. **Download image** makes a 1200×630 picture ready for LinkedIn or a blog post, with addresses masked.
 
 ![The wall of shame: top passwords, the most patient bot and the most creative command](docs/images/wall.png)
 
@@ -258,7 +287,7 @@ Bots knock on port 22 far more than on 2222. To give them the tarpit there:
 
 ```text
 atlas-ice status        services, auto-update and active bans
-atlas-ice logs          follow the brain's log (or: logs tarpit, logs shell)
+atlas-ice logs          follow the brain's log (or: logs tarpit, logs shell, logs lures)
 sudo atlas-ice bans     list active bans
 sudo atlas-ice unban IP remove a ban
 sudo atlas-ice update   update now
@@ -276,6 +305,10 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `GEO` | `ip-api` | geolocation for the globe (`off` to disable); ip-api.com is free for non-commercial use |
 | `HOME_LAT` / `HOME_LON` | `43.46` / `11.88` | where your server sits on the globe |
 | `AUTO_UPDATE` | `true` | daily update check |
+| `LURES` | all | decoys to run: `maze,wp,bait,es,eth,redis,telnet,mcp` |
+| `LURE_BAN` | `true` | ban bots that take the strongest baits |
+| `BAIT_DOMAINS` | none | Plesk websites that get the bait files |
+| `LURE_HTTP_PORT`, `LURE_ES_PORT`, `LURE_ETH_PORT`, `LURE_REDIS_PORT`, `TELNET_PORT`, `MCP_PORT` | 8088, 9200, 8545, 6379, 23, 8000 | decoy ports |
 | `QUICKSAND` | `true` | slower tarpit for returning bots |
 | `TARPIT_BAN` | `false` | also ban IPs that scan the tarpit (see Quicksand) |
 | `AI_PROVIDER` / `AI_MODEL` | `deepseek` / `deepseek-chat` | the model behind the fake shell; change with `sudo atlas-ice reconfigure` |
