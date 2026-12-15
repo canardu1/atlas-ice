@@ -100,7 +100,7 @@ func TestDossierFeedOnly(t *testing.T) {
 	b.S.Feed = append(b.S.Feed,
 		Event{T: "2026-12-14T11:28:15Z", Stage: 3, IP: "198.51.100.7", Msg: "banned by CrowdSec (crowdsecurity/ssh-bf)", CC: "CN", Country: "China"},
 		Event{T: "2026-12-14T11:20:00Z", Stage: 1, IP: "198.51.100.9", Msg: "other"})
-	d := b.dossier("198.51.100.7")
+	d := lockedDossier(b, "198.51.100.7")
 	if d == nil {
 		t.Fatal("an IP seen only in the feed must get a dossier")
 	}
@@ -114,7 +114,7 @@ func TestDossierFeedOnly(t *testing.T) {
 	if ab, _ := d["abuse"].(map[string]any); ab["enabled"] != false {
 		t.Fatalf("no report without trap data: %v", d["abuse"])
 	}
-	if b.dossier("203.0.113.1") != nil {
+	if lockedDossier(b, "203.0.113.1") != nil {
 		t.Fatal("an unknown IP has no dossier")
 	}
 }

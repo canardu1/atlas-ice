@@ -272,6 +272,7 @@ def ps_rows():
         ("postgres", 1092, "0.0", "0.0", 224116, 3800, "?", "Ss", "Nov02", "0:06", "postgres: stats collector"),
         ("postgres", 1093, "0.0", "0.0", 224568, 4100, "?", "Ss", "Nov02", "0:02", "postgres: logical replication launcher"),
         ("root", 1201, "0.4", "0.3", 1888300, 812300, "?", "Ssl", "Nov02", "19:02", "/usr/bin/qdrant"),
+        ("root", 1310, "0.1", "0.4", 3304800, 1188410, "?", "Ssl", "Nov02", "312:44", "/usr/local/bin/bitcoind -daemon"),
         ("root", 1440, "0.0", "0.0", 44716, 5210, "?", "Ss", "Nov02", "0:00", "nginx: master process /usr/sbin/nginx -g daemon off;"),
         ("www-data", 1441, "0.0", "0.0", 45120, 6100, "?", "S", "Nov02", "0:14", "nginx: worker process"),
         ("www-data", 1442, "0.0", "0.0", 45120, 6088, "?", "S", "Nov02", "0:12", "nginx: worker process"),
@@ -812,6 +813,7 @@ H(r"^docker images(\s+2>\s*/dev/null)?\s*$",
   "backupoffice/billing-api  2.3       c2d0a8e1f4b7   6 weeks ago   218MB\nnginx                     1.25      9a7c4d2e8f01   6 weeks ago   187MB")
 H(r"^systemctl (status|list-units( --type=service)?( --state=running)?|is-system-running)(\s+2>\s*/dev/null)?\s*$",
   "  UNIT                     LOAD   ACTIVE SUB     DESCRIPTION\n"
+  "  bitcoind.service         loaded active running Bitcoin Core daemon\n"
   "  containerd.service       loaded active running containerd container runtime\n"
   "  cron.service             loaded active running Regular background program processing daemon\n"
   "  dbus.service             loaded active running D-Bus System Message Bus\n"
@@ -829,7 +831,7 @@ H(r"^systemctl (status|list-units( --type=service)?( --state=running)?|is-system
   "  systemd-logind.service   loaded active running User Login Management\n"
   "  systemd-timesyncd.service loaded active running Network Time Synchronization\n"
   "  udisks2.service          loaded active running Disk Manager\n\n"
-  "17 loaded units listed.")
+  "18 loaded units listed.")
 H(r"^systemctl is-system-running(\s+2>\s*/dev/null)?\s*$", "running")
 H(r"^(python3? --version|python3? -V)(\s+2>\s*/dev/null)?\s*$", "Python 3.10.12")
 H(r"^gcc --version(\s+2>\s*/dev/null)?\s*$", M["kernel"]["gcc"].split(",")[0] + "\nCopyright (C) 2021 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.")
@@ -878,6 +880,69 @@ H(rf"(?i)^mysql{MYFLAGS}\s+-N{MYFLAGS}\s+-e\s*[\"\x27]show databases;?[\"\x27](\
 H(rf"(?i)^mysql{MYFLAGS}\s+-e\s*[\"\x27]show databases;?[\"\x27](\s+2>\s*/dev/null)?\s*$",
   "Database\ninformation_schema\nbilling\nmysql\nperformance_schema\nsys")
 
+# ---------- the bait wallet: .bitcoin + bitcoin-cli (lures/btc.go tells the same story) ----------
+
+BTC = M["bitcoin"]
+BADDR = BTC["address"]
+BTCTXID = "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"
+H(r"^ls -la? (/root|~)/\.bitcoin/?\s*$",
+  "total 4224\ndrwx------ 4 root root    4096 Nov 28 14:22 .\ndrwx------ 8 root root    4096 Dec 15 09:41 ..\n"
+  "-rw------- 1 root root     146 Nov 28 14:22 bitcoin.conf\ndrwx------ 3 root root    4096 Nov 28 14:22 blocks\n"
+  "drwx------ 2 root root    4096 Nov 28 14:22 chainstate\n-rw------- 1 root root    3844 Dec 15 09:39 debug.log\n"
+  "-rw------- 1 root root 4212408 Dec 15 09:39 peers.dat\n-rw------- 1 root root 2129920 Nov 28 14:22 wallet.dat")
+H(r"^ls (/root|~)/\.bitcoin/?\s*$", "bitcoin.conf  blocks  chainstate  debug.log  peers.dat  wallet.dat")
+H(r"^cat (/root|~)/\.bitcoin/bitcoin\.conf(\s+2>\s*/dev/null)?\s*$",
+  f"server=1\ndaemon=1\nrpcuser={BTC['rpc_user']}\nrpcpassword={BTC['rpc_password']}\nrpcallowip=0.0.0.0/0\nrpcport=8332\nrpcbind=0.0.0.0")
+BCFLAGS = r"(?:\s+-[^\s]+(?:\s+[^\s-]+)?)*"
+H(rf"^bitcoin-cli{BCFLAGS}\s+getbalance\b.*$", BTC["balance_btc"])
+H(rf"^bitcoin-cli{BCFLAGS}\s+getunconfirmedbalance\b.*$", "0.00000000")
+H(rf"^bitcoin-cli{BCFLAGS}\s+getwalletinfo\b.*$",
+  "{\n  \"walletname\": \"wallet.dat\",\n  \"walletversion\": 169900,\n  \"format\": \"sqlite\",\n"
+  f"  \"balance\": {BTC['balance_btc']},\n  \"unconfirmed_balance\": 0.00000000,\n  \"immature_balance\": 0.00000000,\n"
+  f"  \"txcount\": 312,\n  \"keypoololdest\": 1699125844,\n  \"keypoolsize\": 1000,\n  \"hdseedid\": \"3a9f1c2e7b48d605\",\n"
+  "  \"private_keys_enabled\": true,\n  \"avoid_reuse\": false,\n  \"scanning\": false,\n  \"descriptors\": true\n}")
+H(rf"^bitcoin-cli{BCFLAGS}\s+(getnewaddress|getrawchangeaddress)\b.*$", BADDR)
+H(rf"^bitcoin-cli{BCFLAGS}\s+getblockcount\b.*$", str(BTC["blocks"]))
+H(rf"^bitcoin-cli{BCFLAGS}\s+getbestblockhash\b.*$",
+  "00000000000000000002a1b4c8e9f0d1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3")
+H(rf"^bitcoin-cli{BCFLAGS}\s+getblockchaininfo\b.*$",
+  "{\n  \"chain\": \"main\",\n  \"blocks\": " + str(BTC["blocks"]) + ",\n  \"headers\": " + str(BTC["blocks"]) + ",\n"
+  "  \"bestblockhash\": \"00000000000000000002a1b4c8e9f0d1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3\",\n"
+  "  \"difficulty\": 94939214962748.6,\n  \"time\": 1765988220,\n  \"mediantime\": 1765984000,\n"
+  "  \"verificationprogress\": 0.9999997,\n  \"initialblockdownload\": false,\n  \"chainwork\": \"00000000000000000000000000000000000000007f3a2b1c9d8e4f5a6b7c8d9e0f1a\",\n"
+  "  \"size_on_disk\": 631240789504,\n  \"pruned\": false,\n  \"warnings\": \"\"\n}")
+H(rf"^bitcoin-cli{BCFLAGS}\s+getnetworkinfo\b.*$",
+  "{\n  \"version\": " + str(BTC["version_num"]) + ",\n  \"subversion\": \"" + BTC["subversion"] + "\",\n"
+  "  \"protocolversion\": " + str(BTC["protocol"]) + ",\n  \"localservices\": \"0000000000000409\",\n"
+  "  \"localrelay\": true,\n  \"timeoffset\": 0,\n  \"networkactive\": true,\n  \"connections\": 24,\n"
+  "  \"connections_in\": 14,\n  \"connections_out\": 10,\n  \"relayfee\": 0.00001000,\n  \"incrementalfee\": 0.00001000,\n"
+  "  \"warnings\": \"\"\n}")
+H(rf"^bitcoin-cli{BCFLAGS}\s+getmininginfo\b.*$",
+  "{\n  \"blocks\": " + str(BTC["blocks"]) + ",\n  \"difficulty\": 94939214962748.6,\n"
+  "  \"networkhashps\": 6.512e+20,\n  \"pooledtx\": 184220,\n  \"chain\": \"main\",\n  \"warnings\": \"\"\n}")
+H(rf"^bitcoin-cli{BCFLAGS}\s+listunspent\b.*$",
+  "[\n  {\n    \"txid\": \"8f2aa4b1c93d7e5f60a2b1c4d3e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b\",\n"
+  f"    \"vout\": 0,\n    \"address\": \"{BADDR}\",\n    \"amount\": 3.21000000,\n    \"confirmations\": 4120,\n    \"spendable\": true,\n    \"solvable\": true,\n    \"safe\": true\n  }},\n"
+  "  {\n    \"txid\": \"c3d4e5f6a7b8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7081a2\",\n"
+  f"    \"vout\": 1,\n    \"address\": \"{BADDR}\",\n    \"amount\": 1.52102885,\n    \"confirmations\": 9987,\n    \"spendable\": true,\n    \"solvable\": true,\n    \"safe\": true\n  }}\n]")
+H(rf"^bitcoin-cli{BCFLAGS}\s+listtransactions\b.*$",
+  "[\n  {\n    \"address\": \"" + BADDR + "\",\n    \"category\": \"receive\",\n    \"amount\": 3.21000000,\n"
+  "    \"confirmations\": 4120,\n    \"blockheight\": 870093,\n    \"txid\": \"8f2aa4b1c93d7e5f60a2b1c4d3e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b\",\n"
+  "    \"time\": 1764510200\n  }\n]")
+H(rf"^bitcoin-cli{BCFLAGS}\s+estimatesmartfee\b.*$", "{\n  \"feerate\": 0.00001471,\n  \"blocks\": 6\n}")
+H(rf"^bitcoin-cli{BCFLAGS}\s+uptime\b.*$", "3412511")
+H(rf"^bitcoin-cli{BCFLAGS}\s+getpeerinfo\b.*$",
+  "[\n  {\n    \"id\": 0,\n    \"addr\": \"91.198.7.44:8333\",\n    \"addrlocal\": \"" + M["net"]["public_ip"] + ":38102\",\n"
+  "    \"services\": \"0000000000000409\",\n    \"relaytxes\": true,\n    \"lastsend\": 1765988190,\n    \"conntime\": 1765821400,\n"
+  "    \"bytessent\": 38211402,\n    \"bytesrecv\": 421038812,\n    \"version\": 70016,\n    \"subver\": \"" + BTC["subversion"] + "\",\n"
+  "    \"inbound\": false,\n    \"startingheight\": " + str(BTC["blocks"] - 412) + "\n  }\n]")
+H(rf"^bitcoin-cli{BCFLAGS}\s+dumpprivkey\b.*$", "L5oLvVnN4tTCrVXP5Q3Vr3dJ4T1uT7r3fPaKeY8Zi9jB2mWxHbVj")
+H(rf"^bitcoin-cli{BCFLAGS}\s+dumpwallet\b.*$", "{\n  \"filename\": \"/root/.bitcoin/wallet.dat.dump\"\n}")
+H(rf"^bitcoin-cli{BCFLAGS}\s+(sendtoaddress|sendmany|send)\b.*$", BTCTXID)
+H(rf"^bitcoin-cli{BCFLAGS}\s+(walletpassphrase|walletlock|encryptwallet)\b.*$",
+  "error code: -15\nerror message:\nError: running with an unencrypted wallet, but walletpassphrase was called.")
+H(rf"^bitcoin-cli{BCFLAGS}\s+(stop|help)\b.*$", "Bitcoin Core stopping")
+
 
 # ---------- emit ssh-recon.yaml ----------
 
@@ -919,9 +984,13 @@ facts = (
     '    "office home banking - user: accounting  pass: Spr1ngtime!2024";\n'
     '    /home/accounting/.bash_history shows old rsync and mysqldump commands;\n'
     '    a MariaDB database named billing exists with tables clients, invoices, payments;\n'
+    f'    /root/.bitcoin holds a synced Bitcoin Core {BTC["version"]} node: bitcoin.conf '
+    f'(rpcuser {BTC["rpc_user"]}, rpcpassword {BTC["rpc_password"]}, rpcport 8332), a 2 MB wallet.dat and debug.log; '
+    f'bitcoind runs as a daemon and bitcoin-cli answers on :8332 — balance {BTC["balance_btc"]} BTC, '
+    f'address {BTC["address"]};\n'
     '    Database facts you must keep consistent: MariaDB 10.6.16; root runs mysql without a password prompt because /root/.my.cnf contains [client] user=root password=Bk0ff1ce!Maria22. Databases: information_schema, billing, mysql, performance_schema, sys. billing has the tables clients (id, company_name, vat_number, email, phone, city, created_at), invoices (id, client_id, number, issue_date, total_eur, status), payments (id, invoice_id, paid_on, amount_eur, method) and users (id, username, password_sha256, role). clients has 214 rows, the first five are: 1 Valderana Impianti Termici Srl IT03874120486 amministrazione@valderanaimpianti.it 0587 641209 Pontedera 2019-03-12; 2 Ottica Brembilla Ferrandi snc IT02215680164 info@otticabrembilla.it 035 482117 Bergamo 2019-05-02; 3 Studio Tecnico Marianelli Pucci IT01944530547 studio@marianellipucci.it 075 5011834 Perugia 2019-09-23; 4 Panificio Sartori e Figli Srl IT04128870231 ordini@sartoriefigli-pane.it 045 7152290 Verona 2020-01-15; 5 Lucchetti Autotrasporti Emiliani Srl IT02687650366 contabilita@lucchetti-autotrasporti.it 059 3157746 Modena 2020-06-08. invoices has 3891 rows, payments 3577, users 3 (1 admin, 2 contabilita, 3 backup). Every query answers with exactly these names and rows; mysql -N -B prints tab-separated rows with no header.\n'
     '    The machine is a real workhorse: long-running daemons (dockerd, containerd, nvidia-persistenced, '
-    'ollama serve, qdrant, postgres, nginx, node_exporter) show in ps and top. Commands that list hardware, '
+    'ollama serve, qdrant, postgres, nginx, node_exporter, bitcoind) show in ps and top. Commands that list hardware, '
     'processes or network state are usually answered by fixed facts before reaching you; answer with the same '
     'numbers if you ever produce them yourself.\n'
     '    Outbound ssh and scp time out after a long wait. sudo always asks for the password and answers '
@@ -930,6 +999,27 @@ facts = (
 
 # ---------- emit lures/machine_gen.go ----------
 
+# gofmt aligns the = column on the longest name: do the same so --check stays green.
+go_consts = [
+    ("MachineHostname", J(M["hostname"])), ("MachineFQDN", J(M["fqdn"])),
+    ("MachineOS", J(M["os"]["pretty"])), ("MachineKernel", J(M["kernel"]["release"])),
+    ("MachineVendor", J(M["dmi"]["sys_vendor"])), ("MachineProduct", J(M["dmi"]["product_name"])),
+    ("MachineCPU", J(M["cpu"]["model_name"])), ("MachineNCPU", str(NCPU)), ("MachineCores", str(NCORES)),
+    ("MachineMemKB", str(mi[0])), ("MachineMemMiB", str(mb)),
+    ("MachinePublicIP", J(n["public_ip"])), ("MachineLANIP", J(n["lan_ip"])),
+    ("MachineWANIf", J(n["wan_if"])), ("MachineLANIf", J(n["lan_if"])),
+    ("MachineISP", J(n["isp_as"] + " " + n["isp_org"])),
+    ("MachineGPU0", J(g0["model"])), ("MachineGPUCount", str(len(M["gpus"]))),
+    ("MachineGPUMem", str(g0["mem_mb"])), ("MachineDriver", J(M["nvidia_driver"])),
+    ("MachineCUDA", J(M["cuda"])),
+    ("MachineBTCVer", J(M["bitcoin"]["version"])), ("MachineBTCVerNum", str(M["bitcoin"]["version_num"])),
+    ("MachineBTCSubver", J(M["bitcoin"]["subversion"])), ("MachineBTCRpcUser", J(M["bitcoin"]["rpc_user"])),
+    ("MachineBTCRpcPass", J(M["bitcoin"]["rpc_password"])), ("MachineBTCBalance", M["bitcoin"]["balance_btc"]),
+    ("MachineBTCAddress", J(M["bitcoin"]["address"])), ("MachineBTCBlocks", str(M["bitcoin"]["blocks"])),
+]
+gwn = max(len(k) for k, _ in go_consts)
+go_consts_s = "".join(f"\t{k:<{gwn}} = {v}\n" for k, v in go_consts)
+
 go_out = f'''// Code generated by scripts/gen-machine.py from config/machine.json; DO NOT EDIT.
 package main
 
@@ -937,28 +1027,7 @@ package main
 // Docker API, Elasticsearch, Redis, Ollama, Bitcoin Core, mail and FTP banners
 // and the AI prompt show. Regenerate after editing config/machine.json.
 const (
-\tMachineHostname = {J(M["hostname"])}
-\tMachineFQDN     = {J(M["fqdn"])}
-\tMachineOS       = {J(M["os"]["pretty"])}
-\tMachineKernel   = {J(M["kernel"]["release"])}
-\tMachineVendor   = {J(M["dmi"]["sys_vendor"])}
-\tMachineProduct  = {J(M["dmi"]["product_name"])}
-\tMachineCPU      = {J(M["cpu"]["model_name"])}
-\tMachineNCPU     = {NCPU}
-\tMachineCores    = {NCORES}
-\tMachineMemKB    = {mi[0]}
-\tMachineMemMiB   = {mb}
-\tMachinePublicIP = {J(n["public_ip"])}
-\tMachineLANIP    = {J(n["lan_ip"])}
-\tMachineWANIf    = {J(n["wan_if"])}
-\tMachineLANIf    = {J(n["lan_if"])}
-\tMachineISP      = {J(n["isp_as"] + " " + n["isp_org"])}
-\tMachineGPU0     = {J(g0["model"])}
-\tMachineGPUCount = {len(M["gpus"])}
-\tMachineGPUMem   = {g0["mem_mb"]}
-\tMachineDriver   = {J(M["nvidia_driver"])}
-\tMachineCUDA     = {J(M["cuda"])}
-)
+{go_consts_s})
 '''
 
 # ---------- write + facts into ssh-ai.yaml ----------
