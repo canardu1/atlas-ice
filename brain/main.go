@@ -57,7 +57,7 @@ type config struct {
 	AbuseKey                                      string
 	AbuseAuto                                     bool
 	AbuseDaily                                    int
-	URLhausSubmit                                 bool
+	URLhausKey                                    string
 	URLhausDaily                                  int
 	ReportToken                                   string
 }
@@ -122,7 +122,7 @@ func loadConfig() config {
 		AbuseKey:        env("ABUSEIPDB_KEY", ""),
 		AbuseAuto:       env("ABUSEIPDB_AUTO", "false") == "true",
 		AbuseDaily:      envInt("ABUSEIPDB_DAILY", 200),
-		URLhausSubmit:   env("URLHAUS_SUBMIT", "false") == "true",
+		URLhausKey:      env("URLHAUS_KEY", ""),
 		URLhausDaily:    envInt("URLHAUS_DAILY", 100),
 		ReportToken:     env("REPORT_TOKEN", ""),
 	}
@@ -265,7 +265,6 @@ type brain struct {
 	wallDirty     bool
 	families      []*Family
 	familiesJSON  string
-	urlhausQ      []pendingURL
 	urlhausDone   map[string]bool
 	acctSeen      map[string]int64 // shell-accounts entries already folded in
 	urlhausDay    string
@@ -1220,7 +1219,6 @@ func main() {
 	go b.pollDecisions()
 	every(10*time.Second, b.pollDecisions)
 	every(30*time.Second, b.save)
-	every(5*time.Second, b.urlhausTick)
 	every(10*time.Second, b.shellAccountsTick)
 	b.hist.prune(time.Now())
 	every(time.Hour, func() { b.hist.prune(time.Now()) })

@@ -302,8 +302,9 @@ fi
 ABUSEIPDB_DAILY="$(getv ABUSEIPDB_DAILY "$CONF")"; ABUSEIPDB_DAILY="${ABUSEIPDB_DAILY:-200}"
 
 # ----- URLhaus (optional): share the malware URLs attackers try to download
-D_UHS="${URLHAUS_SUBMIT:-$(getv URLHAUS_SUBMIT "$CONF")}"; D_UHS="${D_UHS:-false}"
-ask URLHAUS_SUBMIT "Submit the dropper URLs bots try to URLhaus (abuse.ch), anonymously (true/false)" "$D_UHS"
+# only on a click in the dossier; the Auth-Key is optional (anonymous without)
+D_UHK="${URLHAUS_KEY:-$(getv URLHAUS_KEY "$SECRETS")}"
+ask_secret URLHAUS_KEY "URLhaus Auth-Key, free at auth.abuse.ch (empty = anonymous submissions)" "$D_UHK"
 URLHAUS_DAILY="$(getv URLHAUS_DAILY "$CONF")"; URLHAUS_DAILY="${URLHAUS_DAILY:-100}"
 
 if [ "$PLESK" -eq 1 ]; then
@@ -545,7 +546,6 @@ GOPOT_PORT=$GOPOT_PORT
 GOPOT_FTP_PORT=$GOPOT_FTP_PORT
 ABUSEIPDB_AUTO=$ABUSEIPDB_AUTO
 ABUSEIPDB_DAILY=$ABUSEIPDB_DAILY
-URLHAUS_SUBMIT=$URLHAUS_SUBMIT
 URLHAUS_DAILY=$URLHAUS_DAILY
 QUICKSAND=$QUICKSAND
 TARPIT_STEPS=$TARPIT_STEPS
@@ -592,6 +592,7 @@ BAIT_GH_TOKEN=$BAIT_GH_TOKEN
 BTC_WALLET_PASS=$BTC_WALLET_PASS
 BTC_SEED_WORDS=$BTC_SEED_WORDS
 ABUSEIPDB_KEY=$ABUSEIPDB_KEY
+URLHAUS_KEY=$URLHAUS_KEY
 REPORT_TOKEN=$REPORT_TOKEN
 EOF
 umask 022

@@ -2,10 +2,12 @@ package main
 
 // Shares the malware-download URLs attackers try to fetch from the fake shell
 // with URLhaus (abuse.ch), one anonymous submission per URL, opt-in with
-// URLHAUS_SUBMIT=true.
+// only when the operator clicks "Report to URLhaus" in a dossier.
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,10 +16,6 @@ import (
 )
 
 var urlhausClient = &http.Client{Timeout: 15 * time.Second}
-
-type pendingURL struct {
-	ip, url string
-}
 
 // shareable tells whether a URL is a real malware download worth reporting:
 // http(s) with a host and a file to fetch. "ip" is the attacker that tried it,
@@ -31,48 +29,81 @@ func shareable(u string) bool {
 	return base != "" && len(base) < 120
 }
 
-// queueURLhaus keeps each URL once, in order. Must run under b.mu.
-func (b *brain) queueURLhaus(ip, u string) {
-	if !b.cfg.URLhausSubmit || !shareable(u) {
-		return
-	}
-	if b.urlhausDone == nil {
-		b.urlhausDone = map[string]bool{}
-	}
-	if b.urlhausDone[u] {
-		return
-	}
-	b.urlhausDone[u] = true
-	if len(b.urlhausQ) < 200 {
-		b.urlhausQ = append(b.urlhausQ, pendingURL{ip, u})
-	}
-}
-
-// urlhausTick posts the queued submissions slowly: at most one every few
-// seconds and a daily cap, so a flood of URLs can never make us the noise.
-func (b *brain) urlhausTick() {
+// reportURLhaus submits, on a click in the dossier, the download URLs of ip
+// that were never shared: never automatically. With URLHAUS_KEY the posts
+// carry the Auth-Key, otherwise they are anonymous. It returns the URLs
+// URLhaus accepted.
+func (b *brain) reportURLhaus(ip string) ([]string, error) {
 	b.mu.Lock()
-	if len(b.urlhausQ) == 0 {
+	p := b.findProfile(ip)
+	if p == nil {
 		b.mu.Unlock()
-		return
+		return nil, errors.New("no such attacker")
 	}
 	day := time.Now().UTC().Format("2006-01-02")
 	if b.urlhausDay != day {
 		b.urlhausDay, b.urlhausN = day, 0
 	}
-	if b.urlhausN >= b.cfg.URLhausDaily {
-		b.mu.Unlock()
-		return
+	daily := b.cfg.URLhausDaily
+	if daily <= 0 {
+		daily = 100
 	}
-	next := b.urlhausQ[0]
-	b.urlhausQ = b.urlhausQ[1:]
-	b.urlhausN++
+	if b.urlhausDone == nil {
+		b.urlhausDone = map[string]bool{}
+	}
+	var todo []string
+	for _, u := range p.URLs {
+		if shareable(u) && !b.urlhausDone[u] && b.urlhausN+len(todo) < daily && len(todo) < 20 {
+			todo = append(todo, u)
+		}
+	}
+	key := b.cfg.URLhausKey
 	b.mu.Unlock()
+	if len(todo) == 0 {
+		return nil, errors.New("nothing new to submit (or the daily cap is reached)")
+	}
 
-	form := url.Values{"url": {next.url}, "threat": {"malware_download"}, "anon": {"1"}}
-	resp, err := urlhausClient.PostForm(env("URLHAUS_URL", "https://urlhaus-api.abuse.ch/v1/submit/"), form)
+	var sent []string
+	var lastErr error
+	for _, u := range todo {
+		if err := postURLhaus(u, key); err != nil {
+			lastErr = err
+			continue
+		}
+		sent = append(sent, u)
+	}
+	b.mu.Lock()
+	for _, u := range sent {
+		b.urlhausDone[u] = true
+	}
+	b.urlhausN += len(sent)
+	if len(sent) > 0 {
+		b.eventK(3, ip, fmt.Sprintf("reported %d dropper URL(s) to URLhaus", len(sent)), "report")
+	}
+	b.mu.Unlock()
+	if len(sent) == 0 {
+		return nil, lastErr
+	}
+	return sent, nil
+}
+
+// postURLhaus submits one URL; "duplicate" counts as done.
+func postURLhaus(u, key string) error {
+	form := url.Values{"url": {u}, "threat": {"malware_download"}}
+	if key == "" {
+		form.Set("anon", "1")
+	}
+	req, err := http.NewRequest(http.MethodPost, env("URLHAUS_URL", "https://urlhaus-api.abuse.ch/v1/submit/"), strings.NewReader(form.Encode()))
 	if err != nil {
-		return
+		return err
+	}
+	req.Header.Set("content-type", "application/x-www-form-urlencoded")
+	if key != "" {
+		req.Header.Set("Auth-Key", key)
+	}
+	resp, err := urlhausClient.Do(req)
+	if err != nil {
+		return err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<10))
@@ -80,10 +111,8 @@ func (b *brain) urlhausTick() {
 		Status string `json:"query_status"`
 	}
 	json.Unmarshal(body, &j)
-	if resp.StatusCode == 200 && (j.Status == "ok" || j.Status == "duplicate") {
-		b.mu.Lock()
-		pu, _ := url.Parse(next.url)
-		b.eventK(3, next.ip, "reported dropper URL "+cut(pu.Hostname(), 40)+" to URLhaus", "report")
-		b.mu.Unlock()
+	if resp.StatusCode != 200 || (j.Status != "ok" && j.Status != "duplicate") {
+		return fmt.Errorf("URLhaus answered %d %s", resp.StatusCode, cut(j.Status, 60))
 	}
+	return nil
 }
