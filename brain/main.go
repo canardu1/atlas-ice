@@ -224,11 +224,12 @@ type pending struct {
 }
 
 type brain struct {
-	cfg  config
-	hist *history // the full event log (history.go)
-	mu   sync.Mutex
-	S    State
-	geo  map[string]Geo
+	verifyDelay time.Duration // 0: defaultVerifyDelay
+	cfg         config
+	hist        *history // the full event log (history.go)
+	mu          sync.Mutex
+	S           State
+	geo         map[string]Geo
 
 	open     map[string]int
 	sessions map[string]*session
