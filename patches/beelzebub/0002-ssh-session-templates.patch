@@ -1,0 +1,260 @@
+diff --git a/internal/protocols/strategies/SSH/sessionvars.go b/internal/protocols/strategies/SSH/sessionvars.go
+new file mode 100644
+index 0000000..b315838
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/sessionvars.go
+@@ -0,0 +1,149 @@
++// ATLAS//ICE addition (2026-12-15), not part of upstream Beelzebub.
++//
++// Fixed recon answers (see our ssh-ai.yaml commands) carry {{...}} slots that
++// only make sense per connection: the client's address and port in env, w, who
++// and last, the pts it was given, its login time for LOGIN@, an uptime that
++// keeps ticking, and the regex capture groups for commands that embed a target
++// (ping X, traceroute X, wget URL). This file renders those slots into the
++// static handler text at the two places a command is answered.
++package SSH
++
++import (
++	"fmt"
++	"net"
++	"os"
++	"path"
++	"regexp"
++	"strconv"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/gliderlabs/ssh"
++)
++
++// bootAgeSeconds is how long the fake machine has been up when a session
++// starts; the clock then keeps ticking, so later reads of /proc/uptime or
++// uptime show a higher number, like a real box. ATLAS_BOOT_AGE_SEC overrides
++// the default (about 47 days) so the value can follow the machine profile.
++var bootAgeSeconds = func() int64 {
++	if s := strings.TrimSpace(os.Getenv("ATLAS_BOOT_AGE_SEC")); s != "" {
++		if n, err := strconv.ParseInt(s, 10, 64); err == nil && n > 0 {
++			return n
++		}
++	}
++	return 4073000
++}()
++
++var ptsState struct {
++	sync.Mutex
++	n int
++}
++
++// nextPTS hands out terminal names that look like the next free pseudo-terminal.
++func nextPTS() string {
++	ptsState.Lock()
++	defer ptsState.Unlock()
++	n := ptsState.n + 3
++	ptsState.n = n - 2
++	return fmt.Sprintf("pts/%d", n)
++}
++
++type sessionVars struct {
++	ip, port, user, tty string
++	login               time.Time
++}
++
++func newSessionVars(sess ssh.Session) *sessionVars {
++	host, port, _ := net.SplitHostPort(sess.RemoteAddr().String())
++	return &sessionVars{
++		ip:    host,
++		port:  port,
++		user:  sess.User(),
++		tty:   nextPTS(),
++		login: time.Now(),
++	}
++}
++
++func (v *sessionVars) upSeconds() int64 {
++	return bootAgeSeconds + int64(time.Since(v.login).Seconds())
++}
++
++func upDaysHours(sec int64) string {
++	return fmt.Sprintf("%d days, %2d:%02d", sec/86400, (sec%86400)/3600, (sec%3600)/60)
++}
++
++var slotRe = regexp.MustCompile(`\{\{([A-Za-z0-9_]+)(?::([^{}]*))?\}\}`)
++
++// render fills the {{...}} slots in a fixed answer. groups are the capture
++// groups of the regex that matched the input (groups[0] is the whole match),
++// exposed as {{m1}}..{{m9}}; {{m1_base}} is the URL/path basename. {{sleep:N}}
++// pauses N seconds and expands to nothing, so answers can take real time.
++func (v *sessionVars) render(out string, groups []string) string {
++	if !strings.Contains(out, "{{") {
++		return out
++	}
++	return slotRe.ReplaceAllStringFunc(out, func(slot string) string {
++		m := slotRe.FindStringSubmatch(slot)
++		name, arg := m[1], m[2]
++		switch name {
++		case "ip":
++			return v.ip
++		case "port":
++			return v.port
++		case "user":
++			return v.user
++		case "tty":
++			return v.tty
++		case "now":
++			return time.Now().Format("Mon Jan _2 15:04:05 MST 2006")
++		case "now_nz":
++			return time.Now().Format("Mon Jan _2 15:04:05 2006")
++		case "now_hms":
++			return time.Now().Format("15:04:05")
++		case "login_hm":
++			return v.login.Format("15:04")
++		case "login_date":
++			return v.login.Format("2006-01-02")
++		case "login_w":
++			return v.login.Format("Mon Jan _2 15:04")
++		case "login_long":
++			return v.login.Format("Mon Jan _2 15:04:05 2006")
++		case "up_sec":
++			return strconv.FormatInt(v.upSeconds(), 10)
++		case "up_dh":
++			return upDaysHours(v.upSeconds())
++		case "load1":
++			return "0.08"
++		case "load5":
++			return "0.05"
++		case "load15":
++			return "0.02"
++		case "sleep":
++			if n, err := strconv.Atoi(arg); err == nil && n > 0 && n <= 30 {
++				time.Sleep(time.Duration(n) * time.Second)
++			}
++			return ""
++		}
++		if strings.HasPrefix(name, "up_sec_x") {
++			if n, err := strconv.Atoi(strings.TrimPrefix(name, "up_sec_x")); err == nil && n > 0 {
++				return strconv.FormatInt(v.upSeconds()*int64(n), 10)
++			}
++		}
++		if strings.HasPrefix(name, "m") {
++			wantBase := strings.HasSuffix(name, "_base")
++			digits := strings.TrimSuffix(strings.TrimPrefix(name, "m"), "_base")
++			if i, err := strconv.Atoi(digits); err == nil && i >= 1 && i < len(groups) {
++				g := groups[i]
++				if wantBase {
++					if g == "" || g == "/" {
++						return "index.html"
++					}
++					return path.Base(strings.TrimSuffix(g, "/"))
++				}
++				return g
++			}
++		}
++		return slot
++	})
++}
+diff --git a/internal/protocols/strategies/SSH/sessionvars_test.go b/internal/protocols/strategies/SSH/sessionvars_test.go
+new file mode 100644
+index 0000000..d1402af
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/sessionvars_test.go
+@@ -0,0 +1,69 @@
++package SSH
++
++import (
++	"strconv"
++	"strings"
++	"testing"
++	"time"
++)
++
++func testVars() *sessionVars {
++	return &sessionVars{
++		ip:    "203.0.113.9",
++		port:  "55031",
++		user:  "root",
++		tty:   "pts/3",
++		login: time.Now().Add(-10 * time.Second),
++	}
++}
++
++func TestRenderIdentitySlots(t *testing.T) {
++	v := testVars()
++	out := v.render("{{user}} from {{ip}}:{{port}} on {{tty}}", nil)
++	if out != "root from 203.0.113.9:55031 on pts/3" {
++		t.Fatalf("got %q", out)
++	}
++}
++
++func TestRenderMatchGroups(t *testing.T) {
++	v := testVars()
++	groups := []string{"ping 8.8.8.8", "8.8.8.8"}
++	if out := v.render("PING {{m1}}", groups); out != "PING 8.8.8.8" {
++		t.Fatalf("got %q", out)
++	}
++	if out := v.render("Saving to: '{{m2_base}}'", []string{"x", "y", "/files/miner.sh"}); out != "Saving to: 'miner.sh'" {
++		t.Fatalf("got %q", out)
++	}
++	if out := v.render("'{{m1_base}}'", []string{"x", "/"}); out != "'index.html'" {
++		t.Fatalf("got %q", out)
++	}
++	if out := v.render("{{m3}}", groups); out != "{{m3}}" {
++		t.Fatalf("missing group should pass through, got %q", out)
++	}
++}
++
++func TestRenderUptimeTicks(t *testing.T) {
++	v := testVars()
++	sec := v.render("{{up_sec}}", nil)
++	if !strings.HasSuffix(sec, "10") && !strings.HasSuffix(sec, "9") {
++		// about bootAgeSeconds + 10
++		t.Fatalf("uptime not ticking: %q", sec)
++	}
++	dh := v.render("{{up_dh}}", nil)
++	if !strings.HasPrefix(dh, "47 days") {
++		t.Fatalf("got %q", dh)
++	}
++	idle := v.render("{{up_sec_x62}}", nil)
++	up, _ := strconv.Atoi(sec)
++	i2, _ := strconv.Atoi(idle)
++	if i2 != up*62 && i2 != (up+1)*62 {
++		t.Fatalf("idle %d should be about 62x uptime %d", i2, up)
++	}
++}
++
++func TestRenderNoSlotsFastPath(t *testing.T) {
++	v := testVars()
++	if out := v.render("plain output", nil); out != "plain output" {
++		t.Fatalf("got %q", out)
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/ssh.go b/internal/protocols/strategies/SSH/ssh.go
+index 8f5dfa6..5edd195 100644
+--- a/internal/protocols/strategies/SSH/ssh.go
++++ b/internal/protocols/strategies/SSH/ssh.go
+@@ -40,6 +40,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 
+ 				host, port, _ := net.SplitHostPort(sess.RemoteAddr().String())
+ 				sessionKey := "SSH" + host + sess.User()
++				sessVars := newSessionVars(sess)
+ 
+ 				// Inline SSH command
+ 				if sess.RawCommand() != "" {
+@@ -49,7 +50,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 					}
+ 					for _, command := range servConf.Commands {
+ 						if command.Regex.MatchString(sess.RawCommand()) {
+-							commandOutput := command.Handler
++							commandOutput := sessVars.render(command.Handler, command.Regex.FindStringSubmatch(sess.RawCommand()))
+ 							if command.Plugin != "" {
+ 								if cp, ok := plugin.GetCommand(command.Plugin); ok {
+ 									output, err := cp.Execute(context.Background(), plugin.CommandRequest{
+@@ -126,7 +127,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 					}
+ 					for _, command := range servConf.Commands {
+ 						if command.Regex.MatchString(commandInput) {
+-							commandOutput := command.Handler
++							commandOutput := sessVars.render(command.Handler, command.Regex.FindStringSubmatch(commandInput))
+ 							if command.Plugin != "" {
+ 								if cp, ok := plugin.GetCommand(command.Plugin); ok {
+ 									output, err := cp.Execute(context.Background(), plugin.CommandRequest{

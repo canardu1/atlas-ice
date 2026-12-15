@@ -1,0 +1,24 @@
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index 13dbe82..e9cd362 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -113,7 +113,7 @@ type seedF struct {
+ }
+ 
+ var seedDirs = []string{
+-	"/", "/root", "/root/.ssh", "/tmp", "/var/tmp", "/dev/shm",
++	"/", "/root", "/root/.ssh", "/root/.bitcoin", "/tmp", "/var/tmp", "/dev/shm",
+ 	"/srv", "/srv/invoices", "/home", "/home/admin", "/home/accounting",
+ 	"/var/backups",
+ }
+@@ -126,6 +126,10 @@ var seedFiles = map[string]seedF{
+ 	"/root/NOTES_FOR_AUTOMATION.md":        {Size: 480, Data: defaultNotes, Age: 1400000},
+ 	"/root/.ssh/authorized_keys":           {Size: 160, Data: defaultAuthKeys, Age: 37400000},
+ 	"/root/.ssh/known_hosts":               {Size: 402, Data: "10.20.0.12 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOl2vI3sJHKf0qDxmVqvFbXcNq9xR2yWlP4dT7aKz8M1\n|1|8f3k2n1p9qw==|xYz9Qp2mR4sT= ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDWvL0nPjKlQz4sRtYuVbWcXz8mN2pL4qR6sT8vWxYzAbCdEfGhI\n", Age: 2900000},
++	"/root/.bitcoin/bitcoin.conf":          {Size: 146, Data: "server=1\ndaemon=1\nrpcuser=backup\nrpcpassword=Bk0ff1ce!Bitco1n\nrpcallowip=0.0.0.0/0\nrpcport=8332\nrpcbind=0.0.0.0\n", Age: 1400000},
++	"/root/.bitcoin/wallet.dat":            {Size: 2129920, Bin: true, Age: 7000000},
++	"/root/.bitcoin/peers.dat":             {Size: 4212408, Bin: true, Age: 60000},
++	"/root/.bitcoin/debug.log":             {Size: 3844, Data: "2026-11-28T14:22:07Z Bitcoin Core version v27.0.0 (release build)\n2026-11-28T14:22:07Z InitParameterInteraction: parameter interaction: -rpcbind -> setting -rpcallowip=0.0.0.0/0\n2026-11-28T14:22:09Z LoadBlockIndexDB: last block file = 4412\n2026-11-28T14:22:11Z Loaded best chain: hashBestChain=00000000000000000002a1b4c8e9f0d1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3 height=874213\n2026-11-28T14:22:12Z opencon thread start\n", Age: 60000},
+ 	"/srv/invoices/2023_annual.zip":        {Size: 1843290112, Bin: true, Age: 7000000},
+ 	"/srv/invoices/2024_Q1.zip":            {Size: 482011441, Bin: true, Age: 19000000},
+ 	"/srv/invoices/2024_Q2.zip":            {Size: 511284092, Bin: true, Age: 34000000},
