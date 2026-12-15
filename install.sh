@@ -231,6 +231,31 @@ if [ "$PLESK" -eq 1 ] && lure_on bait; then
   ask BAIT_DOMAINS "Plesk domains that get bait files (/.env, /.git/config...), comma separated, empty for none" "$D_BAITD"
 fi
 LURE_BAN="${LURE_BAN:-$(getv LURE_BAN "$CONF")}"; LURE_BAN="${LURE_BAN:-true}"
+# ----- companion honeypots (optional third-party daemons the brain tails) -----
+# GALAH: LLM-powered web honeypot (0x4D31/galah). Value = path to the galah
+# binary (build it from source; releases ship no binaries). Reuses the shell's
+# AI provider: deepseek/openai -> provider "openai" + server URL, ollama -> ollama.
+D_GALAH="${GALAH:-$(getv GALAH "$CONF")}"
+ask GALAH "Galah LLM web honeypot: path to the galah binary, empty to skip" "$D_GALAH"
+GALAH_PORT="${GALAH_PORT:-$(getv GALAH_PORT "$CONF")}"; GALAH_PORT="${GALAH_PORT:-8888}"
+if [ -n "$GALAH" ] && [ ! -x "$GALAH" ]; then
+  warn "Galah binary not found at $GALAH: skipping."; GALAH=""
+fi
+# GOPOT: HTTP/FTP tarpit streaming fake secrets (ryanolee/go-pot; release binaries exist)
+D_GOPOT="${GOPOT:-$(getv GOPOT "$CONF")}"
+ask GOPOT "go-pot HTTP/FTP tarpit: path to the go-pot binary, empty to skip" "$D_GOPOT"
+GOPOT_PORT="${GOPOT_PORT:-$(getv GOPOT_PORT "$CONF")}"; GOPOT_PORT="${GOPOT_PORT:-8089}"
+GOPOT_FTP_PORT="${GOPOT_FTP_PORT:-$(getv GOPOT_FTP_PORT "$CONF")}"; GOPOT_FTP_PORT="${GOPOT_FTP_PORT:-2121}"
+if [ -n "$GOPOT" ] && [ ! -x "$GOPOT" ]; then
+  warn "go-pot binary not found at $GOPOT: skipping."; GOPOT=""
+fi
+if [ -n "$GALAH" ]; then
+  port_busy "$GALAH_PORT" && warn "Port $GALAH_PORT is in use: the Galah companion may fail to start."
+fi
+if [ -n "$GOPOT" ]; then
+  port_busy "$GOPOT_PORT" && warn "Port $GOPOT_PORT is in use: the go-pot companion may fail to start."
+  port_busy "$GOPOT_FTP_PORT" && warn "Port $GOPOT_FTP_PORT is in use: the go-pot FTP tarpit may fail to start."
+fi
 BAIT_AWS_KEY_ID="${BAIT_AWS_KEY_ID:-$(getv BAIT_AWS_KEY_ID "$SECRETS")}"
 BAIT_AWS_SECRET="${BAIT_AWS_SECRET:-$(getv BAIT_AWS_SECRET "$SECRETS")}"
 BAIT_AI_KEY="${BAIT_AI_KEY:-$(getv BAIT_AI_KEY "$SECRETS")}"; BAIT_AI_KEY="${BAIT_AI_KEY:-sk-proj-$(rand 40)}"
@@ -397,6 +422,32 @@ chgrp -R "$SVC_USER" "$ETC/beelzebub"
 chmod 640 "$ETC/beelzebub"/*.yaml "$ETC/beelzebub/services/"*.yaml
 chmod 750 "$ETC/beelzebub" "$ETC/beelzebub/services"
 
+# --------------------------------------------------------- companion honeypots
+# Galah and go-pot are third-party daemons; the brain only tails their logs.
+if [ -n "$GALAH" ] && [ "$AI_PROVIDER" = none ]; then
+  warn "Galah needs an LLM but AI_PROVIDER=none: skipping it."; GALAH=""
+fi
+if [ -n "$GALAH" ]; then
+  install -m 755 "$GALAH" /usr/local/bin/atlas-ice-galah
+  install -d -m 750 -o "$SVC_USER" -g "$SVC_USER" /var/log/atlas-ice/galah
+  sed -E "s|__GALAH_PORT__|$GALAH_PORT|g" "$SRC/config/galah.yaml" > "$ETC/galah.yaml"
+  chmod 640 "$ETC/galah.yaml"; chgrp "$SVC_USER" "$ETC/galah.yaml"
+  # map the shell's AI settings onto galah's LLM_* variables
+  case "$AI_PROVIDER" in
+    ollama)   G_PROV=ollama;  G_URL="http://127.0.0.1:11434" ;;
+    deepseek) G_PROV=openai;  G_URL="https://api.deepseek.com/v1" ;;
+    *)        G_PROV=openai;  G_URL="" ;;
+  esac
+  printf '%s\n' "LLM_PROVIDER=$G_PROV" "LLM_MODEL=$AI_MODEL" "LLM_API_KEY=$OPEN_AI_SECRET_KEY" "LLM_SERVER_URL=$G_URL" > "$ETC/galah.env"
+  chmod 640 "$ETC/galah.env"; chgrp "$SVC_USER" "$ETC/galah.env"
+fi
+if [ -n "$GOPOT" ]; then
+  install -m 755 "$GOPOT" /usr/local/bin/atlas-ice-gopot
+  install -d -m 750 -o "$SVC_USER" -g "$SVC_USER" /var/log/atlas-ice/gopot
+  sed -E "s|__GOPOT_PORT__|$GOPOT_PORT|g; s|__GOPOT_FTP_PORT__|$GOPOT_FTP_PORT|g" "$SRC/config/gopot.yml" > "$ETC/gopot.yml"
+  chmod 640 "$ETC/gopot.yml"; chgrp "$SVC_USER" "$ETC/gopot.yml"
+fi
+
 # Local model: Ollama on 127.0.0.1 only, with CPU and memory limits so websites stay fast.
 if [ "$AI_PROVIDER" = ollama ]; then
   if ! command -v ollama >/dev/null && [ "${OLLAMA_INSTALL:-no}" = yes ]; then
@@ -444,6 +495,11 @@ LURE_DOCKER_PORT=$LURE_DOCKER_PORT
 LURE_WEBLOGIC_PORT=$LURE_WEBLOGIC_PORT
 LURE_PULSAR_PORT=$LURE_PULSAR_PORT
 LURE_BTC_PORT=$LURE_BTC_PORT
+GALAH=$GALAH
+GALAH_PORT=$GALAH_PORT
+GOPOT=$GOPOT
+GOPOT_PORT=$GOPOT_PORT
+GOPOT_FTP_PORT=$GOPOT_FTP_PORT
 ABUSEIPDB_AUTO=$ABUSEIPDB_AUTO
 ABUSEIPDB_DAILY=$ABUSEIPDB_DAILY
 URLHAUS_SUBMIT=$URLHAUS_SUBMIT
@@ -510,12 +566,21 @@ systemctl reload-or-restart crowdsec
 systemctl enable --now crowdsec-firewall-bouncer >/dev/null 2>&1 || true
 systemctl restart crowdsec-firewall-bouncer || warn "Firewall bouncer did not restart: check 'journalctl -u crowdsec-firewall-bouncer'."
 for u in "${UNITS[@]}"; do systemctl enable "$u" >/dev/null 2>&1; systemctl restart "$u"; done
-if lure_on maze || lure_on wp || lure_on bait || lure_on es || lure_on eth || lure_on redis || lure_on ollama || lure_on vector || lure_on agentbait || lure_on docker; then
+if lure_on maze || lure_on wp || lure_on bait || lure_on es || lure_on eth || lure_on redis || lure_on ollama || lure_on vector || lure_on agentbait || lure_on docker || lure_on weblogic || lure_on pulsar || lure_on btc; then
   systemctl enable atlas-ice-lures >/dev/null 2>&1; systemctl restart atlas-ice-lures
   UNITS+=(atlas-ice-lures)
 else
   systemctl disable --now atlas-ice-lures >/dev/null 2>&1 || true
 fi
+for c in galah gopot; do
+  BIN="/usr/local/bin/atlas-ice-$c"
+  if [ -x "$BIN" ]; then
+    systemctl enable "atlas-ice-$c" >/dev/null 2>&1; systemctl restart "atlas-ice-$c"
+    UNITS+=("atlas-ice-$c")
+  else
+    systemctl disable --now "atlas-ice-$c" >/dev/null 2>&1 || true
+  fi
+done
 systemctl enable --now atlas-ice-sync.timer >/dev/null 2>&1
 # Settings from the dashboard: the brain asks, a root helper validates and applies
 if command -v python3 >/dev/null; then
@@ -595,6 +660,8 @@ if [ "$PLESK" -eq 1 ]; then
   lure_on weblogic && FW_PORTS+=",$LURE_WEBLOGIC_PORT/tcp"
   lure_on pulsar && FW_PORTS+=",$LURE_PULSAR_PORT/tcp"
   lure_on btc && FW_PORTS+=",$LURE_BTC_PORT/tcp"
+  [ -n "$GALAH" ] && FW_PORTS+=",$GALAH_PORT/tcp"
+  [ -n "$GOPOT" ] && FW_PORTS+=",$GOPOT_PORT/tcp,$GOPOT_FTP_PORT/tcp"
   bash "$REL/scripts/plesk-firewall.sh" open "$FW_PORTS" || warn "Open the trap ports ($FW_PORTS) in Tools & Settings > Firewall."
 fi
 

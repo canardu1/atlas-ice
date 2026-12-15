@@ -52,6 +52,7 @@ type config struct {
 	HomeLat, HomeLon                              float64
 	Public                                        bool
 	LuresLog                                      string
+	GalahLog, GoPotLog                            string
 	LureBan                                       bool
 	AbuseKey                                      string
 	AbuseAuto                                     bool
@@ -115,6 +116,8 @@ func loadConfig() config {
 		HomeLon:         envFloat("HOME_LON", 11.88),
 		Public:          env("PUBLIC_PAGE", "false") == "true",
 		LuresLog:        env("LURES_LOG", "/var/log/atlas-ice/lures/lures.log"),
+		GalahLog:        env("GALAH_LOG", "/var/log/atlas-ice/galah/events.jsonl"),
+		GoPotLog:        env("GOPOT_LOG", "/var/log/atlas-ice/gopot/access.log"),
 		LureBan:         env("LURE_BAN", "true") != "false",
 		AbuseKey:        env("ABUSEIPDB_KEY", ""),
 		AbuseAuto:       env("ABUSEIPDB_AUTO", "false") == "true",
@@ -1183,10 +1186,14 @@ func main() {
 	tTarpit := newTailer(b.newestTarpitLog, b.onTarpit)
 	tShell := newTailer(func() string { return cfg.BeelzebubLog }, b.onShell)
 	tLures := newTailer(func() string { return cfg.LuresLog }, b.onLure)
+	tGalah := newTailer(func() string { return cfg.GalahLog }, b.onGalah)
+	tGoPot := newTailer(func() string { return cfg.GoPotLog }, b.onGoPot)
 	every(time.Second, func() {
 		tTarpit.poll()
 		tShell.poll()
 		tLures.poll()
+		tGalah.poll()
+		tGoPot.poll()
 		b.mu.Lock()
 		b.flushWaiting(false)
 		if b.gameDirty {

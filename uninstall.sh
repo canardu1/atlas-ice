@@ -34,7 +34,7 @@ if command -v cscli >/dev/null; then
   systemctl reload-or-restart crowdsec >/dev/null 2>&1 || true
 fi
 
-rm -rf /opt/atlas-ice /etc/atlas-ice /usr/local/bin/atlas-ice /etc/logrotate.d/atlas-ice /etc/tmpfiles.d/atlas-ice.conf
+rm -rf /opt/atlas-ice /etc/atlas-ice /usr/local/bin/atlas-ice /usr/local/bin/atlas-ice-galah /usr/local/bin/atlas-ice-gopot /etc/logrotate.d/atlas-ice /etc/tmpfiles.d/atlas-ice.conf
 if [ "$PURGE" -eq 1 ]; then
   rm -rf /var/log/atlas-ice /var/lib/atlas-ice
   userdel atlas-ice >/dev/null 2>&1 || true

@@ -122,6 +122,8 @@ Besides the tarpit and the AI shell, ATLAS//ICE runs a set of decoys. The instal
 | `pulsar` | 8080 | An Apache Pulsar admin API with one cluster, one tenant, two fake functions | Function uploads and deletes (code execution), *Squatter* cards |
 | `btc` | 8332 | A Bitcoin Core RPC with a 4.73 BTC wallet — the same `bitcoind` the shell finds in `ps` and `/root/.bitcoin`. Any credential works, `sendtoaddress` returns a txid | Their RPC credential guesses, the addresses they drained into, *Heist Crew* cards |
 
+Two third-party honeypots can join the same dashboard (they are **not** in `LURES`): point `GALAH` at a [Galah](https://github.com/0x4D31/galah) binary — an LLM-powered web honeypot on `GALAH_PORT` (8888) that generates a plausible answer for any HTTP request and, with Suricata rules, flags known exploits — and `GOPOT` at a [go-pot](https://github.com/ryanolee/go-pot) binary — an HTTP/FTP tarpit on `GOPOT_PORT`/`GOPOT_FTP_PORT` (8089/2121) that streams endless fake secrets and measures how long each bot hangs on. The installer writes their configs (`/etc/atlas-ice/galah.yaml`, `gopot.yml`), systemd units and log dirs; the brain tails `events.jsonl`/`access.log`, folds requests, FTP logins and uploads into each attacker's dossier, and bans on Suricata rule matches and FTP uploads like any other decoy.
+
 Nothing a bot sends is ever run or forwarded: the decoys only answer with canned data and write a log line. Bots that take a bait file, leave a ransom note, try to drain the wallet, write anything to the open Elasticsearch or Redis (an index write or delete, a `SET`/`DEL`/`SAVE`, `EVAL`, `CONFIG SET`, a module, a flush), run a container, probe a WebLogic exploit path, upload or delete a Pulsar function, send bitcoin or dump the fake wallet's keys, call an MCP tool or hammer WordPress, the WebLogic console or the Bitcoin RPC more than 10 times are banned (`LURE_BAN=false` to only watch). Reads — `GET`, `KEYS`, `_cat`, `_search`, `INFO` — stay free, so scrapers keep visiting.
 
 ## Traps for AI attackers
@@ -451,6 +453,9 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `LURE_BAN` | `true` | ban bots that take the strongest baits |
 | `BAIT_DOMAINS` | none | Plesk websites that get the bait files |
 | `LURE_HTTP_PORT`, `LURE_ES_PORT`, `LURE_ETH_PORT`, `LURE_REDIS_PORT`, `TELNET_PORT`, `MCP_PORT`, `LURE_OLLAMA_PORT`, `LURE_VECTOR_PORT`, `LURE_DOCKER_PORT`, `LURE_WEBLOGIC_PORT`, `LURE_PULSAR_PORT`, `LURE_BTC_PORT` | 8088, 9200, 8545, 6379, 23, 8000, 11434, 6333, 2375, 7001, 8080, 8332 | decoy ports |
+| `GALAH` / `GALAH_PORT` | none / `8888` | path to a Galah binary: runs the LLM web honeypot and folds its requests into the dossiers |
+| `GOPOT` / `GOPOT_PORT` / `GOPOT_FTP_PORT` | none / `8089` / `2121` | path to a go-pot binary: runs the HTTP/FTP fake-secrets tarpit |
+| `GALAH_LOG` / `GOPOT_LOG` | `/var/log/atlas-ice/galah/events.jsonl` / `.../gopot/access.log` | where the brain reads the companions' logs (brain env, not asked) |
 | `ABUSEIPDB_KEY` | none | AbuseIPDB API key, in `secrets.env`: turns on the report button |
 | `REPORT_TOKEN` | none | read-only token for the weekly reports, in `secrets.env`; create it with `sudo atlas-ice report-token` |
 | `ABUSEIPDB_AUTO` / `ABUSEIPDB_DAILY` | `false` / `200` | report every banned attacker automatically, at most this many a day |

@@ -55,7 +55,12 @@ type Profile struct {
 	DockerProbe  int      `json:"dockerProbe,omitempty"`
 	HealthProbe  int      `json:"healthProbe,omitempty"`
 	BTCProbe     int      `json:"btcProbe,omitempty"`
-	Intents      []string `json:"intents,omitempty"` // what it was after (intent.go)
+	Galah        int      `json:"galah,omitempty"`      // requests seen on the Galah LLM honeypot
+	GalahPaths   []string `json:"galahPaths,omitempty"` // distinct "METHOD path" it asked Galah for
+	GoPot        int      `json:"gopot,omitempty"`      // requests seen on the go-pot tarpit
+	GoPotPaths   []string `json:"gopotPaths,omitempty"` // distinct "METHOD path" it asked go-pot for
+	GoPotHeld    float64  `json:"gopotHeld,omitempty"`  // longest go-pot stall it sat through, seconds
+	Intents      []string `json:"intents,omitempty"`    // what it was after (intent.go)
 	HumanWhy     []string `json:"humanWhy,omitempty"`
 }
 
