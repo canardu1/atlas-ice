@@ -305,24 +305,27 @@ def fmt_ef(r):
 
 
 rows = ps_rows()
+# {{procs}}/{{procs_e}}/{{procs_ef}}/{{procs_top}} are the attacker's own
+# launched payloads, rendered by the fake-fs patch so ps shows what it ran.
 H(r"^ps auxw{0,2}(\s+2>\s*/dev/null)?\s*$",
   "USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\n"
-  + "\n".join(fmt_aux(r) for r in rows) + f'\nroot       4213  0.0  0.0   7600  3400 {{{{tty}}}}  R+   09:41   0:00 ps aux')
+  + "\n".join(fmt_aux(r) for r in rows) + f'\nroot       4213  0.0  0.0   7600  3400 {{{{tty}}}}  R+   09:41   0:00 ps aux\n{{{{procs}}}}')
 H(r"^ps -ef(\s+2>\s*/dev/null)?\s*$",
   "UID          PID    PPID  C STIME TTY          TIME CMD\n"
-  + "\n".join(fmt_ef(r) for r in rows) + "\nroot       4213    4212  0 09:41 {{tty}}      00:00:00 ps -ef")
+  + "\n".join(fmt_ef(r) for r in rows) + "\nroot       4213    4212  0 09:41 {{tty}}      00:00:00 ps -ef\n{{procs_ef}}")
 H(r"^(ps -x|ps x|ps -x -ww)(\s+2>\s*/dev/null)?\s*$",
   "    PID TTY      STAT   TIME COMMAND\n"
   + "\n".join(f"{pid:>7} {tty:<8}{stat:<4} {tm} {cmd}" for _, pid, _, _, _, _, tty, stat, _, tm, cmd in rows)
-  + "\n   4213 {{tty}}      R+     0:00 ps -x")
+  + "\n   4213 {{tty}}      R+     0:00 ps -x\n{{procs_e}}")
 H(r"^ps auxf(\s+2>\s*/dev/null)?\s*$",
   "USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\n"
-  + "\n".join(fmt_aux(r) for r in rows) + f'\nroot       4213  0.0  0.0   7600  3400 {{{{tty}}}}  R+   09:41   0:00 ps auxf')
+  + "\n".join(fmt_aux(r) for r in rows) + f'\nroot       4213  0.0  0.0   7600  3400 {{{{tty}}}}  R+   09:41   0:00 ps auxf\n{{{{procs}}}}')
 H(r"^ps auxf?\s*\|\s*e?grep\s+-v?\s+'?(root|\[)'?\s*$",
   "\n".join(fmt_aux(r) for r in rows if r[0] != "root" and not r[10].startswith("[")))
 H(r"^(ps -e|ps -A|ps --all|ps -el)(\s+2>\s*/dev/null)?\s*$",
   "    PID TTY          TIME CMD\n"
-  + "\n".join(f"{pid:>7} {tty:<10} {tm} {cmd}" for _, pid, _, _, _, _, tty, _, _, tm, cmd in rows))
+  + "\n".join(f"{pid:>7} {tty:<10} {tm} {cmd}" for _, pid, _, _, _, _, tty, _, _, tm, cmd in rows)
+  + "\n{{procs_e}}")
 H(r"^ps(-f)?(\s+2>\s*/dev/null)?\s*$",
   "    PID TTY      STAT   TIME COMMAND\n"
   "   4212 {{tty}}      Ss     0:00 -bash\n"
@@ -346,7 +349,8 @@ H(r"^top -[bn]+ ?1?(\s+-n ?1)?(\s+2>\s*/dev/null)?\s*$",
   "   1502 root      20   0   88220  11840   5210 S   0.0   0.0   0:11.02 nvidia-persistenced\n"
   "      1 root      20   0  169456  13240   8100 S   0.0   0.0   0:12.44 systemd\n"
   "    412 root      20   0   96820  21440  11220 S   0.0   0.0   2:14.02 systemd-journal\n"
-  "    588 root      20   0   72344   6612   4100 S   0.0   0.0   0:04.18 sshd")
+  "    588 root      20   0   72344   6612   4100 S   0.0   0.0   0:04.18 sshd\n"
+  "{{procs_top}}")
 H(r"^top -b -n ?1\s*\|\s*(head -n ?\d+)\s*$",
   "top - {{now_hms}} up {{up_dh}},  2 users,  load average: {{load1}}, {{load5}}, {{load15}}\n"
   "Tasks: 412 total,   1 running, 411 sleeping,   0 stopped,   0 zombie\n"

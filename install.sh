@@ -462,6 +462,7 @@ SESSION_OUT_MAX=${SESSION_OUT_MAX:-524288}
 # seconds the fake machine has been up when a session starts; keep in step with
 # config/machine.json boot_age_seconds (the session-template patch reads it)
 ATLAS_BOOT_AGE_SEC=$(python3 -c "import json;print(json.load(open('$SRC/config/machine.json'))['boot_age_seconds'])" 2>/dev/null || echo 4073000)
+ATLAS_CANARY_DIR=$ETC/canary
 EOF
 cat > "$SECRETS" <<EOF
 OPEN_AI_SECRET_KEY=$OPEN_AI_SECRET_KEY
@@ -477,6 +478,15 @@ REPORT_TOKEN=$REPORT_TOKEN
 EOF
 umask 022
 chown root:"$SVC_USER" "$CONF" "$SECRETS"; chmod 640 "$CONF"; chmod 600 "$SECRETS"
+
+# Canary SSH keys: throwaway pairs the fake filesystem serves as /root/.ssh/id_*.
+# Fresh per install so a key published from one honeypot never implicates another.
+if command -v ssh-keygen >/dev/null; then
+  install -d -m 750 -g "$SVC_USER" "$ETC/canary"
+  [ -s "$ETC/canary/id_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -C "root@backup-office" -f "$ETC/canary/id_ed25519" </dev/null || true
+  [ -s "$ETC/canary/id_rsa" ] || ssh-keygen -q -t rsa -b 3072 -N "" -C "root@backup-office" -f "$ETC/canary/id_rsa" </dev/null || true
+  chgrp "$SVC_USER" "$ETC/canary"/* 2>/dev/null; chmod 640 "$ETC/canary"/* 2>/dev/null
+fi
 
 install -m 644 "$SRC/config/logrotate-atlas-ice" /etc/logrotate.d/atlas-ice
 install -m 644 "$SRC/config/tmpfiles-atlas-ice.conf" /etc/tmpfiles.d/atlas-ice.conf

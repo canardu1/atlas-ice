@@ -42,6 +42,8 @@ type Profile struct {
 	Passlog     []string `json:"passlog,omitempty"`
 	Hosts       []string `json:"hosts,omitempty"`
 	Images      []string `json:"images,omitempty"`
+	Keys        []string `json:"keys,omitempty"`     // SSH keys it planted, algo + SHA256 fingerprint
+	Payloads    []string `json:"payloads,omitempty"` // files it dropped or ran
 	Family      string   `json:"family,omitempty"`
 	Reported    string   `json:"reported,omitempty"`
 	AbuseScore  int      `json:"abuseScore,omitempty"`
