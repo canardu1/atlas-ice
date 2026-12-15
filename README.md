@@ -360,7 +360,8 @@ To report every banned attacker automatically, answer `true` to the installer's 
 The brain collects indicators of compromise per attacker: full download URLs, planted SSH keys (as `SHA256:` fingerprints), dropped and launched file paths, and contact emails — all shown in the dossier and included in the copy-as-text report.
 
 - **URLhaus**: the dossier's *Report URLs to URLhaus* button submits that attacker's download URLs to [URLhaus](https://urlhaus.abuse.ch) (abuse.ch), only on a click, never automatically: each URL once, at most `URLHAUS_DAILY` a day. `URLHAUS_KEY` (optional, free at auth.abuse.ch, asked by the installer, kept in the secrets file) signs the submissions; without it they are anonymous. Nothing ever connects to the malware URLs themselves.
-- **Abuse contact**: when a dossier opens, the brain asks RDAP for the network's abuse mailbox — once per IP, cached — and shows it next to the report buttons, for providers AbuseIPDB does not reach.
+- **Abuse contact**: the brain looks up who owns each attacker's network — RDAP (through rdap.org), with the Abusix DNS zone as a fallback when RDAP names no mailbox — in the background, one query every 4 s at most, cached for 7 days **per network** so one lookup covers every address of the same provider. The dossier's **Report** section shows the provider, its country, whether it is hosting/cloud or a home/mobile access network and its abuse mailbox, and **Prepare report to provider** opens your mail app with a neutral, factual report (UTC times, what the address did, a short excerpt, defanged URLs, nothing about your server): you read it and send it yourself. **Copy the report text** does the same for a web form.
+- **Weekly report by provider**: the weekly report adds *Abuse contacts by provider*, the week's attackers grouped by network owner with how many addresses each had and the email to write to: one report per provider instead of one per IP.
 
 ## Weekly report
 

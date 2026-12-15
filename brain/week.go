@@ -312,8 +312,10 @@ func (w *Week) empty() bool {
 	return w.Conns+w.Sessions+len(w.Misses)+w.decoyHits() == 0
 }
 
+// meta is the report header and provider table. Caller holds b.mu.
 func (b *brain) meta(w *Week) reportMeta {
-	return reportMeta{Node: b.cfg.NodeName, Version: version, From: w.From, To: w.From.AddDate(0, 0, 7)}
+	rows, missing := b.providers(w.IPs)
+	return reportMeta{Node: b.cfg.NodeName, Version: version, From: w.From, To: w.From.AddDate(0, 0, 7), Providers: rows, NoLookup: missing}
 }
 
 // weekTick closes the stored week once a new ISO week has begun: it writes the

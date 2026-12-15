@@ -896,10 +896,13 @@ func (b *brain) intelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http
 		if d != nil { // ban status and RDAP abuse contact read live, outside the lock
 			if cip := clean(ip); cip != "" {
 				d["ban"] = b.banState(cip)
-				if contact, net := b.abuseContact(cip); contact != "" || net != "" {
-					if ab, ok := d["abuse"].(map[string]any); ok {
-						ab["contact"], ab["net"] = contact, net
+				if ab, ok := d["abuse"].(map[string]any); ok {
+					if ni := b.lookupNet(cip); ni != nil {
+						ab["contact"], ab["net"], ab["org"], ab["country"], ab["kind"] = ni.Abuse, ni.Name, ni.Org, ni.Country, ni.Kind
 					}
+					b.mu.Lock()
+					ab["mailSubject"], ab["mailBody"] = b.providerReport(cip)
+					b.mu.Unlock()
 				}
 			}
 		}
