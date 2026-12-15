@@ -1,0 +1,14 @@
+[Unit]
+Description=ATLAS//ICE NAT redirects for the mail and FTP decoys
+Before=atlas-ice-lures.service
+After=network.target nftables.service iptables.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/atlas-ice/atlas-ice.env
+ExecStart=/opt/atlas-ice/current/scripts/atlas-ice-redirect.sh apply
+ExecStop=/opt/atlas-ice/current/scripts/atlas-ice-redirect.sh remove
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
