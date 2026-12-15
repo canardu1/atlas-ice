@@ -67,7 +67,7 @@ var reRansom = regexp.MustCompile(`(?i)bitcoin|\bbtc\b|ransom|recover your|backu
 
 func main() {
 	logPath := flag.String("log", env("LURES_LOG", "/var/log/atlas-ice/lures/lures.log"), "log file")
-	enabled := flag.String("lures", env("LURES", "maze,wp,bait,es,eth,redis,ollama,vector,agentbait,docker"), "which lures to run")
+	enabled := flag.String("lures", env("LURES", "maze,wp,bait,es,eth,redis,ollama,vector,agentbait,docker,weblogic,pulsar"), "which lures to run")
 	httpPort := flag.String("http", env("LURE_HTTP_PORT", "8088"), "port of the web lures (maze, WordPress, bait files)")
 	esPort := flag.String("es", env("LURE_ES_PORT", "9200"), "Elasticsearch port")
 	ethPort := flag.String("eth", env("LURE_ETH_PORT", "8545"), "Ethereum JSON-RPC port")
@@ -75,6 +75,8 @@ func main() {
 	ollamaPort := flag.String("ollama", env("LURE_OLLAMA_PORT", "11434"), "Ollama port")
 	vectorPort := flag.String("vector", env("LURE_VECTOR_PORT", "6333"), "vector database port")
 	dockerPort := flag.String("docker", env("LURE_DOCKER_PORT", "2375"), "Docker Engine API port")
+	weblogicPort := flag.String("weblogic", env("LURE_WEBLOGIC_PORT", "7001"), "WebLogic console port")
+	pulsarPort := flag.String("pulsar", env("LURE_PULSAR_PORT", "8080"), "Pulsar admin API port")
 	showVersion := flag.Bool("version", false, "print the version")
 	flag.Parse()
 	if *showVersion {
@@ -118,6 +120,14 @@ func main() {
 	}
 	if on["redis"] {
 		go serveRedis(":" + *redisPort)
+		started++
+	}
+	if on["weblogic"] {
+		go serveHTTP(":"+*weblogicPort, http.HandlerFunc(weblogic))
+		started++
+	}
+	if on["pulsar"] {
+		go serveHTTP(":"+*pulsarPort, http.HandlerFunc(pulsar))
 		started++
 	}
 	if started == 0 {
@@ -269,6 +279,29 @@ func baitBody(path, host string) (string, bool) {
 		return fmt.Sprintf("<?php\ndefine( 'DB_NAME', 'wp_office' );\ndefine( 'DB_USER', 'wp_admin' );\ndefine( 'DB_PASSWORD', 'Spr1ngtime!2024' );\ndefine( 'DB_HOST', 'localhost' );\n// S3 offload\ndefine( 'AS3CF_SETTINGS', serialize( array( 'access-key-id' => '%s', 'secret-access-key' => '%s' ) ) );\n", key, secret), true
 	case "/.aws/credentials":
 		return fmt.Sprintf("[default]\naws_access_key_id = %s\naws_secret_access_key = %s\n", key, secret), true
+	// AI keys: the second most hunted file class after cloud credentials. The
+	// bait key works at the fake gateway, so a thief calls back at once.
+	case "/.env.local", "/.env.production":
+		return fmt.Sprintf("NEXT_PUBLIC_API_URL=http://%s/v1\nOPENAI_API_KEY=%s\nANTHROPIC_API_KEY=%s\nDEEPSEEK_API_KEY=%s\n", lureHost(host), aiKey(), anthropicKey(), deepseekKey()), true
+	case "/api_keys.txt", "/.config/ai_keys.txt":
+		return fmt.Sprintf("# copy of the keys, keep off git\nopenai    %s\nanthropic %s\ndeepseek  %s\nhf        %s\n", aiKey(), anthropicKey(), deepseekKey(), env("BAIT_HF_TOKEN", "hf_atlasICEbaitKey0000000000000000")), true
+	// Data baits: the same billing universe the fake shell's MariaDB sells.
+	case "/customers.csv":
+		return "id;company_name;vat_number;email;phone;city;created_at\n" +
+			"1;Valderana Impianti Termici Srl;IT03874120486;amministrazione@valderanaimpianti.it;0587 641209;Pontedera;2019-03-12\n" +
+			"2;Ottica Brembilla Ferrandi snc;IT02215680164;info@otticabrembilla.it;035 482117;Bergamo;2019-05-02\n" +
+			"3;Studio Tecnico Marianelli Pucci;IT01944530547;studio@marianellipucci.it;075 5011834;Perugia;2019-09-23\n" +
+			"4;Panificio Sartori e Figli Srl;IT04128870231;ordini@sartoriefigli-pane.it;045 7152290;Verona;2020-01-15\n" +
+			"5;Lucchetti Autotrasporti Emiliani Srl;IT02687650366;contabilita@lucchetti-autotrasporti.it;059 3157746;Modena;2020-06-08\n" +
+			"-- and 209 more rows, the export job only keeps the first page --\n", true
+	case "/backup.sql", "/dump.sql", "/billing.sql":
+		return "-- MariaDB dump 10.19-10.6.16-MariaDB, for debian-linux-gnu (x86_64)\n" +
+			"CREATE TABLE `clients` (\n" +
+			"  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `company_name` varchar(128) NOT NULL,\n  `vat_number` varchar(16) NOT NULL,\n" +
+			"  `email` varchar(128) DEFAULT NULL,\n  `phone` varchar(32) DEFAULT NULL,\n  `city` varchar(64) DEFAULT NULL,\n  `created_at` date NOT NULL,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB;\n\n" +
+			"INSERT INTO `clients` VALUES (1,'Valderana Impianti Termici Srl','IT03874120486','amministrazione@valderanaimpianti.it','0587 641209','Pontedera','2019-03-12');\n" +
+			"INSERT INTO `clients` VALUES (2,'Ottica Brembilla Ferrandi snc','IT02215680164','info@otticabrembilla.it','035 482117','Bergamo','2019-05-02');\n" +
+			"-- (214 rows truncated, full dump is on the backup share)\n", true
 	}
 	return "", false
 }
@@ -287,6 +320,8 @@ func webLures(on map[string]bool) http.Handler {
 		switch {
 		case p == "/robots.txt":
 			io.WriteString(w, "User-agent: *\nDisallow: /archive/\n") // polite crawlers stay out of the maze
+		case healthPaths[p]:
+			healthCheck(w, r)
 		case on["bait"] && func() bool { _, ok := baitBody(p, r.Host); return ok }():
 			body, _ := baitBody(p, r.Host)
 			L.put("bait", ip, "file", p+" on "+cutHost(r.Host))

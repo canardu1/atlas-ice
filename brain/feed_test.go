@@ -90,6 +90,10 @@ func TestLureWriteBans(t *testing.T) {
 		{"redis", "write", "EVAL return 1 0"},
 		{"redis", "del", "DEL backup:billing"},
 		{"redis", "flush", "FLUSHALL"},
+		{"weblogic", "exploit", "/console/css/%252e%252e%252fconsole.portal"},
+		{"pulsar", "upload", "PUT /admin/v2/functions/public/default/fn"},
+		{"pulsar", "delete", "/admin/v2/namespaces/public/default"},
+		{"pulsar", "write", "POST /admin/v2/clusters/x"},
 	}
 	for i, w := range writes {
 		b := testBrain(t)
@@ -111,6 +115,10 @@ func TestLureReadsDoNotBan(t *testing.T) {
 		{"es", "query", "GET /customers/_search"},
 		{"redis", "connect", ""},
 		{"redis", "cmd", "KEYS *"},
+		{"weblogic", "probe", "/console"},
+		{"pulsar", "probe", "/admin"},
+		{"pulsar", "list", "clusters "},
+		{"web", "health", "/healthz"},
 	}
 	b := testBrain(t)
 	b.cfg.LureBan = true
@@ -126,6 +134,26 @@ func TestLureReadsDoNotBan(t *testing.T) {
 	}
 	if tw := b.wk.Traps["es"]; tw == nil || tw.Hits != 3 {
 		t.Fatalf("es hits not counted: %+v", tw)
+	}
+}
+
+// WebLogic console brute force bans at the tenth try, like WordPress.
+func TestWebLogicBruteForceBan(t *testing.T) {
+	b := testBrain(t)
+	b.cfg.LureBan = true
+	for n := 1; n <= 10; n++ {
+		b.onLure(fmt.Sprintf(`{"t":"2026-12-09T10:00:00Z","trap":"weblogic","ip":"5.5.5.5","action":"login","detail":"weblogic / welcome1 (try %d)"}`, n))
+	}
+	waitFor(t, func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.wk.Traps["weblogic"] != nil && b.wk.Traps["weblogic"].Bans == 1
+	})
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	p := b.S.Profiles["5.5.5.5"]
+	if p == nil || !p.Tags["hammer"] || p.Logins != 10 {
+		t.Fatalf("profile %+v", p)
 	}
 }
 

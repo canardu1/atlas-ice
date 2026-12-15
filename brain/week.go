@@ -277,6 +277,10 @@ func (b *brain) weekLure(ev, d string) {
 		b.wk.ai("burner")
 	case "gateway/key":
 		b.wk.ai("gatewaykey")
+	case "pulsar/upload", "pulsar/delete", "pulsar/write":
+		b.wk.sample("pulsar", d)
+	case "weblogic/exploit":
+		b.wk.sample("weblogic", d)
 	}
 }
 

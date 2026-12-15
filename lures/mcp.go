@@ -163,6 +163,7 @@ func mcpWeb(w http.ResponseWriter, r *http.Request) bool {
 	ip, p := clientIP(r), r.URL.Path
 	switch p {
 	case "/health", "/ping":
+		L.put("web", ip, "health", p)
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"status":"ok"}`)
 	case "/sse":

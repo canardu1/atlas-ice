@@ -320,6 +320,57 @@ func (b *brain) onLure(line string) {
 		b.addXP("lures", 30)
 		b.event(2, ip, map[string]string{"dump": "dumped", "delete": "deleted"}[e.Action]+" the vector collection "+cut(d, 30))
 		b.lureBan(e.Trap, ip, "vector database "+e.Action)
+	case "weblogic/probe":
+		b.event(2, ip, "found the WebLogic console")
+	case "weblogic/login":
+		p.Logins++
+		parts := strings.SplitN(d, " (try ", 2)
+		p.Passwords = addUnique(p.Passwords, cut(parts[0], 40), 6)
+		p.trackPass(parts[0])
+		if up := strings.SplitN(parts[0], " / ", 2); len(up) == 2 {
+			b.wallPassword(up[1])
+		}
+		tries := 0
+		if len(parts) == 2 {
+			tries, _ = strconv.Atoi(strings.TrimSuffix(parts[1], ")"))
+		}
+		if tries >= 3 {
+			p.Tags["hammer"] = true
+		}
+		b.addXP("lures", 2)
+		b.event(2, ip, "WebLogic console login "+cut(parts[0], 50)+" · answered one byte a second")
+		if tries >= 10 {
+			b.lureBan(e.Trap, ip, "WebLogic console brute force")
+		}
+	case "weblogic/exploit":
+		p.Tags["dropper"] = true
+		p.Sample = addUnique(p.Sample, "weblogic "+cut(d, 90), 6)
+		b.addXP("lures", 30)
+		b.event(2, ip, "tried a WebLogic exploit path ("+cut(d, 60)+")")
+		b.lureBan(e.Trap, ip, "WebLogic exploit probe")
+	case "pulsar/probe":
+		b.event(2, ip, "found the Pulsar admin API")
+	case "pulsar/list":
+		b.event(2, ip, "listed the Pulsar "+cut(d, 30))
+	case "pulsar/upload":
+		p.Tags["squatter"] = true
+		p.Sample = addUnique(p.Sample, "pulsar "+cut(d, 90), 6)
+		b.addXP("lures", 20)
+		b.event(2, ip, "uploaded a Pulsar function ("+cut(d, 60)+"): code execution")
+		b.lureBan(e.Trap, ip, "Pulsar function upload")
+	case "pulsar/delete":
+		p.Tags["eraser"] = true
+		b.event(2, ip, "deleted "+cut(d, 50)+" on the fake Pulsar")
+		b.lureBan(e.Trap, ip, "Pulsar delete")
+	case "pulsar/write":
+		p.Tags["squatter"] = true
+		b.event(2, ip, "wrote Pulsar config ("+cut(d, 50)+")")
+		b.lureBan(e.Trap, ip, "Pulsar write")
+	case "web/health":
+		if p.HealthProbe == 0 {
+			b.event(2, ip, "checked the health endpoint ("+cut(d, 30)+")")
+		}
+		p.HealthProbe++
 	case "mcp/probe": // the fake MCP on the web lure port
 		b.event(2, ip, "looked for an MCP server ("+cut(d, 30)+")")
 	case "mcp/call":
@@ -331,7 +382,8 @@ func (b *brain) onLure(line string) {
 	big := map[string]bool{"ollama/prompt": true, "gateway/key": true, "canary/checkin": true, "vector/dump": true, "vector/delete": true,
 		"agentbait/endpoint": true, "burner/step": true, "docker/pull": true, "docker/create": true, "docker/exec": true}[e.Trap+"/"+e.Action] || map[string]bool{"wp/login": true, "bait/file": true, "es/ransom": true, "redis/ransom": true, "redis/config": true,
 		"redis/payload": true, "redis/module": true, "eth/heist": true, "eth/unlock": true, "es/delete": true,
-		"es/write": true, "redis/set": true, "redis/write": true, "redis/del": true, "redis/flush": true}[e.Trap+"/"+e.Action]
+		"es/write": true, "redis/set": true, "redis/write": true, "redis/del": true, "redis/flush": true,
+		"weblogic/login": true, "weblogic/exploit": true, "pulsar/upload": true, "pulsar/delete": true, "pulsar/write": true}[e.Trap+"/"+e.Action]
 	extra := 0
 	tile := e.Trap
 	switch e.Trap {

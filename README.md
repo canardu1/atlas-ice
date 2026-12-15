@@ -107,7 +107,8 @@ Besides the tarpit and the AI shell, ATLAS//ICE runs a set of decoys. The instal
 |-------|------|----------------|--------------|
 | `maze` | 8088 `/archive/` | An endless directory listing for scrapers and AI crawlers that ignore `robots.txt`. Every page is generated on the fly and takes seconds to arrive | *Maze Crawler* cards, *Rabbit hole* achievement |
 | `wp` | 8088 `/wp-login.php` | A WordPress login that answers one byte a second: minutes per guess | Their passwords on the wall of shame, *Login Hammer* cards |
-| `bait` | 8088, and your websites | `/.env`, `/.git/config`, `/wp-config.php.bak`, `/.aws/credentials` full of believable secrets | *Secret Hunter* cards, an instant ban, and an email if you use canary keys |
+| `bait` | 8088, and your websites | `/.env`, `/.git/config`, `/wp-config.php.bak`, `/.aws/credentials` full of believable secrets, plus AI keys (`/.env.local`, `/api_keys.txt`) and data (`/customers.csv`, `/backup.sql`) | *Secret Hunter* cards, an instant ban, and an email if you use canary keys |
+| — | 8088 `/health` etc. | A Spring-style health endpoint (`/healthz`, `/status`, `/actuator/health`) that says the box runs MariaDB and Redis | Recon signals on the feed before the real attack |
 | `es` | 9200 | An Elasticsearch with customers and invoices and no password. Bots "delete" it and leave a ransom note | The **ransom note collection** on the wall of shame, *Ransomer* cards |
 | `eth` | 8545 | An Ethereum node with an unlocked wallet holding 100 ETH | The wallets they tried to drain into, *Heist Crew* cards |
 | `redis` | 6379 | A Redis with no password, perfect for the `CONFIG SET dir /var/spool/cron` trick | Ransom notes and payloads, *Squatter* cards |
@@ -117,8 +118,10 @@ Besides the tarpit and the AI shell, ATLAS//ICE runs a set of decoys. The instal
 | `vector` | 6333 | An open vector database with `confidential_contracts`, `customer_emails` and `hr_reviews` | *Vector Raider* cards |
 | `agentbait` | 8088 | Files only AI agents read, hidden instructions, a token burner and a fake AI gateway (see below) | *AI Operator* cards |
 | `docker` | 2375 | An open Docker Engine API on a 32-core, 128 GB "server", the favourite target of cryptominer botnets. Every pull crawls and never finishes, every container is "created" and never runs | The images and commands they wanted to run, container-escape attempts, *Container Hijacker* cards |
+| `weblogic` | 7001 | A WebLogic 12.2.1.4 admin console. Exploit scanners find the traversal and `wls-wsat` paths they came for; console logins answer one byte a second | The CVE paths they tried, their console passwords, *Dropper* cards |
+| `pulsar` | 8080 | An Apache Pulsar admin API with one cluster, one tenant, two fake functions | Function uploads and deletes (code execution), *Squatter* cards |
 
-Nothing a bot sends is ever run or forwarded: the decoys only answer with canned data and write a log line. Bots that take a bait file, leave a ransom note, try to drain the wallet, write anything to the open Elasticsearch or Redis (an index write or delete, a `SET`/`DEL`/`SAVE`, `EVAL`, `CONFIG SET`, a module, a flush), run a container, call an MCP tool or hammer WordPress more than 10 times are banned (`LURE_BAN=false` to only watch). Reads — `GET`, `KEYS`, `_cat`, `_search`, `INFO` — stay free, so scrapers keep visiting.
+Nothing a bot sends is ever run or forwarded: the decoys only answer with canned data and write a log line. Bots that take a bait file, leave a ransom note, try to drain the wallet, write anything to the open Elasticsearch or Redis (an index write or delete, a `SET`/`DEL`/`SAVE`, `EVAL`, `CONFIG SET`, a module, a flush), run a container, probe a WebLogic exploit path, upload or delete a Pulsar function, call an MCP tool or hammer WordPress or the WebLogic console more than 10 times are banned (`LURE_BAN=false` to only watch). Reads — `GET`, `KEYS`, `_cat`, `_search`, `INFO` — stay free, so scrapers keep visiting.
 
 ## Traps for AI attackers
 
@@ -443,10 +446,10 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `GEO` | `ip-api` | geolocation for the globe (`off` to disable); ip-api.com is free for non-commercial use |
 | `HOME_LAT` / `HOME_LON` | `43.46` / `11.88` | where your server sits on the globe |
 | `AUTO_UPDATE` | `true` | daily update check |
-| `LURES` | all | decoys to run: `maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker` |
+| `LURES` | all | decoys to run: `maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker,weblogic,pulsar` |
 | `LURE_BAN` | `true` | ban bots that take the strongest baits |
 | `BAIT_DOMAINS` | none | Plesk websites that get the bait files |
-| `LURE_HTTP_PORT`, `LURE_ES_PORT`, `LURE_ETH_PORT`, `LURE_REDIS_PORT`, `TELNET_PORT`, `MCP_PORT`, `LURE_OLLAMA_PORT`, `LURE_VECTOR_PORT`, `LURE_DOCKER_PORT` | 8088, 9200, 8545, 6379, 23, 8000, 11434, 6333, 2375 | decoy ports |
+| `LURE_HTTP_PORT`, `LURE_ES_PORT`, `LURE_ETH_PORT`, `LURE_REDIS_PORT`, `TELNET_PORT`, `MCP_PORT`, `LURE_OLLAMA_PORT`, `LURE_VECTOR_PORT`, `LURE_DOCKER_PORT`, `LURE_WEBLOGIC_PORT`, `LURE_PULSAR_PORT` | 8088, 9200, 8545, 6379, 23, 8000, 11434, 6333, 2375, 7001, 8080 | decoy ports |
 | `ABUSEIPDB_KEY` | none | AbuseIPDB API key, in `secrets.env`: turns on the report button |
 | `REPORT_TOKEN` | none | read-only token for the weekly reports, in `secrets.env`; create it with `sudo atlas-ice report-token` |
 | `ABUSEIPDB_AUTO` / `ABUSEIPDB_DAILY` | `false` / `200` | report every banned attacker automatically, at most this many a day |
