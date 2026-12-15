@@ -223,6 +223,11 @@ func TestReportEventIsNotABan(t *testing.T) {
 func TestIdleSessionSweep(t *testing.T) {
 	b := testBrain(t)
 	b.cfg.SessionIdleMin = 15
+	// only the idle rule here: on Linux the real /proc/net/tcp has no such
+	// connections and would close s2 as "lost"
+	orig := readTCPRemotes
+	defer func() { readTCPRemotes = orig }()
+	readTCPRemotes = func(ports map[int]bool) map[netip.Addr]map[int]bool { return nil }
 	b.mu.Lock()
 	b.sessions["s1"] = &session{ip: "198.51.100.7", start: time.Now().Add(-20 * time.Minute), cmds: []Cmd{{Cmd: "w", Out: "x"}}, proto: "ssh"}
 	b.sessions["s2"] = &session{ip: "198.51.100.8", start: time.Now(), cmds: []Cmd{{Cmd: "id"}}, proto: "ssh"}
