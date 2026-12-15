@@ -37,16 +37,34 @@ type Profile struct {
 	Tags      map[string]bool `json:"tags"`
 	Counted   map[string]bool `json:"counted"`
 
-	Timeline    []Beat   `json:"timeline,omitempty"`
-	Cmdlog      []string `json:"cmdlog,omitempty"`
-	Passlog     []string `json:"passlog,omitempty"`
-	Hosts       []string `json:"hosts,omitempty"`
-	Images      []string `json:"images,omitempty"`
-	Family      string   `json:"family,omitempty"`
-	Reported    string   `json:"reported,omitempty"`
-	AbuseScore  int      `json:"abuseScore,omitempty"`
-	DockerProbe int      `json:"dockerProbe,omitempty"`
-	Intents     []string `json:"intents,omitempty"` // what it was after (intent.go)
+	Timeline     []Beat   `json:"timeline,omitempty"`
+	Cmdlog       []string `json:"cmdlog,omitempty"`
+	Passlog      []string `json:"passlog,omitempty"`
+	Hosts        []string `json:"hosts,omitempty"`
+	Images       []string `json:"images,omitempty"`
+	Keys         []string `json:"keys,omitempty"`         // SSH keys it planted, algo + SHA256 fingerprint
+	Payloads     []string `json:"payloads,omitempty"`     // files it dropped or ran
+	URLs         []string `json:"urls,omitempty"`         // full download URLs it tried
+	Emails       []string `json:"emails,omitempty"`       // contact emails it left behind
+	AbuseContact string   `json:"abuseContact,omitempty"` // RDAP abuse mailbox for its network
+	NetName      string   `json:"netName,omitempty"`
+	RDAPAt       string   `json:"rdapAt,omitempty"`
+	Family       string   `json:"family,omitempty"`
+	Reported     string   `json:"reported,omitempty"`
+	AbuseScore   int      `json:"abuseScore,omitempty"`
+	DockerProbe  int      `json:"dockerProbe,omitempty"`
+	HealthProbe  int      `json:"healthProbe,omitempty"`
+	BTCProbe     int      `json:"btcProbe,omitempty"`
+	Galah        int      `json:"galah,omitempty"`      // requests seen on the Galah LLM honeypot
+	GalahPaths   []string `json:"galahPaths,omitempty"` // distinct "METHOD path" it asked Galah for
+	GoPot        int      `json:"gopot,omitempty"`      // requests seen on the go-pot tarpit
+	GoPotPaths   []string `json:"gopotPaths,omitempty"` // distinct "METHOD path" it asked go-pot for
+	GoPotHeld    float64  `json:"gopotHeld,omitempty"`  // longest go-pot stall it sat through, seconds
+	MailProbe    int      `json:"mailProbe,omitempty"`  // connects to the fake mail daemons
+	FTPProbe     int      `json:"ftpProbe,omitempty"`   // connects to the fake ProFTPD
+	ADBProbe     int      `json:"adbProbe,omitempty"`   // connects to the fake Android Debug Bridge
+	Intents      []string `json:"intents,omitempty"`    // what it was after (intent.go)
+	HumanWhy     []string `json:"humanWhy,omitempty"`
 }
 
 type SpeciesStat struct {
@@ -234,7 +252,11 @@ func (b *brain) bestCommand(ip, cmd string, injection bool) {
 	p := b.profile(ip)
 	p.Cmds++
 	p.Sample = addUnique(p.Sample, cut(cmd, 120), 6)
+	before := len(p.URLs)
 	p.trackCmd(cmd)
+	for _, u := range p.URLs[before:] {
+		b.queueURLhaus(ip, u)
+	}
 	if ids := intentsIn(cmd); len(ids) > 0 {
 		p.Intents = addIntents(p.Intents, ids...)
 		for _, id := range ids {
@@ -419,9 +441,8 @@ func (b *brain) checkBoss(s *session) {
 		return
 	}
 	s.boss = true
+	b.markHuman(s, "pauses between commands like a person")
 	p := b.profile(s.ip)
-	p.Tags["human"] = true
-	b.reclassify(p)
 	b.game().Bosses++
 	b.toast("boss", "Boss encountered", fmt.Sprintf("A human is typing in the fake shell (%s)", orUnknown(p.Country)), 300)
 	b.addXP("bonus", 300)

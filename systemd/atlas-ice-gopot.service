@@ -1,0 +1,36 @@
+[Unit]
+Description=ATLAS//ICE companion decoy: go-pot HTTP/FTP tarpit
+Documentation=https://github.com/ryanolee/go-pot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=atlas-ice
+Group=atlas-ice
+Environment=GOPOT__TELEMETRY__ENABLED=false
+ExecStart=/usr/local/bin/atlas-ice-gopot start --config-file /etc/atlas-ice/gopot.yml
+Restart=always
+RestartSec=5
+CapabilityBoundingSet=
+ReadWritePaths=/var/log/atlas-ice/gopot
+MemoryMax=192M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

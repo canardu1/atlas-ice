@@ -15,6 +15,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -41,15 +42,23 @@ type config struct {
 	BanDuration                                   string
 	BanAfterCmds                                  int
 	BanOnSessionEnd                               bool
+	HumanBan                                      bool
+	SessionIdleMin                                int
+	ShellPort, TelnetPort                         int
+	KickFile                                      string
+	OutMax, SessionOutMax                         int
 	Allow                                         []string
 	Geo, DashUser, DashPass, NodeName             string
 	HomeLat, HomeLon                              float64
 	Public                                        bool
 	LuresLog                                      string
+	GalahLog, GoPotLog                            string
 	LureBan                                       bool
 	AbuseKey                                      string
 	AbuseAuto                                     bool
 	AbuseDaily                                    int
+	URLhausSubmit                                 bool
+	URLhausDaily                                  int
 	ReportToken                                   string
 }
 
@@ -79,7 +88,7 @@ func loadConfig() config {
 			allow = append(allow, s)
 		}
 	}
-	return config{
+	cfg := config{
 		Listen:          env("LISTEN", "127.0.0.1:8090"),
 		EndlesshDir:     env("ENDLESSH_DIR", "/var/log/atlas-ice/tarpit"),
 		BeelzebubLog:    env("BEELZEBUB_LOG", "/var/log/atlas-ice/shell/beelzebub.log"),
@@ -91,6 +100,13 @@ func loadConfig() config {
 		BanDuration:     env("BAN_DURATION", "24h"),
 		BanAfterCmds:    envInt("BAN_AFTER_CMDS", 6),
 		BanOnSessionEnd: env("BAN_ON_SESSION_END", "true") != "false",
+		HumanBan:        env("HUMAN_BAN", "false") == "true",
+		SessionIdleMin:  envInt("SESSION_IDLE_MIN", 15),
+		ShellPort:       envInt("SHELL_PORT", 2223),
+		TelnetPort:      envInt("TELNET_PORT", 23),
+		KickFile:        env("KICK_FILE", ""),
+		OutMax:          envInt("OUT_MAX", 128<<10),
+		SessionOutMax:   envInt("SESSION_OUT_MAX", 512<<10),
 		Allow:           allow,
 		Geo:             env("GEO", "ip-api"),
 		DashUser:        env("DASH_USER", "admin"),
@@ -100,12 +116,35 @@ func loadConfig() config {
 		HomeLon:         envFloat("HOME_LON", 11.88),
 		Public:          env("PUBLIC_PAGE", "false") == "true",
 		LuresLog:        env("LURES_LOG", "/var/log/atlas-ice/lures/lures.log"),
+		GalahLog:        env("GALAH_LOG", "/var/log/atlas-ice/galah/events.jsonl"),
+		GoPotLog:        env("GOPOT_LOG", "/var/log/atlas-ice/gopot/access.log"),
 		LureBan:         env("LURE_BAN", "true") != "false",
 		AbuseKey:        env("ABUSEIPDB_KEY", ""),
 		AbuseAuto:       env("ABUSEIPDB_AUTO", "false") == "true",
 		AbuseDaily:      envInt("ABUSEIPDB_DAILY", 200),
+		URLhausSubmit:   env("URLHAUS_SUBMIT", "false") == "true",
+		URLhausDaily:    envInt("URLHAUS_DAILY", 100),
 		ReportToken:     env("REPORT_TOKEN", ""),
 	}
+	if cfg.SessionIdleMin < 1 {
+		cfg.SessionIdleMin = 15
+	}
+	if cfg.ShellPort < 1 {
+		cfg.ShellPort = 2223
+	}
+	if cfg.TelnetPort < 1 {
+		cfg.TelnetPort = 23
+	}
+	if cfg.KickFile == "" {
+		cfg.KickFile = filepath.Join(cfg.DataDir, "kick-request.json")
+	}
+	if cfg.OutMax < 256 {
+		cfg.OutMax = 16 << 10
+	}
+	if cfg.SessionOutMax < cfg.OutMax {
+		cfg.SessionOutMax = 512 << 10
+	}
+	return cfg
 }
 
 // ---------- state ----------
@@ -115,6 +154,7 @@ type Event struct {
 	Stage   int      `json:"stage"`
 	IP      string   `json:"ip"`
 	Msg     string   `json:"msg"`
+	Kind    string   `json:"kind,omitempty"` // "report", "unban", "error": our actions, not attacks
 	CC      string   `json:"cc"`
 	Country string   `json:"country"`
 	Lat     *float64 `json:"lat"`
@@ -127,8 +167,9 @@ type Country struct {
 }
 
 type Cmd struct {
-	Cmd string `json:"cmd"`
-	Out string `json:"out"`
+	Cmd   string `json:"cmd"`
+	Out   string `json:"out"`
+	Trunc bool   `json:"trunc,omitempty"` // part of the output was dropped to save memory
 }
 
 type State struct {
@@ -164,15 +205,17 @@ type Geo struct {
 }
 
 type session struct {
-	ip     string
-	client string
-	oneOff bool // a single command sent without a shell (ssh host 'cmd')
-	start  time.Time
-	cmds   []Cmd
-	times  []time.Time
-	boss   bool
-	aiop   bool
-	proto  string
+	ip       string
+	client   string
+	oneOff   bool // a single command sent without a shell (ssh host 'cmd')
+	start    time.Time
+	cmds     []Cmd
+	outLen   int // bytes of command output kept, capped by SessionOutMax
+	times    []time.Time
+	boss     bool
+	aiop     bool
+	proto    string
+	humanWhy []string
 }
 
 type pending struct {
@@ -181,11 +224,12 @@ type pending struct {
 }
 
 type brain struct {
-	cfg  config
-	hist *history // the full event log (history.go)
-	mu   sync.Mutex
-	S    State
-	geo  map[string]Geo
+	verifyDelay time.Duration // 0: defaultVerifyDelay
+	cfg         config
+	hist        *history // the full event log (history.go)
+	mu          sync.Mutex
+	S           State
+	geo         map[string]Geo
 
 	open     map[string]int
 	sessions map[string]*session
@@ -206,6 +250,11 @@ type brain struct {
 	clients       map[chan []byte]bool
 	publicClients map[chan []byte]bool
 
+	banMu    sync.Mutex
+	banCache map[string]*banStat
+	tcpAt    time.Time                   // when /proc/net/tcp was last read
+	tcpLive  map[netip.Addr]map[int]bool // established remote addrs by local port
+
 	token         string
 	tokenExp      time.Time
 	started       bool
@@ -216,6 +265,10 @@ type brain struct {
 	wallDirty     bool
 	families      []*Family
 	familiesJSON  string
+	urlhausQ      []pendingURL
+	urlhausDone   map[string]bool
+	urlhausDay    string
+	urlhausN      int
 	wk            *Week
 	prevWk        *Week
 	seen          Seen
@@ -228,6 +281,7 @@ func newBrain(cfg config) *brain {
 		open: map[string]int{}, sessions: map[string]*session{},
 		banned: map[string]bool{}, pushed: map[string]bool{}, geoQueue: map[string]bool{},
 		allowIPs: map[string]bool{}, clients: map[chan []byte]bool{}, publicClients: map[chan []byte]bool{},
+		banCache: map[string]*banStat{},
 	}
 	b.pubLiveEvery = time.Second
 	b.pubKey = make([]byte, 32)
@@ -307,6 +361,9 @@ func (b *brain) send(kind string, data any) {
 	switch kind {
 	case "ev":
 		if m, ok := data.(map[string]any); ok {
+			if ev, ok := m["ev"].(Event); ok && ev.Kind != "" {
+				break // reports, unbans and errors are the operator's, not for the public page
+			}
 			c := map[string]any{}
 			for k, v := range m {
 				c[k] = v
@@ -388,12 +445,17 @@ func cut(s string, n int) string {
 }
 
 // event must be called with b.mu held.
-func (b *brain) event(stage int, ip, msg string) {
+func (b *brain) event(stage int, ip, msg string) { b.eventK(stage, ip, msg, "") }
+
+// eventK is event with a kind: "report", "unban" and "error" mark our own
+// actions, so the feed can tell them apart from attacks (and they do not count
+// in the stage bars). Must be called with b.mu held.
+func (b *brain) eventK(stage int, ip, msg, kind string) {
 	ip = clean(ip)
 	if ip == "" {
 		return
 	}
-	ev := Event{T: time.Now().UTC().Format(time.RFC3339), Stage: stage, IP: ip, Msg: msg}
+	ev := Event{T: time.Now().UTC().Format(time.RFC3339), Stage: stage, IP: ip, Msg: msg, Kind: kind}
 	if b.cfg.Geo == "ip-api" {
 		if _, ok := b.geo[ip]; !ok {
 			b.geoQueue[ip] = true
@@ -416,14 +478,16 @@ func (b *brain) emit(ev Event) {
 		}
 		p.beat(ev.T, ev.Msg)
 	}
-	b.tlRecord(ev)
-	b.S.Stages[ev.Stage-1]++
-	c := b.S.Countries[ev.CC]
-	if c == nil {
-		c = &Country{Name: ev.Country}
-		b.S.Countries[ev.CC] = c
+	if ev.Kind == "" { // attacks only: reports, unbans and errors are ours
+		b.tlRecord(ev)
+		b.S.Stages[ev.Stage-1]++
+		c := b.S.Countries[ev.CC]
+		if c == nil {
+			c = &Country{Name: ev.Country}
+			b.S.Countries[ev.CC] = c
+		}
+		c.N++
 	}
-	c.N++
 	b.hist.add(ev)
 	b.S.Feed = append([]Event{ev}, b.S.Feed...)
 	if len(b.S.Feed) > 40 {
@@ -432,7 +496,9 @@ func (b *brain) emit(ev Event) {
 	out := b.counters()
 	out["ev"] = ev
 	b.send("ev", out)
-	b.gameEvent(ev)
+	if ev.Kind == "" {
+		b.gameEvent(ev)
+	}
 }
 
 func (b *brain) flushWaiting(force bool) {
@@ -639,6 +705,7 @@ type directCount struct {
 	first  time.Time
 	last   time.Time
 	cmds   []Cmd // shown live until the IP goes quiet (live.go)
+	outLen int   // bytes of command output kept, capped by SessionOutMax
 	client string
 }
 
@@ -666,10 +733,9 @@ func (b *brain) directCommand(ip, cmd, out, proto string) {
 	if len(d.cmds) == 0 {
 		d.first = now
 	}
-	if len(out) > 1200 {
-		out = out[:1200]
-	}
-	d.cmds = append(lastN(d.cmds, liveCmds-1), Cmd{Cmd: cut(cmd, 200), Out: out})
+	c := Cmd{Cmd: cut(cmd, 200)}
+	c.Out, c.Trunc = b.keepOut(out, &d.outLen)
+	d.cmds = append(lastN(d.cmds, liveCmds-1), c)
 	d.n++
 	d.last = now
 	if d.n == b.cfg.BanAfterCmds {
@@ -719,9 +785,13 @@ func (b *brain) onShell(line string) {
 	case "Start":
 		b.S.AI++
 		b.decoy(strings.ToLower(e.Protocol), true, 0)
-		b.sessions[e.ID] = &session{ip: ip, client: e.Client, start: time.Now(), oneOff: e.Command != "", proto: strings.ToLower(e.Protocol)}
+		s := &session{ip: ip, client: e.Client, start: time.Now(), oneOff: e.Command != "", proto: strings.ToLower(e.Protocol)}
+		b.sessions[e.ID] = s
 		b.wk.Sessions++
 		b.wk.hit(strings.ToLower(e.Protocol), ip, 0)
+		if reHumanClient.MatchString(e.Client) {
+			b.markHuman(s, "interactive SSH client ("+cut(e.Client, 40)+")")
+		}
 		if e.Command != "" {
 			b.event(2, ip, "direct command: "+cut(e.Command, 90))
 			b.directCommand(ip, e.Command, e.CommandOutput, strings.ToLower(e.Protocol))
@@ -743,11 +813,9 @@ func (b *brain) onShell(line string) {
 			s = &session{ip: ip, start: time.Now()}
 			b.sessions[e.ID] = s
 		}
-		out := e.CommandOutput
-		if len(out) > 1200 {
-			out = out[:1200]
-		}
-		s.cmds = append(s.cmds, Cmd{Cmd: cut(e.Command, 200), Out: out})
+		c := Cmd{Cmd: cut(e.Command, 200)}
+		c.Out, c.Trunc = b.keepOut(e.CommandOutput, &s.outLen)
+		s.cmds = append(s.cmds, c)
 		b.decoy(strings.ToLower(e.Protocol), false, 0)
 		s.times = append(s.times, time.Now())
 		b.gameCommand(e.Command, e.CommandOutput)
@@ -773,28 +841,8 @@ func (b *brain) onShell(line string) {
 			go b.banTrap(ip, fmt.Sprintf("%d commands in the fake shell", len(s.cmds)), strings.ToLower(e.Protocol))
 		}
 	case "End":
-		s := b.sessions[e.ID]
-		delete(b.sessions, e.ID)
-		defer b.sendLive() // runs before the deferred unlock
-		if s != nil {
-			b.archiveBoss(s)
-			last := ""
-			if len(s.cmds) > 0 {
-				last = s.cmds[len(s.cmds)-1].Cmd
-			}
-			secs := time.Since(s.start).Seconds()
-			b.wk.session(len(s.cmds), secs, last)
-			// time wasted counts every trap that holds a bot: the tarpit and the fake shell
-			b.S.Seconds += secs
-			b.wk.Seconds += secs
-			b.send("tick", b.counters())
-		}
-		if s != nil && len(s.cmds) > 0 {
-			b.finish(ip, s.client, s.start, time.Now(), s.cmds, false)
-			if b.cfg.BanOnSessionEnd {
-				go b.banTrap(ip, "fake shell session ended", strings.ToLower(e.Protocol))
-			}
-		}
+		b.endSession(e.ID, "end")
+		b.sendLive()
 	}
 }
 
@@ -870,47 +918,15 @@ func (b *brain) banTrap(ip, reason, trap string) {
 		log.Printf("ban skipped (no CS_MACHINE_PASSWORD): %s", ip)
 		return
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	scenario := "atlas-ice/honeypot-ban"
-	alert := []map[string]any{{
-		"scenario": scenario, "scenario_hash": "", "scenario_version": "1.0",
-		"message":      fmt.Sprintf("ATLAS//ICE: %s banned (%s)", ip, reason),
-		"events_count": 1, "start_at": now, "stop_at": now, "capacity": 0, "leakspeed": "0",
-		"simulated": false, "events": []any{}, "labels": []string{},
-		"source": map[string]any{"scope": "Ip", "value": ip, "ip": ip},
-		"decisions": []map[string]any{{
-			"duration": b.cfg.BanDuration, "origin": "crowdsec", "scenario": scenario,
-			"scope": "Ip", "type": "ban", "value": ip,
-		}},
-	}}
-	fail := func(err error) {
+	if err := b.pushAlert(ip, reason, "atlas-ice/honeypot-ban", b.cfg.BanDuration); err != nil {
 		log.Printf("ban %s failed: %v", ip, err)
 		b.mu.Lock()
 		delete(b.pushed, ip)
 		b.mu.Unlock()
-	}
-	t, err := b.login()
-	if err != nil {
-		fail(err)
-		return
-	}
-	resp, err := b.lapi("POST", "/v1/alerts", alert, map[string]string{"authorization": "Bearer " + t})
-	if err != nil {
-		fail(err)
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode == 401 {
-			b.mu.Lock()
-			b.token = ""
-			b.mu.Unlock()
-		}
-		fail(fmt.Errorf("alert %d: %s", resp.StatusCode, msg))
 		return
 	}
 	log.Printf("ban sent: %s (%s)", ip, reason)
+	b.afterBan(ip, trap)
 	if b.cfg.AbuseAuto && b.cfg.AbuseKey != "" {
 		if _, err := b.report(ip, true); err != nil {
 			log.Printf("auto report %s: %v", ip, err)
@@ -971,11 +987,19 @@ func (b *brain) pollDecisions() {
 			msg = "banned by CrowdSec (" + cut(d.Scenario, 40) + ")"
 		}
 		b.event(3, d.Value, msg)
+		b.requestKick(d.Value)
+		b.closeSessionsOf(d.Value)
+		b.banMu.Lock()
+		delete(b.banCache, d.Value)
+		b.banMu.Unlock()
 	}
 	for _, d := range j.Deleted {
 		if local(d) {
 			delete(b.banned, d.Value)
 			delete(b.pushed, d.Value) // ban expired: the brain may ban this IP again
+			b.banMu.Lock()
+			delete(b.banCache, d.Value)
+			b.banMu.Unlock()
 		} else if b.S.Community > 0 {
 			b.S.Community--
 		}
@@ -1027,9 +1051,12 @@ func (b *brain) routes() http.Handler {
 				"home": map[string]any{"lat": b.cfg.HomeLat, "lon": b.cfg.HomeLon, "name": b.cfg.NodeName},
 			}
 			if public {
-				feed := make([]Event, len(b.S.Feed))
-				for i, ev := range b.S.Feed {
-					feed[i] = publicEvent(ev)
+				feed := []Event{}
+				for _, ev := range b.S.Feed {
+					if ev.Kind != "" {
+						continue // the operator's own actions stay private
+					}
+					feed = append(feed, publicEvent(ev))
 				}
 				out["feed"] = feed
 				out["live"], out["replay"], out["replayInfo"] = b.publicLiveView(), b.publicReplay(), b.replayInfoView(true)
@@ -1160,10 +1187,14 @@ func main() {
 	tTarpit := newTailer(b.newestTarpitLog, b.onTarpit)
 	tShell := newTailer(func() string { return cfg.BeelzebubLog }, b.onShell)
 	tLures := newTailer(func() string { return cfg.LuresLog }, b.onLure)
+	tGalah := newTailer(func() string { return cfg.GalahLog }, b.onGalah)
+	tGoPot := newTailer(func() string { return cfg.GoPotLog }, b.onGoPot)
 	every(time.Second, func() {
 		tTarpit.poll()
 		tShell.poll()
 		tLures.poll()
+		tGalah.poll()
+		tGoPot.poll()
 		b.mu.Lock()
 		b.flushWaiting(false)
 		if b.gameDirty {
@@ -1188,6 +1219,7 @@ func main() {
 	go b.pollDecisions()
 	every(10*time.Second, b.pollDecisions)
 	every(30*time.Second, b.save)
+	every(5*time.Second, b.urlhausTick)
 	b.hist.prune(time.Now())
 	every(time.Hour, func() { b.hist.prune(time.Now()) })
 	every(30*time.Second, func() {
@@ -1197,7 +1229,12 @@ func main() {
 	})
 	b.familiesTick()
 	every(30*time.Second, b.familiesTick)
-	every(15*time.Second, func() { b.mu.Lock(); b.liveTick(time.Now()); b.mu.Unlock() })
+	every(15*time.Second, func() {
+		b.mu.Lock()
+		b.liveTick(time.Now())
+		b.sweepSessions(time.Now())
+		b.mu.Unlock()
+	})
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)

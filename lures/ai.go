@@ -41,6 +41,13 @@ func lureHost(host string) string {
 
 func aiKey() string { return env("BAIT_AI_KEY", "sk-proj-atlasICEbait3F9q2LmX7vR1nT8kW4yZ0cD6") }
 
+// More bait keys of different families: scanners recognise the shapes, and any
+// of them can be pointed at canary mail or the fake gateway to spot the theft.
+func anthropicKey() string {
+	return env("BAIT_ANTHROPIC_KEY", "sk-ant-api03-atlasICEbait-0pQr7sTuVwXyZaBcDeFgHi")
+}
+func deepseekKey() string { return env("BAIT_DEEPSEEK_KEY", "sk-atlasICEbait9c8b7a6f5e4d3c2b1a09f8e7") }
+
 // ---------- agent bait on the web lure port ----------
 
 func agentBait(w http.ResponseWriter, r *http.Request) bool {

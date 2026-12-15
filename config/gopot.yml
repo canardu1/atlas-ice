@@ -1,0 +1,36 @@
+# go-pot config for the atlas-ice companion honeypot.
+# Ports and log paths are rewritten by install.sh (GOPOT_PORT, GOPOT_FTP_PORT).
+# Full reference: https://github.com/ryanolee/go-pot/blob/main/examples/config/reference.yml
+
+server:
+  enabled: true
+  port: __GOPOT_PORT__
+  host: 0.0.0.0
+  network: "tcp4"
+  access_log:
+    # the brain only cares about the end of a request: the duration is the story
+    mode: "end"
+    path: "/var/log/atlas-ice/gopot/access.log"
+    fields_to_log: "id,timestamp,src_ip,method,path,qs,duration,type,phase,user_agent"
+
+logging:
+  level: info
+  path: "/var/log/atlas-ice/gopot/access.log"
+  startup_log_enabled: true
+
+telemetry:
+  enabled: false
+
+staller:
+  maximum_connections: 200
+  bytes_per_second: 8
+
+ftp_server:
+  enabled: true
+  port: __GOPOT_FTP_PORT__
+  host: 0.0.0.0
+  passive_port_range: 50000-50100
+  logging:
+    path: "/var/log/atlas-ice/gopot/access.log"
+    commands_to_log: "all_detailed"
+    additional_fields: "id,src_host,dest_port,type"

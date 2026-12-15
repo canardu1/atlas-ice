@@ -2,6 +2,7 @@ package main
 
 import (
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -13,17 +14,71 @@ import (
 const liveQuiet = 2 * time.Minute
 
 type LiveSession struct {
-	ID      string   `json:"id"`
-	IP      string   `json:"ip"`
-	Country string   `json:"country"`
-	CC      string   `json:"cc"`
-	Client  string   `json:"client,omitempty"`
-	Start   string   `json:"start"`
-	Last    string   `json:"last"`
-	Cmds    []Cmd    `json:"cmds"`
-	OneOff  bool     `json:"oneOff,omitempty"`
-	Intents []string `json:"intents"`
-	Proto   string   `json:"proto,omitempty"`
+	ID       string   `json:"id"`
+	IP       string   `json:"ip"`
+	Country  string   `json:"country"`
+	CC       string   `json:"cc"`
+	Client   string   `json:"client,omitempty"`
+	Start    string   `json:"start"`
+	Last     string   `json:"last"`
+	Cmds     []Cmd    `json:"cmds"`
+	Total    int      `json:"total,omitempty"` // commands typed when more than len(Cmds) were kept
+	OneOff   bool     `json:"oneOff,omitempty"`
+	Intents  []string `json:"intents"`
+	Proto    string   `json:"proto,omitempty"`
+	Idle     bool     `json:"idle,omitempty"`     // quiet for a while: not counted in "inside"
+	Human    bool     `json:"human,omitempty"`    // looks like a person, not a bot
+	HumanWhy []string `json:"humanWhy,omitempty"` // why we think so
+	Ban      *banStat `json:"ban,omitempty"`
+}
+
+// outMax is the most bytes of one command's output kept for the live view, the
+// dossier and the replays; sessionOutMax the most a whole session may keep. Zero
+// (tests that build a bare config) means the same default loadConfig applies.
+func (b *brain) outMax() int {
+	if b.cfg.OutMax > 0 {
+		return b.cfg.OutMax
+	}
+	return 128 << 10
+}
+
+func (b *brain) sessionOutMax() int {
+	if b.cfg.SessionOutMax > 0 {
+		return b.cfg.SessionOutMax
+	}
+	return 512 << 10
+}
+
+// keepOut saves at most outMax bytes of a command's output and at most what is
+// left of the session's output budget (*used is updated), preferring to stop at
+// a line boundary so nothing is stored mid-line. The second return says part of
+// the output was dropped.
+func (b *brain) keepOut(out string, used *int) (string, bool) {
+	trunc := false
+	if len(out) > b.outMax() {
+		trunc = true
+		out = cutAtLine(out, b.outMax())
+	}
+	if left := b.sessionOutMax() - *used; len(out) > left {
+		trunc = true
+		if left < 16 { // a few bytes left: better an explicit cut flag than a stray "u"
+			left = 0
+		}
+		out = cutAtLine(out, left)
+	}
+	*used += len(out)
+	return out, trunc
+}
+
+// cutAtLine trims s to at most n bytes, stopping at the last newline when it can.
+func cutAtLine(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	if i := strings.LastIndexByte(s[:n], '\n'); i > 0 {
+		return s[:i]
+	}
+	return s[:n]
 }
 
 type ReplayInfo struct {
@@ -82,6 +137,7 @@ func (b *brain) clientOf(ip, seen string) string {
 // liveView lists the sessions open now, oldest first. Call with b.mu held.
 func (b *brain) liveView() []LiveSession {
 	out := []LiveSession{}
+	now := time.Now()
 	for id, s := range b.sessions {
 		if s.oneOff {
 			continue
@@ -91,16 +147,27 @@ func (b *brain) liveView() []LiveSession {
 		if n := len(s.times); n > 0 {
 			last = s.times[n-1]
 		}
-		out = append(out, LiveSession{ID: id, IP: s.ip, Country: c, CC: cc, Client: b.clientOf(s.ip, s.client),
-			Start: s.start.UTC().Format(time.RFC3339), Last: last.UTC().Format(time.RFC3339), Cmds: lastN(s.cmds, liveCmds), Intents: intentsOfCmds(s.cmds), Proto: s.proto})
+		ls := LiveSession{ID: id, IP: s.ip, Country: c, CC: cc, Client: b.clientOf(s.ip, s.client),
+			Start: s.start.UTC().Format(time.RFC3339), Last: last.UTC().Format(time.RFC3339), Cmds: lastN(s.cmds, liveCmds),
+			Intents: intentsOfCmds(s.cmds), Proto: s.proto,
+			Idle: now.Sub(last) > liveIdleMark, Human: s.boss || len(s.humanWhy) > 0, HumanWhy: s.humanWhy,
+			Ban: b.liveBan(s.ip)}
+		if len(s.cmds) > len(ls.Cmds) {
+			ls.Total = len(s.cmds)
+		}
+		out = append(out, ls)
 	}
 	for ip, d := range b.direct {
 		if len(d.cmds) == 0 {
 			continue
 		}
 		c, cc := b.where(ip)
-		out = append(out, LiveSession{ID: "oneoff-" + ip, IP: ip, Country: c, CC: cc, Client: b.clientOf(ip, d.client),
-			Start: d.first.UTC().Format(time.RFC3339), Last: d.last.UTC().Format(time.RFC3339), Cmds: lastN(d.cmds, liveCmds), OneOff: true, Intents: intentsOfCmds(d.cmds)})
+		ls := LiveSession{ID: "oneoff-" + ip, IP: ip, Country: c, CC: cc, Client: b.clientOf(ip, d.client),
+			Start: d.first.UTC().Format(time.RFC3339), Last: d.last.UTC().Format(time.RFC3339), Cmds: lastN(d.cmds, liveCmds), OneOff: true, Intents: intentsOfCmds(d.cmds), Ban: b.liveBan(ip)}
+		if d.n > len(ls.Cmds) {
+			ls.Total = d.n
+		}
+		out = append(out, ls)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Start < out[j].Start })
 	return out

@@ -1,0 +1,10 @@
+[Unit]
+Description=ATLAS//ICE drop a banned attacker's sockets
+Documentation=https://github.com/canardu1/atlas-ice
+
+[Service]
+# Root on purpose: `ss -K` kills other processes' sockets. It reads one IP from the
+# brain's request file and touches nothing else — the brain can only ask.
+Type=oneshot
+ExecStart=/bin/bash /opt/atlas-ice/current/scripts/kick.sh
+TimeoutStartSec=30s

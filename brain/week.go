@@ -35,6 +35,7 @@ type Week struct {
 	From        time.Time                  `json:"from"`
 	Conns       int                        `json:"conns"`
 	Bans        int                        `json:"bans"`
+	Reports     int                        `json:"reports"` // sent to AbuseIPDB
 	Sessions    int                        `json:"sessions"`
 	Seconds     float64                    `json:"seconds"`
 	IPs         map[string]bool            `json:"ips"`
@@ -276,6 +277,22 @@ func (b *brain) weekLure(ev, d string) {
 		b.wk.ai("burner")
 	case "gateway/key":
 		b.wk.ai("gatewaykey")
+	case "pulsar/upload", "pulsar/delete", "pulsar/write":
+		b.wk.sample("pulsar", d)
+	case "weblogic/exploit":
+		b.wk.sample("weblogic", d)
+	case "btc/heist":
+		b.wk.sample("btc", d)
+	case "galah/req":
+		b.wk.sample("galah", d)
+	case "gopot/http", "gopot/ftp":
+		b.wk.sample("gopot", d)
+	case "smtp/relay", "smtp/accept":
+		b.wk.sample("mail", d)
+	case "ftp/put", "imap/append":
+		b.wk.sample("mail", d)
+	case "adb/exec":
+		b.wk.sample("adb", d)
 	}
 }
 

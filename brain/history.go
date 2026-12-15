@@ -85,6 +85,7 @@ func (h *history) prune(now time.Time) {
 type historyQuery struct {
 	Q      string // case-insensitive, in the IP, the message or the country
 	Stage  int    // 0 = all
+	Kind   string // "" = all; "report", "unban", "error" select our own actions
 	Day    string // only this day
 	Cursor string // "day:line": go on with the lines before this one
 	Limit  int
@@ -136,6 +137,9 @@ func (h *history) query(q historyQuery) historyPage {
 			if q.Stage != 0 && ev.Stage != q.Stage {
 				continue
 			}
+			if q.Kind != "" && ev.Kind != q.Kind {
+				continue
+			}
 			if needle != "" && !strings.Contains(strings.ToLower(ev.IP+" "+ev.Msg+" "+ev.Country), needle) {
 				continue
 			}
@@ -172,7 +176,7 @@ func (b *brain) historyAPI(w http.ResponseWriter, r *http.Request) {
 	v := r.URL.Query()
 	stage, _ := strconv.Atoi(v.Get("stage"))
 	limit, _ := strconv.Atoi(v.Get("limit"))
-	page := b.hist.query(historyQuery{Q: v.Get("q"), Stage: stage, Day: v.Get("day"), Cursor: v.Get("cursor"), Limit: limit})
+	page := b.hist.query(historyQuery{Q: v.Get("q"), Stage: stage, Kind: cut(v.Get("kind"), 12), Day: v.Get("day"), Cursor: v.Get("cursor"), Limit: limit})
 	j, _ := json.Marshal(page)
 	w.Header().Set("content-type", "application/json")
 	w.Header().Set("cache-control", "no-store")
