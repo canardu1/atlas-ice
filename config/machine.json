@@ -111,6 +111,19 @@
 
   "loadavg": ["0.08", "0.05", "0.02"],
 
+  "bitcoin": {
+    "comment": "the bait wallet: the RPC decoy on :8332, bitcoin-cli in the shell and /root/.bitcoin all tell this one story",
+    "version": "27.0.0",
+    "version_num": 270000,
+    "subversion": "/Satoshi:27.0.0/",
+    "protocol": 70016,
+    "rpc_user": "backup",
+    "rpc_password": "Bk0ff1ce!Bitco1n",
+    "balance_btc": "4.73102885",
+    "address": "bc1qx4t3s0ff1c3m4rs0v3r4tl4s1c3k3yd4t4",
+    "blocks": 874213
+  },
+
   "logins": [
     {"user": "admin", "tty": "pts/0", "from": "10.20.6.41", "day": "Mon", "date": "Dec  8", "time": "18:02", "until": "19:44"},
     {"user": "backup", "tty": "pts/1", "from": "10.20.0.12", "day": "Tue", "date": "Dec  9", "time": "03:00", "until": "03:21"},

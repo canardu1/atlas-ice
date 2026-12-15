@@ -478,6 +478,7 @@ func (b *brain) dossier(ip string) map[string]any {
 		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": cmds, "transcript": b.transcript(ip),
 		"hosts": p.Hosts, "images": p.Images, "keys": p.Keys, "payloads": p.Payloads,
 		"urls": p.URLs, "emails": p.Emails,
+		"galah": p.GalahPaths, "gopot": p.GoPotPaths, "gopotHeld": p.GoPotHeld,
 		"client": p.Client, "tags": tags, "timeline": tl, "banned": b.banned[ip] || b.pushed[ip],
 		"reported": p.Reported, "abuseScore": p.AbuseScore, "node": b.cfg.NodeName,
 		"intents": intentLabels(p.Intents)}
