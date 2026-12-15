@@ -1,0 +1,36 @@
+[Unit]
+Description=ATLAS//ICE companion decoy: Galah LLM web honeypot
+Documentation=https://github.com/0x4D31/galah
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=atlas-ice
+Group=atlas-ice
+EnvironmentFile=/etc/atlas-ice/galah.env
+ExecStart=/usr/local/bin/atlas-ice-galah --config-file /etc/atlas-ice/galah.yaml --event-log-file /var/log/atlas-ice/galah/events.jsonl --cache-db-file /var/log/atlas-ice/galah/cache.db
+Restart=always
+RestartSec=5
+CapabilityBoundingSet=
+ReadWritePaths=/var/log/atlas-ice/galah
+MemoryMax=384M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
