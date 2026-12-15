@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -423,6 +424,109 @@ func (b *brain) onLure(line string) {
 		b.lureBan(e.Trap, ip, "Bitcoin wallet keys")
 	case "btc/unlock":
 		b.event(2, ip, "tried "+cut(d, 40)+" on the fake Bitcoin wallet")
+	case "smtp/connect", "pop3/connect", "imap/connect":
+		if p.MailProbe == 0 {
+			b.event(2, ip, "connected to the fake "+strings.ToUpper(e.Trap)+" daemon")
+		}
+		p.MailProbe++
+	case "ftp/connect":
+		if p.FTPProbe == 0 {
+			b.event(2, ip, "connected to the fake FTP server")
+		}
+		p.FTPProbe++
+	case "smtp/login", "pop3/login", "imap/login", "ftp/login":
+		p.Logins++
+		parts := strings.SplitN(d, " (try ", 2)
+		p.Passwords = addUnique(p.Passwords, cut(parts[0], 60), 6)
+		p.trackPass(parts[0])
+		if up := strings.SplitN(parts[0], " / ", 2); len(up) == 2 {
+			b.wallPassword(up[1])
+			b.wk.login(up[0], up[1])
+		}
+		tries := 0
+		if len(parts) == 2 {
+			tries, _ = strconv.Atoi(strings.TrimSuffix(parts[1], ")"))
+		}
+		if tries >= 3 {
+			p.Tags["hammer"] = true
+		}
+		b.addXP("lures", 2)
+		b.event(2, ip, strings.ToUpper(e.Trap)+" credentials "+cut(parts[0], 50))
+		if tries >= 10 {
+			b.lureBan(e.Trap, ip, strings.ToUpper(e.Trap)+" brute force")
+		}
+	case "smtp/relay":
+		p.Tags["spammer"] = true
+		p.Sample = addUnique(p.Sample, "mail "+cut(d, 90), 6)
+		b.addXP("lures", 20)
+		b.event(2, ip, "tried to relay spam: "+cut(d, 60))
+		b.lureBan(e.Trap, ip, "open relay abuse")
+	case "smtp/accept":
+		p.Tags["spammer"] = true
+		b.event(2, ip, "dropped spam at the mailbox ("+cut(d, 60)+")")
+	case "smtp/vrfy":
+		b.event(2, ip, "ran VRFY "+cut(d, 30)+" on the SMTP server")
+	case "pop3/dele":
+		p.Tags["eraser"] = true
+		b.event(2, ip, "deleted mail on the fake POP3")
+		b.lureBan(e.Trap, ip, "deleted POP3 mail")
+	case "imap/fetch":
+		b.event(2, ip, "read the canned inbox ("+cut(d, 40)+")")
+	case "imap/append":
+		p.Tags["dropper"] = true
+		b.addXP("lures", 10)
+		b.event(2, ip, "uploaded a mail to the fake IMAP ("+cut(d, 40)+")")
+		b.lureBan(e.Trap, ip, "IMAP APPEND")
+	case "ftp/get":
+		p.Tags["secrets"] = true
+		p.Sample = addUnique(p.Sample, "ftp get "+cut(d, 80), 6)
+		b.addXP("lures", 10)
+		b.event(2, ip, "pulled "+cut(d, 50)+" off the fake FTP")
+		b.lureBan(e.Trap, ip, "took FTP files")
+	case "ftp/put":
+		p.Tags["dropper"] = true
+		name := strings.SplitN(d, " (", 2)[0]
+		p.Sample = addUnique(p.Sample, "ftp put "+cut(name, 80), 6)
+		if f, ok := fileIOC(name); ok && !slices.Contains(p.Payloads, f) {
+			p.Payloads = addUnique(p.Payloads, f, 20)
+			p.beat(time.Now().UTC().Format(time.RFC3339), "dropped "+f)
+		}
+		b.addXP("lures", 20)
+		b.event(2, ip, "uploaded "+cut(d, 50)+" to the fake FTP")
+		b.lureBan(e.Trap, ip, "uploaded a file over FTP")
+	case "ftp/del":
+		p.Tags["eraser"] = true
+		b.event(2, ip, "deleted "+cut(d, 50)+" on the fake FTP")
+		b.lureBan(e.Trap, ip, "deleted FTP files")
+	case "ftp/mkdir":
+		p.Tags["squatter"] = true
+		b.event(2, ip, "made a directory on the fake FTP ("+cut(d, 50)+")")
+		b.lureBan(e.Trap, ip, "FTP write")
+	case "adb/connect":
+		if p.ADBProbe == 0 {
+			b.event(2, ip, "found the open ADB port")
+		}
+		p.ADBProbe++
+	case "adb/open":
+		b.event(2, ip, "opened "+cut(d, 40)+" on the fake ADB")
+	case "adb/exec":
+		p.Tags["botnet"] = true
+		p.Cmds++
+		p.Sample = addUnique(p.Sample, "adb> "+cut(d, 100), 6)
+		p.trackCmd("adb> " + d)
+		b.addXP("lures", 30)
+		b.event(2, ip, "ran a command on the fake ADB: "+cut(d, 60))
+		b.lureBan(e.Trap, ip, "ADB remote exec")
+	case "adb/push":
+		p.Tags["dropper"] = true
+		p.Sample = addUnique(p.Sample, "adb push "+cut(d, 80), 6)
+		if f, ok := fileIOC(d); ok && !slices.Contains(p.Payloads, f) {
+			p.Payloads = addUnique(p.Payloads, f, 20)
+			p.beat(time.Now().UTC().Format(time.RFC3339), "dropped "+f)
+		}
+		b.addXP("lures", 20)
+		b.event(2, ip, "pushed "+cut(d, 50)+" onto the fake ADB")
+		b.lureBan(e.Trap, ip, "pushed a file over ADB")
 	case "mcp/probe": // the fake MCP on the web lure port
 		b.event(2, ip, "looked for an MCP server ("+cut(d, 30)+")")
 	case "mcp/call":
@@ -436,7 +540,10 @@ func (b *brain) onLure(line string) {
 		"redis/payload": true, "redis/module": true, "eth/heist": true, "eth/unlock": true, "es/delete": true,
 		"es/write": true, "redis/set": true, "redis/write": true, "redis/del": true, "redis/flush": true,
 		"weblogic/login": true, "weblogic/exploit": true, "pulsar/upload": true, "pulsar/delete": true, "pulsar/write": true,
-		"btc/login": true, "btc/heist": true, "btc/wallet": true, "btc/unlock": true}[e.Trap+"/"+e.Action]
+		"btc/login": true, "btc/heist": true, "btc/wallet": true, "btc/unlock": true,
+		"smtp/login": true, "pop3/login": true, "imap/login": true, "ftp/login": true, "smtp/relay": true,
+		"ftp/put": true, "ftp/del": true, "ftp/get": true, "ftp/mkdir": true, "imap/append": true, "pop3/dele": true,
+		"adb/exec": true, "adb/push": true}[e.Trap+"/"+e.Action]
 	extra := 0
 	tile := e.Trap
 	switch e.Trap {

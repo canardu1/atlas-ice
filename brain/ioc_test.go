@@ -101,7 +101,7 @@ func TestIOCDossierShowsKeys(t *testing.T) {
 	b := testBrain(t)
 	b.onShell(`{"event":{"Protocol":"SSH","SourceIp":"198.51.100.9","Status":"Start","ID":"k1"}}`)
 	b.onShell(`{"event":{"Protocol":"SSH","SourceIp":"198.51.100.9","Status":"Interaction","ID":"k1","Command":"echo ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7junkjunkjunkjunkjunkjunkjunkjunkjunkjunkjunkjunkjunkjun >> .ssh/authorized_keys","CommandOutput":""}}`)
-	d := b.dossier("198.51.100.9")
+	d := lockedDossier(b, "198.51.100.9")
 	keys, _ := d["keys"].([]string)
 	if len(keys) == 0 {
 		t.Fatal("the dossier should list the planted key")
@@ -109,4 +109,12 @@ func TestIOCDossierShowsKeys(t *testing.T) {
 	if !strings.HasPrefix(keys[0], "ssh-rsa SHA256:") {
 		t.Fatalf("bad fingerprint %q", keys[0])
 	}
+}
+
+// lockedDossier builds a dossier under b.mu, as /api/dossier does: bans run in
+// goroutines and write the same maps.
+func lockedDossier(b *brain, ip string) map[string]any {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.dossier(ip)
 }
