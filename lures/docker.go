@@ -64,7 +64,9 @@ func dockerAPI(w http.ResponseWriter, r *http.Request) {
 	case p == "/info":
 		L.put("docker", ip, "probe", "info")
 		js(200, map[string]any{"ID": "BKOF:Q7ZT:3MRX", "Name": MachineHostname, "Containers": 3, "ContainersRunning": 3, "Images": 7,
-			"NCPU": MachineNCPU, "MemTotal": int64(MachineMemKB) << 10, "OperatingSystem": MachineOS, "ServerVersion": "24.0.7", "Driver": "overlay2"})
+			"NCPU": MachineNCPU, "MemTotal": int64(MachineMemKB) << 10, "OperatingSystem": MachineOS, "ServerVersion": "24.0.7", "Driver": "overlay2",
+			"KernelVersion": MachineKernel, "Architecture": "x86_64", "DefaultRuntime": "runc",
+			"Runtimes": map[string]any{"runc": map[string]any{"path": "runc"}, "nvidia": map[string]any{"path": "nvidia-container-runtime"}}})
 	case p == "/containers/json":
 		L.put("docker", ip, "list", "containers")
 		js(200, dockerContainers)

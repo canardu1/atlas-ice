@@ -750,6 +750,13 @@ H(r"^wget\s+(-\S*\s+)*(?:\S+\s+)?https?://(speed\.hetzner\.de|cachefly\.cachefly
   "Length: 104857600 (100M) [application/octet-stream]\nSaving to: '100MB.bin'\n\n"
   "100MB.bin         100%[===================>] 100.00M  95.4MB/s    in 1.1s\n\n"
   "2026-12-15 09:41:13 (95.4 MB/s) - '100MB.bin' saved [104857600/104857600]")
+# hosts that cannot resolve: no dot and not an IP, or a reserved TLD
+BADHOST = r"(?:[A-Za-z0-9-]+|[^/\s:]+\.(?:invalid|local|localdomain|test|example|internal))"
+H(r"^(?:wget|busybox wget)\s+(?:-\S*\s+)*(?:https?|ftp)://(" + BADHOST + r")(?::\d+)?(?:/\S*)?\s*$",
+  "--2026-12-15 09:41:12--  http://{{m1}}/\nResolving {{m1}} ({{m1}})... failed: Name or service not known.\n"
+  "wget: unable to resolve host address '{{m1}}'")
+H(r"^curl\s+(?:-\S*\s+)*(?:https?|ftp)://(" + BADHOST + r")(?::\d+)?(?:/\S*)?\s*$",
+  "curl: (6) Could not resolve host: {{m1}}")
 # generic downloads: resolve + connect + fast save, all simulated
 H(r"^(wget|busybox wget)\s+(-\S*\s+)*(?:\S+\s+)?(?:https?|ftp)://([^/\s]+)(/\S*)?\s*$",
   "{{sleep:1}}--2026-12-15 09:41:12--  http://{{m3}}/\nResolving {{m3}} ({{m3}})... 185.220.101.2\n"
@@ -757,10 +764,19 @@ H(r"^(wget|busybox wget)\s+(-\S*\s+)*(?:\S+\s+)?(?:https?|ftp)://([^/\s]+)(/\S*)
   "Length: 5120K (5.0M) [application/octet-stream]\nSaving to: '{{m4_base}}'\n\n"
   "{{m4_base}}           100%[===================>]   5.00M  92.4MB/s    in 0.05s\n\n"
   "2026-12-15 09:41:13 (92.4 MB/s) - '{{m4_base}}' saved [5242880/5242880]")
-H(r"^curl\s+(-\S*\s+)*(?:\S+\s+)?(?:https?|ftp)://([^/\s]+)(/\S*)?\s*$",
-  "  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current\n"
-  "                                 Dload  Upload   Total   Spent    Left  Speed\n"
-  "100 5120k  100 5120k    0     0  92.4M      0 --:--:-- --:--:-- --:--:-- 92.4M")
+# curl to the terminal prints the body only, like the real one: the meter
+# goes to stderr and only shows when the output goes to a file or a pipe
+# (the fake filesystem answers -o/-O). Options are flags only (no -o FILE).
+CURL_T = r"^curl\s+(?:-[A-Za-z]+\s+)*(?:https?|ftp)://[^/\s]+"
+H(CURL_T + r"/\S*\.(?:sh|bash|pl|py)\s*$",
+  "#!/bin/sh\n# installer\ncd /tmp || cd /var/tmp\nARCH=$(uname -m)\necho \"installing for $ARCH\"\nexit 0")
+H(CURL_T + r"(?:/\S*\.(?:html?|php|txt|json|xml))?/?\s*$",
+  "<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n<center><h1>404 Not Found</h1></center>\r\n"
+  "<hr><center>nginx</center>\r\n</body>\r\n</html>")
+H(CURL_T + r"/\S*\s*$",
+  "Warning: Binary output can mess up your terminal. Use \"--output -\" to tell \n"
+  "Warning: curl to output it to your terminal anyway, or consider \"--output \n"
+  "Warning: <FILE>\" to save to a file.")
 # outbound interactive connections hang then time out
 H(r"^ssh\s+(-\S+\s+)*(\S+@)?(\S+)\s*$", "{{sleep:8}}ssh: connect to host {{m3}} port 22: Connection timed out")
 H(r"^scp\s+.*$", "{{sleep:8}}lost connection")
@@ -1036,7 +1052,8 @@ facts = (
     'numbers if you ever produce them yourself.\n'
     '    Outbound ssh and scp time out after a long wait. sudo always asks for the password and answers '
     '"Sorry, try again." forever. Compilers and crypto miners fail with plausible missing-library errors. '
-    'Answer briefly: a command that prints a lot is suspicious when nothing else takes time.\n')
+    'Answer briefly: a command that prints a lot is suspicious when nothing else takes time. '
+    'Keep any listing under 150 lines and always finish the last line: never stop mid-line.\n')
 
 # ---------- emit lures/machine_gen.go ----------
 
