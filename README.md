@@ -92,7 +92,7 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 | `/opt/atlas-ice/current` | the running release (`previous` points to the one before) |
 | `/etc/atlas-ice/atlas-ice.env` | settings |
 | `/etc/atlas-ice/secrets.env` | API key, dashboard password, CrowdSec credentials (root only) |
-| `/etc/atlas-ice/beelzebub/ssh-ai.yaml` | the AI fake shell and its prompt: edit freely, upgrades keep it, except the block between `BEGIN/END ATLAS-ICE RECON` (fixed, consistent answers to scanners' first questions: `uname`, `hostname`, CPU, memory, and the first MySQL checks), which they refresh. The prompt describes a fake `billing` database, with fixed tables and rows so every connection sees the same bait |
+| `/etc/atlas-ice/beelzebub/ssh-ai.yaml` | the AI fake shell and its prompt: edit freely, upgrades keep it, except two managed spots they refresh: the block between `BEGIN/END ATLAS-ICE RECON` (fixed, instant answers to scanners' first questions — `uname`, `ps`, `top`, `nvidia-smi`, `/proc/cpuinfo`, network and the first MySQL checks — so the LLM is not spent on them and cannot contradict itself) and the prompt lines between "The current user is root" and `NOTES_FOR_AUTOMATION.md` (the machine profile it must stay consistent with). The prompt also describes a fake `billing` database, with fixed tables and rows so every connection sees the same bait |
 | `/etc/atlas-ice/beelzebub/ssh-static.yaml` | the canned-answers shell used with `AI_PROVIDER=none` |
 | `/var/log/atlas-ice/` | trap logs (14 days) |
 | `/var/lib/atlas-ice/` | dashboard state |
@@ -179,6 +179,12 @@ The fake shell only has to play an Ubuntu terminal, so a small, cheap model is e
 With a cloud model, a second call checks every command for prompt injection before the model sees it (`AI_VALIDATE=true`). It is off by default with Ollama, to spare the CPU. Model names change over time: check your provider's current one.
 
 To switch later, run `sudo atlas-ice reconfigure`. Only the commands typed by attackers reach the provider: nothing from your server or your sites.
+
+### The machine they find
+
+Every trap describes the **same machine**: a physical Supermicro server on a real datacenter IP with two Xeon Gold CPUs (64 threads), 252 GB of RAM and two idle NVIDIA A100-80GB cards — the kind of box a crew stops for. One file, `config/machine.json`, holds that identity; `scripts/gen-machine.py` regenerates from it the recon answers (`config/beelzebub/ssh-recon.yaml`), the prompt's consistency facts (`config/beelzebub/ssh-facts.txt`, spliced into `ssh-ai.yaml`) and `lures/machine_gen.go`, so the Docker API, Redis INFO, the fake shell and the prompt never disagree. To change the machine — a different CPU, more GPUs, another host — edit `machine.json`, run the generator and commit the outputs together.
+
+The recon answers are instant and free: about 190 fixed replies cover `uname`, `ps`, `top`, `nvidia-smi`, `lscpu`, `cat /proc/cpuinfo`, `free`, `df`, `ip`, `ifconfig`, `w`/`who`/`last`, `env`, `docker ps`, the speed tests and the first database checks, before the command ever reaches the LLM. What must differ per connection is filled in by a small patch to Beelzebub (`patches/beelzebub/0002-ssh-session-templates.patch`): `{{ip}}`/`{{port}}`/`{{tty}}` carry the attacker's own address and terminal, `w` and `who` show them logged in, `/proc/uptime` ticks with real elapsed time, `{{sleep:N}}` makes an answer take seconds, and `{{m1}}` mirrors a target back in `ping`/`traceroute`/`wget` output. `ping` to any host works, `curl ipinfo.io` returns the fake IP's own ASN and city, downloads print a fast progress meter (the fake network is quick), `curl ... | sh` sleeps and prints nothing, and outbound `ssh`/`scp`/`nc` hang then time out — nothing ever leaves the box.
 
 ## The dashboard
 
@@ -422,7 +428,7 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `BAN_ON_SESSION_END` | `true` | ban when a fake-shell session with commands ends |
 | `HUMAN_BAN` | `false` | ban a human driving the fake shell as soon as it is spotted; `false` lets it play so you can watch |
 | `SESSION_IDLE_MIN` | `15` | close a fake-shell session that has been idle this many minutes (like an sshd `ClientAlive` timeout) |
-| `OUT_MAX` | `16384` | bytes of a command's output kept for the live view, the dossier and the replay; longer ones are cut at a line boundary and flagged |
+| `OUT_MAX` | `131072` | bytes of a command's output kept for the live view, the dossier and the replay (128 KB so a 64-CPU `cat /proc/cpuinfo` or a full `ps aux` fits); longer ones are cut at a line boundary and flagged |
 | `SESSION_OUT_MAX` | `524288` | total bytes of command output kept per session |
 | `BAN_DURATION` | `24h` | how long the brain's bans last |
 | `GEO` | `ip-api` | geolocation for the globe (`off` to disable); ip-api.com is free for non-commercial use |

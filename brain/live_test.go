@@ -85,7 +85,7 @@ func TestLongShellOutputArrivesWhole(t *testing.T) {
 func TestShellOutputOverLimitFlagged(t *testing.T) {
 	b := testBrain(t)
 	b.cfg.BanAfterCmds = 99
-	out := strings.Repeat("a very long output line that keeps going\n", 600) // ~24KB > 16KB
+	out := strings.Repeat("a very long output line that keeps going\n", 4000) // ~164KB > 128KB
 	b.onShell(shellJSON("SSH", "Start", "s1", "", ""))
 	b.onShell(shellJSON("SSH", "Interaction", "s1", "ps -ef", out))
 	got := b.liveView()[0].Cmds[0]

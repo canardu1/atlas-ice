@@ -551,7 +551,7 @@ func redisConn(c net.Conn) {
 		case "PING":
 			reply = "+PONG\r\n"
 		case "INFO":
-			info := "# Server\r\nredis_version:6.2.6\r\nos:Linux 5.15.0-91-generic x86_64\r\n# Keyspace\r\ndb0:keys=3,expires=0\r\n"
+			info := "# Server\r\nredis_version:6.2.6\r\nos:Linux " + MachineKernel + " x86_64\r\n# Keyspace\r\ndb0:keys=3,expires=0\r\n"
 			reply = fmt.Sprintf("$%d\r\n%s\r\n", len(info), info)
 		case "KEYS":
 			reply = fmt.Sprintf("*%d\r\n", len(store))

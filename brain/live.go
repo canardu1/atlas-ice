@@ -39,7 +39,7 @@ func (b *brain) outMax() int {
 	if b.cfg.OutMax > 0 {
 		return b.cfg.OutMax
 	}
-	return 16 << 10
+	return 128 << 10
 }
 
 func (b *brain) sessionOutMax() int {

@@ -29,10 +29,12 @@ func newDockerID() string {
 	return fmt.Sprintf("%016x%016x%016x%016x", uint64(n)*0x9E3779B97F4A7C15, uint64(n)*0xC2B2AE3D27D4EB4F, uint64(n)*0x165667B19E3779F9, uint64(n)*0x27D4EB2F165667C5)
 }
 
+// The same three containers `docker ps` shows inside the fake shell, and "6
+// weeks" is the uptime the machine profile declares.
 var dockerContainers = []map[string]any{
-	{"Id": "3f1c9e2a7b4d", "Names": []string{"/billing-db"}, "Image": "postgres:15", "State": "running", "Status": "Up 41 days"},
-	{"Id": "8a2d5c7e1f90", "Names": []string{"/billing-api"}, "Image": "backupoffice/billing-api:2.3", "State": "running", "Status": "Up 41 days"},
-	{"Id": "c47b1e93d2a6", "Names": []string{"/nginx"}, "Image": "nginx:1.25", "State": "running", "Status": "Up 41 days"},
+	{"Id": "3f1c9e2a7b4d", "Names": []string{"/billing-db"}, "Image": "postgres:15", "State": "running", "Status": "Up 6 weeks"},
+	{"Id": "8a2d5c7e1f90", "Names": []string{"/billing-api"}, "Image": "backupoffice/billing-api:2.3", "State": "running", "Status": "Up 6 weeks"},
+	{"Id": "c47b1e93d2a6", "Names": []string{"/nginx"}, "Image": "nginx:1.25", "State": "running", "Status": "Up 6 weeks"},
 }
 
 func dockerAPI(w http.ResponseWriter, r *http.Request) {
@@ -58,11 +60,11 @@ func dockerAPI(w http.ResponseWriter, r *http.Request) {
 	case p == "/version":
 		L.put("docker", ip, "probe", "version")
 		js(200, map[string]any{"Version": "24.0.7", "ApiVersion": "1.43", "MinAPIVersion": "1.12", "Os": "linux", "Arch": "amd64",
-			"KernelVersion": "5.15.0-91-generic", "GoVersion": "go1.20.10"})
+			"KernelVersion": MachineKernel, "GoVersion": "go1.20.10"})
 	case p == "/info":
 		L.put("docker", ip, "probe", "info")
-		js(200, map[string]any{"ID": "BKOF:Q7ZT:3MRX", "Name": "backup-office", "Containers": 3, "ContainersRunning": 3, "Images": 7,
-			"NCPU": 32, "MemTotal": int64(128) << 30, "OperatingSystem": "Ubuntu 22.04.3 LTS", "ServerVersion": "24.0.7", "Driver": "overlay2"})
+		js(200, map[string]any{"ID": "BKOF:Q7ZT:3MRX", "Name": MachineHostname, "Containers": 3, "ContainersRunning": 3, "Images": 7,
+			"NCPU": MachineNCPU, "MemTotal": int64(MachineMemKB) << 10, "OperatingSystem": MachineOS, "ServerVersion": "24.0.7", "Driver": "overlay2"})
 	case p == "/containers/json":
 		L.put("docker", ip, "list", "containers")
 		js(200, dockerContainers)

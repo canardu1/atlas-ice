@@ -102,7 +102,7 @@ func loadConfig() config {
 		ShellPort:       envInt("SHELL_PORT", 2223),
 		TelnetPort:      envInt("TELNET_PORT", 23),
 		KickFile:        env("KICK_FILE", ""),
-		OutMax:          envInt("OUT_MAX", 16<<10),
+		OutMax:          envInt("OUT_MAX", 128<<10),
 		SessionOutMax:   envInt("SESSION_OUT_MAX", 512<<10),
 		Allow:           allow,
 		Geo:             env("GEO", "ip-api"),
