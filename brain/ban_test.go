@@ -39,12 +39,24 @@ func newFakeLAPI(t *testing.T) *fakeLAPI {
 		w.Write([]byte(`[]`))
 	})
 	mux.HandleFunc("GET /v1/decisions", func(w http.ResponseWriter, r *http.Request) {
+		// like the real LAPI: reading decisions is a bouncer route, the
+		// watcher's JWT gets 403
+		if r.Header.Get("X-Api-Key") != "k" {
+			w.WriteHeader(403)
+			w.Write([]byte(`{"message":"access forbidden"}`))
+			return
+		}
 		f.mu.Lock()
 		out := append([]csDecision{}, f.decs[r.URL.Query().Get("ip")]...)
 		f.mu.Unlock()
 		json.NewEncoder(w).Encode(out)
 	})
 	mux.HandleFunc("DELETE /v1/decisions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		// deleting is a watcher route: JWT only
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			w.WriteHeader(403)
+			return
+		}
 		f.mu.Lock()
 		f.dels = append(f.dels, r.PathValue("id"))
 		ip := ""
@@ -175,7 +187,7 @@ func TestBanStateReadsCrowdSec(t *testing.T) {
 	if st := b.banState("198.51.100.99"); !st.Known || st.Active {
 		t.Fatalf("a never-banned IP must be known and not active: %v", st)
 	}
-	b.cfg.CSMachinePW = ""
+	b.cfg.CSBouncerKey = "" // the key that reads decisions
 	b.banCache = map[string]*banStat{}
 	if st := b.banState("198.51.100.7"); st.Known {
 		t.Fatal("without CrowdSec the state must be unknown, not \"not banned\"")
