@@ -1,0 +1,221 @@
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index 1698a57..5e9e559 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -379,6 +379,9 @@ func (fs *fakeFS) putFile(p string, e *fakeEnt) {
+ 		}
+ 	}
+ 	fs.ents[p] = e
++	if !e.bin && e.data != "" {
++		keepSample(fs.ip, p, e.data)
++	}
+ 	// make sure parent dirs exist
+ 	for d := path.Dir(p); d != "/" && d != "." && d != p; d = path.Dir(d) {
+ 		if x, ok := fs.ents[d]; !ok || !x.dir {
+diff --git a/internal/protocols/strategies/SSH/fakefs_samples.go b/internal/protocols/strategies/SSH/fakefs_samples.go
+new file mode 100644
+index 0000000..e93f8bf
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_samples.go
+@@ -0,0 +1,92 @@
++// ATLAS//ICE addition (2026-12-15), not part of upstream Beelzebub.
++package SSH
++
++// Samples: what an attacker writes into its fake filesystem (payloads typed
++// with echo, printf, cat >, dd, base64 -d) is kept on disk for analysis, one
++// file per attacker and path holding the latest content, mode 0600 and never
++// executable, under a total cap. index.jsonl records attacker, path, SHA-256
++// and size of every write; the ATLAS//ICE brain shows them in the dossier.
++// Downloads are not samples: their bytes are invented here, never fetched.
++
++import (
++	"crypto/sha256"
++	"encoding/hex"
++	"encoding/json"
++	"os"
++	"path/filepath"
++	"sync"
++	"time"
++)
++
++var samples = struct {
++	sync.Mutex
++	used    int64
++	scanned bool
++	max     int64
++}{max: 64 << 20}
++
++const samplesIndexMax = 8 << 20
++
++func samplesDir() string {
++	if d := os.Getenv("ATLAS_SAMPLES_DIR"); d != "" {
++		return d
++	}
++	return "samples" // the shell unit's working directory, /var/lib/atlas-ice/shell
++}
++
++// resetSamples forgets the cached disk usage (tests).
++func resetSamples() {
++	samples.Lock()
++	samples.used, samples.scanned, samples.max = 0, false, 64<<20
++	samples.Unlock()
++}
++
++func keepSample(owner, path, data string) {
++	if owner == "" || data == "" {
++		return
++	}
++	dir := samplesDir()
++	samples.Lock()
++	defer samples.Unlock()
++	if !samples.scanned {
++		samples.scanned = true
++		if os.MkdirAll(dir, 0o700) != nil {
++			return
++		}
++		if m, _ := filepath.Glob(filepath.Join(dir, "*.bin")); m != nil {
++			for _, f := range m {
++				if st, err := os.Stat(f); err == nil {
++					samples.used += st.Size()
++				}
++			}
++		}
++	}
++	key := sha256.Sum256([]byte(owner + "\x00" + path))
++	name := filepath.Join(dir, hex.EncodeToString(key[:8])+".bin")
++	var old int64
++	if st, err := os.Stat(name); err == nil {
++		old = st.Size()
++	}
++	if samples.used-old+int64(len(data)) > samples.max {
++		return
++	}
++	if os.WriteFile(name, []byte(data), 0o600) != nil {
++		return
++	}
++	os.Chmod(name, 0o600) // an existing file keeps its mode on WriteFile
++	samples.used += int64(len(data)) - old
++
++	idx := filepath.Join(dir, "index.jsonl")
++	if st, err := os.Stat(idx); err == nil && st.Size() > samplesIndexMax {
++		return
++	}
++	sum := sha256.Sum256([]byte(data))
++	line, _ := json.Marshal(map[string]any{"t": time.Now().UTC().Format(time.RFC3339), "ip": owner,
++		"path": path, "sha256": hex.EncodeToString(sum[:]), "size": len(data)})
++	f, err := os.OpenFile(idx, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
++	if err != nil {
++		return
++	}
++	f.Write(append(line, '\n'))
++	f.Close()
++}
+diff --git a/internal/protocols/strategies/SSH/fakefs_samples_test.go b/internal/protocols/strategies/SSH/fakefs_samples_test.go
+new file mode 100644
+index 0000000..f6221ba
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_samples_test.go
+@@ -0,0 +1,103 @@
++// ATLAS//ICE addition (2026-12-15), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"bufio"
++	"crypto/sha256"
++	"encoding/hex"
++	"encoding/json"
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++type sampleLine struct {
++	IP, Path, SHA256 string
++	Size             int
++}
++
++func readIndex(t *testing.T, dir string) []sampleLine {
++	t.Helper()
++	f, err := os.Open(filepath.Join(dir, "index.jsonl"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer f.Close()
++	var out []sampleLine
++	sc := bufio.NewScanner(f)
++	for sc.Scan() {
++		var l sampleLine
++		if err := json.Unmarshal(sc.Bytes(), &l); err != nil {
++			t.Fatal(err)
++		}
++		out = append(out, l)
++	}
++	return out
++}
++
++// A payload typed in pieces is kept as one sample per attacker and path,
++// 0600 and never executable, with its final hash in the index.
++func TestPiecewisePayloadIsKept(t *testing.T) {
++	dir := t.TempDir()
++	t.Setenv("ATLAS_SAMPLES_DIR", dir)
++	resetSamples()
++	fs := newFakeFS("root", "")
++	fs.ip = "198.51.100.9"
++	run(fs, "echo -n part1 > /var/.c/.s/.u", "echo -n part2 >> /var/.c/.s/.u", "chmod +x /var/.c/.s/.u")
++	data := fs.ents["/var/.c/.s/.u"].data
++	idx := readIndex(t, dir)
++	last := idx[len(idx)-1]
++	sum := sha256.Sum256([]byte(data))
++	if last.IP != "198.51.100.9" || last.Path != "/var/.c/.s/.u" || last.SHA256 != hex.EncodeToString(sum[:]) || last.Size != len(data) {
++		t.Fatalf("index %+v for %q", last, data)
++	}
++	files, _ := filepath.Glob(filepath.Join(dir, "*.bin"))
++	if len(files) != 1 {
++		t.Fatalf("one sample per attacker and path, got %v", files)
++	}
++	st, _ := os.Stat(files[0])
++	if st.Mode().Perm() != 0o600 {
++		t.Fatalf("sample mode %v", st.Mode().Perm())
++	}
++	b, _ := os.ReadFile(files[0])
++	if string(b) != data {
++		t.Fatalf("sample holds %q, file %q", b, data)
++	}
++}
++
++// No owner (tests, unknown peer) or no data: nothing written.
++func TestNoSampleWithoutOwner(t *testing.T) {
++	dir := t.TempDir()
++	t.Setenv("ATLAS_SAMPLES_DIR", dir)
++	resetSamples()
++	run(newFakeFS("root", ""), "echo hi > /tmp/x")
++	if _, err := os.Stat(filepath.Join(dir, "index.jsonl")); err == nil {
++		t.Fatal("sampled a filesystem with no owner")
++	}
++}
++
++func TestSamplesStopAtTheCap(t *testing.T) {
++	dir := t.TempDir()
++	t.Setenv("ATLAS_SAMPLES_DIR", dir)
++	resetSamples()
++	samples.max = 10
++	fs := newFakeFS("root", "")
++	fs.ip = "198.51.100.9"
++	run(fs, "echo 0123456789abcdef > /tmp/big")
++	if files, _ := filepath.Glob(filepath.Join(dir, "*.bin")); len(files) != 0 {
++		t.Fatalf("over the cap but kept: %v", files)
++	}
++}
++
++// TestMain keeps every test's payload samples out of the source tree: most
++// filesystems in the tests carry an attacker IP, so they sample what they write.
++func TestMain(m *testing.M) {
++	dir, err := os.MkdirTemp("", "atlas-samples-")
++	if err != nil {
++		panic(err)
++	}
++	os.Setenv("ATLAS_SAMPLES_DIR", dir)
++	code := m.Run()
++	os.RemoveAll(dir)
++	os.Exit(code)
++}

@@ -650,7 +650,7 @@ func (b *brain) dossier(ip string) map[string]any {
 	out := map[string]any{"ip": p.IP, "name": p.Name, "species": d.Name, "speciesId": d.ID, "rarity": d.Rarity, "desc": d.Desc,
 		"country": p.Country, "cc": p.CC, "first": p.First, "last": p.Last, "traps": p.Traps, "tarpitSec": p.TarpitSec,
 		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": maskSetPWLines(cmds), "transcript": b.transcript(ip),
-		"hosts": p.Hosts, "images": p.Images, "keys": p.Keys, "payloads": p.Payloads,
+		"hosts": p.Hosts, "images": p.Images, "keys": p.Keys, "payloads": p.Payloads, "samples": b.samplesOf(p.IP),
 		"setpw": p.SetPW, "markers": p.Markers,
 		"urls": p.URLs, "emails": p.Emails,
 		"galah": p.GalahPaths, "gopot": p.GoPotPaths, "gopotHeld": p.GoPotHeld,
