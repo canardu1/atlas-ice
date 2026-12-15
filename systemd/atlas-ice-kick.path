@@ -1,0 +1,12 @@
+[Unit]
+Description=ATLAS//ICE kick requests: drop a banned attacker's sockets
+Documentation=https://github.com/canardu1/atlas-ice
+
+[Path]
+PathChanged=/var/lib/atlas-ice/kick-request.json
+Unit=atlas-ice-kick.service
+TriggerLimitIntervalSec=60
+TriggerLimitBurst=20
+
+[Install]
+WantedBy=multi-user.target

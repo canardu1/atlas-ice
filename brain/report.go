@@ -132,6 +132,7 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 	row("Unique IPs", float64(len(cur.IPs)), float64(len(prev.IPs)), num)
 	row("Time wasted", cur.Seconds, prev.Seconds, fmtDur)
 	row("Bans", float64(cur.Bans), float64(prev.Bans), num)
+	row("Sent to AbuseIPDB", float64(cur.Reports), float64(prev.Reports), num)
 	row("Shell sessions", float64(cur.Sessions), float64(prev.Sessions), num)
 	row("Decoy hits", float64(cur.decoyHits()), float64(prev.decoyHits()), num)
 
@@ -253,7 +254,7 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 	p("\n## AI attackers\n")
 	p("| Signal | This week | Previous |")
 	p("|---|---:|---:|")
-	for _, k := range []struct{ key, label string }{{"checkin", "Agent check-ins"}, {"burner", "Token burner steps"}, {"gatewaykey", "Bait AI key used"}, {"prompt", "Prompts on the free GPU"}, {"aiop", "AI at the keyboard"}} {
+	for _, k := range []struct{ key, label string }{{"checkin", "Agent check-ins"}, {"burner", "Token burner steps"}, {"gatewaykey", "Bait AI key used"}, {"prompt", "Prompts on the free GPU"}, {"aiop", "AI at the keyboard"}, {"human", "Humans at the keyboard"}} {
 		p("| %s | %d | %d |", k.label, cur.AI[k.key], prev.AI[k.key])
 	}
 

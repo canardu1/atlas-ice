@@ -35,6 +35,7 @@ type Week struct {
 	From        time.Time                  `json:"from"`
 	Conns       int                        `json:"conns"`
 	Bans        int                        `json:"bans"`
+	Reports     int                        `json:"reports"` // sent to AbuseIPDB
 	Sessions    int                        `json:"sessions"`
 	Seconds     float64                    `json:"seconds"`
 	IPs         map[string]bool            `json:"ips"`

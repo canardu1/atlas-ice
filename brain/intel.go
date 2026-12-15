@@ -363,6 +363,9 @@ func (b *brain) dossier(ip string) map[string]any {
 		"client": p.Client, "tags": tags, "timeline": tl, "banned": b.banned[ip] || b.pushed[ip],
 		"reported": p.Reported, "abuseScore": p.AbuseScore, "node": b.cfg.NodeName,
 		"intents": intentLabels(p.Intents)}
+	if len(p.HumanWhy) > 0 {
+		out["human"] = p.HumanWhy
+	}
 	if p.Family != "" {
 		for _, f := range b.families {
 			if f.Name == p.Family {
@@ -563,11 +566,12 @@ func (b *brain) report(ip string, auto bool) (int, error) {
 		p.Reported, p.AbuseScore = time.Now().UTC().Format(time.RFC3339), j.Data.Score
 	}
 	b.S.Reports++
+	b.wk.Reports++
 	how := "reported to AbuseIPDB"
 	if auto {
 		how = "reported to AbuseIPDB automatically"
 	}
-	b.event(3, ip, fmt.Sprintf("%s (confidence %d%%)", how, j.Data.Score))
+	b.eventK(3, ip, fmt.Sprintf("%s (confidence %d%%)", how, j.Data.Score), "report")
 	b.mu.Unlock()
 	log.Printf("reported %s to AbuseIPDB (score %d)", ip, j.Data.Score)
 	return j.Data.Score, nil
@@ -589,10 +593,16 @@ func ago(t time.Time) string {
 
 func (b *brain) intelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("/api/dossier", auth(func(w http.ResponseWriter, r *http.Request) {
+		ip := r.URL.Query().Get("ip")
 		b.mu.Lock()
-		d := b.dossier(r.URL.Query().Get("ip"))
-		j, _ := json.Marshal(d)
+		d := b.dossier(ip)
 		b.mu.Unlock()
+		if d != nil { // ban status read live from CrowdSec, outside the lock (it may hit LAPI)
+			if cip := clean(ip); cip != "" {
+				d["ban"] = b.banState(cip)
+			}
+		}
+		j, _ := json.Marshal(d)
 		w.Header().Set("content-type", "application/json")
 		w.Header().Set("cache-control", "no-store")
 		if d == nil {
@@ -617,4 +627,5 @@ func (b *brain) intelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http
 		}
 		json.NewEncoder(w).Encode(map[string]any{"ok": true, "score": score})
 	}))
+	b.banRoutes(mux, auth)
 }

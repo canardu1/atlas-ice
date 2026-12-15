@@ -25,6 +25,7 @@ const (
 var settingsKeys = map[string]bool{
 	"AI_PROVIDER": true, "AI_MODEL": true, "ALLOWLIST": true, "BAN_AFTER_CMDS": true,
 	"SHELL_ADMIT_AFTER": true, "BAN_ON_SESSION_END": true, "LURE_BAN": true, "TARPIT_BAN": true,
+	"HUMAN_BAN": true, "SESSION_IDLE_MIN": true,
 	"PUBLIC_PAGE": true, "ABUSEIPDB_AUTO": true, "ABUSEIPDB_DAILY": true,
 	"OPEN_AI_SECRET_KEY": true, "ABUSEIPDB_KEY": true,
 	"BAIT_AWS_KEY_ID": true, "BAIT_AWS_SECRET": true, "BAIT_AI_KEY": true,

@@ -47,6 +47,7 @@ type Profile struct {
 	AbuseScore  int      `json:"abuseScore,omitempty"`
 	DockerProbe int      `json:"dockerProbe,omitempty"`
 	Intents     []string `json:"intents,omitempty"` // what it was after (intent.go)
+	HumanWhy    []string `json:"humanWhy,omitempty"`
 }
 
 type SpeciesStat struct {
@@ -419,9 +420,8 @@ func (b *brain) checkBoss(s *session) {
 		return
 	}
 	s.boss = true
+	b.markHuman(s, "pauses between commands like a person")
 	p := b.profile(s.ip)
-	p.Tags["human"] = true
-	b.reclassify(p)
 	b.game().Bosses++
 	b.toast("boss", "Boss encountered", fmt.Sprintf("A human is typing in the fake shell (%s)", orUnknown(p.Country)), 300)
 	b.addXP("bonus", 300)

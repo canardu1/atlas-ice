@@ -7,7 +7,7 @@ PURGE=0; [ "${1:-}" = "--purge" ] && PURGE=1
 DOMAIN="$(grep -E '^DASH_DOMAIN=' /etc/atlas-ice/atlas-ice.env 2>/dev/null | cut -d= -f2-)"
 BAITD="$(grep -E '^BAIT_DOMAINS=' /etc/atlas-ice/atlas-ice.env 2>/dev/null | cut -d= -f2-)"
 
-for u in atlas-ice-settings.path atlas-ice-update.timer atlas-ice-sync.timer atlas-ice-brain atlas-ice-shell atlas-ice-tarpit atlas-ice-lures; do
+for u in atlas-ice-settings.path atlas-ice-kick.path atlas-ice-update.timer atlas-ice-sync.timer atlas-ice-brain atlas-ice-shell atlas-ice-tarpit atlas-ice-lures; do
   systemctl disable --now "$u" >/dev/null 2>&1 || true
 done
 rm -f /etc/systemd/system/atlas-ice-*.service /etc/systemd/system/atlas-ice-*.timer /etc/systemd/system/atlas-ice-*.path

@@ -195,7 +195,7 @@ Opened without a backend, for example as a static file, the page runs in demo mo
 
 The page behaves like a console: each section draws its frame and decodes its title the first time you scroll to it, the botnet family graphs build themselves node by node and pulse now and then, numbers glitch when they change, a ban sends a red wave across the screen and a boss shakes it. With *reduce motion* turned on in the system, all of this is off and everything shows at once.
 
-**Fake shell, live.** The fake shell sits next to the globe. When someone is inside, the panel shows **● LIVE** and one tab per attacker: IP, country, SSH client, time inside, and each command with its answer as it happens. Scanners that send one command per connection (`ssh host 'cmd'`) appear as one tab per IP, marked *one-off*, until they go quiet for 2 minutes. When nobody is inside, the panel replays the last session and says whose it was, how long ago, and whether that IP is banned. When a new attacker gets in, the panel flashes once and the browser tab title starts with **● LIVE**, so you notice it from another tab; this happens once per IP and at most once a minute. Click an IP to open its dossier. The public page gets an anonymized copy (see [Public showcase](#public-showcase)). With *reduce motion* turned on in the system, there are no flashes, counters or animated replays.
+**Fake shell, live.** The fake shell sits next to the globe. When someone is inside, the panel shows **● LIVE** and one tab per attacker: IP, country, SSH client, time inside, and each command with its answer as it happens. A session quiet for more than 5 minutes is marked *inactive* and does not count in "inside"; a session whose TCP connection is already gone is closed as *connection lost* and one that stays idle past `SESSION_IDLE_MIN` minutes is closed too, so nobody stays "inside" for hours on a dead connection. Scanners that send one command per connection (`ssh host 'cmd'`) appear as one tab per IP, marked *one-off*, until they go quiet for 2 minutes. When nobody is inside, the panel replays the last session and says whose it was, how long ago, and whether that IP is banned. When a session looks like a person typing — an interactive SSH client or human pauses between commands — the tab and the header say **HUMAN** and why. When a new attacker gets in, the panel flashes once and the browser tab title starts with **● LIVE**, so you notice it from another tab; this happens once per IP and at most once a minute. Click an IP to open its dossier. The public page gets an anonymized copy (see [Public showcase](#public-showcase)). With *reduce motion* turned on in the system, there are no flashes, counters or animated replays.
 
 **Settings.** **⚙ Settings** at the top of the private dashboard changes what you would otherwise set with `sudo atlas-ice reconfigure`: the AI provider, model and API key, the ban thresholds, the allowlist, AbuseIPDB, the canary tokens and the public page. Keys can be set, replaced or removed, but never read back. The brain runs unprivileged and cannot touch `/etc/atlas-ice`: it only writes a request that `atlas-ice-settings.path` hands to a root helper (`scripts/settings.py`). The helper accepts only those settings, checks every value, updates the config and restarts the services, which takes about a minute. The dashboard password, ports, domain and decoy list stay at the terminal.
 
@@ -294,7 +294,10 @@ Click any card, any line of the live feed or any family member to open its **dos
 - its timeline, every event newest first;
 - every login it tried and every command it typed, in order;
 - the hosts and images it downloads from, and the other members of its family;
-- whether it is banned and whether it was reported.
+- whether it is banned — read live from CrowdSec, with the time left — and whether it was reported;
+- when it looks like a person, not a script, and why (interactive SSH client, pauses between commands).
+
+**Ban now** bans the IP through CrowdSec like the automatic bans do, with a duration you pick and the `atlas-ice/manual` scenario, so `cscli decisions list` tells dashboard bans from automatic ones; **Lift the ban** removes the decision. **Report + ban** does both in one click. Banning also closes the attacker's open sessions on the spot and asks a root helper (`atlas-ice-kick.path` + `scripts/kick.sh`) to drop its sockets with `ss -K`, since the brain itself is unprivileged.
 
 **Print / save as PDF** gives a clean black-on-white page, and **Copy as text** gives the same in plain text, to attach to an abuse report to its provider or to the police. The dossier is private: the public page never opens it.
 
@@ -307,6 +310,8 @@ Click any card, any line of the live feed or any family member to open its **dos
 1. Create a free account and an API key at abuseipdb.com.
 2. Run `sudo atlas-ice reconfigure` and paste the key when asked. It is kept in `/etc/atlas-ice/secrets.env`.
 3. Open a dossier and press **Report to AbuseIPDB**.
+
+Reporting is not banning: a report only tells AbuseIPDB, it does not block the address on your server (that is what **Ban now** does). In the feed, reports get their own green `[Report]` label — and `[Unban]`, `[Error]` have theirs — never mixed up with red `[Ban]` attacks. After every ban the brain checks the decision really exists in CrowdSec: if it does not, an `[Error]` event says so instead of a fake success.
 
 The brain picks the categories from what the attacker did (SSH brute force, hacking, exploited host, web app attack and so on) and writes the comment itself, for example *"Honeypot (ATLAS//ICE): SSH brute force (12 login attempts); 6 commands in a honeypot; tried to install a cryptominer."* The comment never names your server and never quotes what the attacker typed.
 
@@ -343,7 +348,7 @@ The reports hold attacker IPs and the passwords they tried: keep them private.
 
 ## Boss fights
 
-Scripts fire commands at a steady pace. People pause, think and change direction. When the brain sees that rhythm in the fake shell, a **boss** has arrived: an alarm sounds, the card becomes a legendary *Human Operator*, every command is worth double XP and the session is saved in the boss archive, where you can replay it.
+Scripts fire commands at a steady pace. People pause, think and change direction. When the brain sees that rhythm in the fake shell — or the SSH client is a human one like PuTTY — a **boss** has arrived: an alarm sounds, the card becomes a legendary *Human Operator*, every command is worth double XP and the session is saved in the boss archive, where you can replay it. The live view and the dossier say **HUMAN** and why. By default humans are left playing so you can watch; `HUMAN_BAN=true` bans them on the spot instead.
 
 ![The boss alert](docs/images/boss-alert.png)
 
@@ -415,6 +420,8 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 |---------|---------|---------|
 | `BAN_AFTER_CMDS` | `6` | commands in the fake shell before a ban: per session, or per IP over all connections for one-off commands (`ssh host cmd`) |
 | `BAN_ON_SESSION_END` | `true` | ban when a fake-shell session with commands ends |
+| `HUMAN_BAN` | `false` | ban a human driving the fake shell as soon as it is spotted; `false` lets it play so you can watch |
+| `SESSION_IDLE_MIN` | `15` | close a fake-shell session that has been idle this many minutes (like an sshd `ClientAlive` timeout) |
 | `BAN_DURATION` | `24h` | how long the brain's bans last |
 | `GEO` | `ip-api` | geolocation for the globe (`off` to disable); ip-api.com is free for non-commercial use |
 | `HOME_LAT` / `HOME_LON` | `43.46` / `11.88` | where your server sits on the globe |

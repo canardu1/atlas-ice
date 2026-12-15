@@ -13,17 +13,21 @@ import (
 const liveQuiet = 2 * time.Minute
 
 type LiveSession struct {
-	ID      string   `json:"id"`
-	IP      string   `json:"ip"`
-	Country string   `json:"country"`
-	CC      string   `json:"cc"`
-	Client  string   `json:"client,omitempty"`
-	Start   string   `json:"start"`
-	Last    string   `json:"last"`
-	Cmds    []Cmd    `json:"cmds"`
-	OneOff  bool     `json:"oneOff,omitempty"`
-	Intents []string `json:"intents"`
-	Proto   string   `json:"proto,omitempty"`
+	ID       string   `json:"id"`
+	IP       string   `json:"ip"`
+	Country  string   `json:"country"`
+	CC       string   `json:"cc"`
+	Client   string   `json:"client,omitempty"`
+	Start    string   `json:"start"`
+	Last     string   `json:"last"`
+	Cmds     []Cmd    `json:"cmds"`
+	OneOff   bool     `json:"oneOff,omitempty"`
+	Intents  []string `json:"intents"`
+	Proto    string   `json:"proto,omitempty"`
+	Idle     bool     `json:"idle,omitempty"`     // quiet for a while: not counted in "inside"
+	Human    bool     `json:"human,omitempty"`    // looks like a person, not a bot
+	HumanWhy []string `json:"humanWhy,omitempty"` // why we think so
+	Ban      *banStat `json:"ban,omitempty"`
 }
 
 type ReplayInfo struct {
@@ -82,6 +86,7 @@ func (b *brain) clientOf(ip, seen string) string {
 // liveView lists the sessions open now, oldest first. Call with b.mu held.
 func (b *brain) liveView() []LiveSession {
 	out := []LiveSession{}
+	now := time.Now()
 	for id, s := range b.sessions {
 		if s.oneOff {
 			continue
@@ -92,7 +97,10 @@ func (b *brain) liveView() []LiveSession {
 			last = s.times[n-1]
 		}
 		out = append(out, LiveSession{ID: id, IP: s.ip, Country: c, CC: cc, Client: b.clientOf(s.ip, s.client),
-			Start: s.start.UTC().Format(time.RFC3339), Last: last.UTC().Format(time.RFC3339), Cmds: lastN(s.cmds, liveCmds), Intents: intentsOfCmds(s.cmds), Proto: s.proto})
+			Start: s.start.UTC().Format(time.RFC3339), Last: last.UTC().Format(time.RFC3339), Cmds: lastN(s.cmds, liveCmds),
+			Intents: intentsOfCmds(s.cmds), Proto: s.proto,
+			Idle: now.Sub(last) > liveIdleMark, Human: s.boss || len(s.humanWhy) > 0, HumanWhy: s.humanWhy,
+			Ban: b.liveBan(s.ip)})
 	}
 	for ip, d := range b.direct {
 		if len(d.cmds) == 0 {
@@ -100,7 +108,7 @@ func (b *brain) liveView() []LiveSession {
 		}
 		c, cc := b.where(ip)
 		out = append(out, LiveSession{ID: "oneoff-" + ip, IP: ip, Country: c, CC: cc, Client: b.clientOf(ip, d.client),
-			Start: d.first.UTC().Format(time.RFC3339), Last: d.last.UTC().Format(time.RFC3339), Cmds: lastN(d.cmds, liveCmds), OneOff: true, Intents: intentsOfCmds(d.cmds)})
+			Start: d.first.UTC().Format(time.RFC3339), Last: d.last.UTC().Format(time.RFC3339), Cmds: lastN(d.cmds, liveCmds), OneOff: true, Intents: intentsOfCmds(d.cmds), Ban: b.liveBan(ip)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Start < out[j].Start })
 	return out

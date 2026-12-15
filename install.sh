@@ -11,6 +11,7 @@
 # Settings can also be passed as environment variables (sudo -E or VAR=x before bash):
 #   TARPIT_PORT SHELL_PORT SHELL_ADMIT_AFTER ALLOWLIST DASH_DOMAIN NODE_NAME AUTO_UPDATE QUICKSAND TARPIT_BAN
 #   LURES (comma list of maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker or none) BAIT_DOMAINS LURE_BAN
+#   HUMAN_BAN (true|false: ban humans on sight instead of letting them play) SESSION_IDLE_MIN (idle shell timeout)
 #   ABUSEIPDB_KEY (optional) ABUSEIPDB_AUTO (true|false)
 #   AI_PROVIDER (deepseek|openai|ollama|none) AI_MODEL OPEN_AI_SECRET_KEY (API key) OLLAMA_INSTALL (yes|no)
 set -Eeuo pipefail
@@ -262,6 +263,7 @@ REPORT_TOKEN="$(getv REPORT_TOKEN "$SECRETS")"  # made by `atlas-ice report-toke
 HOME_LAT="$(getv HOME_LAT "$CONF")"; HOME_LON="$(getv HOME_LON "$CONF")"
 BAN_DURATION="$(getv BAN_DURATION "$CONF")"; BAN_AFTER_CMDS="$(getv BAN_AFTER_CMDS "$CONF")"
 BAN_ON_SESSION_END="$(getv BAN_ON_SESSION_END "$CONF")"; GEO="$(getv GEO "$CONF")"
+HUMAN_BAN="$(getv HUMAN_BAN "$CONF")"; SESSION_IDLE_MIN="$(getv SESSION_IDLE_MIN "$CONF")"
 
 # ---------------------------------------------------------------- CrowdSec
 if ! command -v cscli >/dev/null; then
@@ -440,6 +442,8 @@ HOME_LON=${HOME_LON:-11.88}
 BAN_DURATION=${BAN_DURATION:-24h}
 BAN_AFTER_CMDS=${BAN_AFTER_CMDS:-6}
 BAN_ON_SESSION_END=${BAN_ON_SESSION_END:-true}
+HUMAN_BAN=${HUMAN_BAN:-false}
+SESSION_IDLE_MIN=${SESSION_IDLE_MIN:-15}
 GEO=${GEO:-ip-api}
 CS_URL=$CS_URL
 ATLAS_REPO=$REPO
@@ -484,6 +488,8 @@ if command -v python3 >/dev/null; then
 else
   warn "python3 is missing: the dashboard Settings panel stays read-only (apt-get install python3)."
 fi
+# Socket kick: when an IP is banned the root helper closes its sockets with `ss -K`
+systemctl enable --now atlas-ice-kick.path >/dev/null 2>&1 || warn "Socket kick for banned IPs is off: check 'systemctl status atlas-ice-kick.path'."
 if [ "$AUTO_UPDATE" = "true" ]; then
   systemctl enable --now atlas-ice-update.timer >/dev/null 2>&1
 else
