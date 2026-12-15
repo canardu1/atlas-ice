@@ -1,0 +1,133 @@
+{
+  "comment": "ATLAS//ICE fake machine profile: the ONE identity every lure answers with (fake shell, Docker API, Elasticsearch, Redis, Ollama, Bitcoin Core, mail and FTP banners, the AI-shell prompt and Galah). scripts/gen-machine.py turns this into config/beelzebub/ssh-recon.yaml, config/beelzebub/ssh-facts.txt and lures/machine_gen.go. Edit only here, then run the generator and commit all three outputs.",
+
+  "hostname": "backup-office",
+  "fqdn": "backup-office.office.lan",
+  "server_name": "backup-office",
+  "ssh_banner": "OpenSSH_8.9p1 Ubuntu-3ubuntu0.10",
+  "shell_user": "root",
+  "home": "/root",
+  "prompt": "root@backup-office",
+
+  "os": {
+    "pretty": "Ubuntu 22.04.3 LTS",
+    "id": "ubuntu",
+    "version_id": "22.04",
+    "codename": "jammy",
+    "debian_version": "bookworm/sid",
+    "home_url": "https://www.ubuntu.com/",
+    "support_url": "https://help.ubuntu.com/",
+    "bug_report_url": "https://bugs.launchpad.net/ubuntu/",
+    "privacy_policy_url": "https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+  },
+
+  "kernel": {
+    "release": "5.15.0-91-generic",
+    "version": "#101-Ubuntu SMP Tue Nov 14 13:30:43 UTC 2023",
+    "gcc": "gcc (Ubuntu 11.4.0-1ubuntu1~22.04) 11.4.0, GNU ld (GNU Binutils for Ubuntu) 2.38",
+    "buildhost": "buildd@lcy02-amd64-040",
+    "cgroup": "0::/user.slice/user-0.slice/session-1047.scope"
+  },
+
+  "dmi": {
+    "sys_vendor": "Supermicro",
+    "product_name": "SYS-620U-TNR",
+    "product_version": "0123456789",
+    "product_serial": "S214580X3B01427",
+    "board_vendor": "Supermicro",
+    "board_name": "X12DPU-6",
+    "board_version": "1.02",
+    "board_serial": "BM235S4A10429",
+    "bios_vendor": "American Megatrends International, LLC.",
+    "bios_version": "2.5",
+    "bios_date": "05/24/2023",
+    "chassis_type": "23",
+    "chassis_serial": "C231BAE24A00321"
+  },
+
+  "cpu": {
+    "vendor_id": "GenuineIntel",
+    "family": 6,
+    "model": 106,
+    "model_name": "Intel(R) Xeon(R) Gold 6326 CPU @ 2.90GHz",
+    "stepping": 6,
+    "microcode": "0xd0003a5",
+    "mhz": "2900.000",
+    "cache_kb": 24576,
+    "sockets": 2,
+    "cores_per_socket": 16,
+    "threads_per_core": 2,
+    "flags": "fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf pni pclmulqdq dtes64 monitor ds_cpl vmx smx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid dca sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb cat_l2 cdp_l2 ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow vnmi flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid cqm rdt_a avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb intel_pt avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves cqm_llc cqm_occup_llc cqm_mbm_total cqm_mbm_local split_lock_detect wbnoinvd dtherm ida arat pln pts hwp hwp_act_window hwp_epp hwp_pkg_req avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg tme avx512_vpopcntdq la57 rdpid bus_lock_detect cldemote movdiri movdir64b enqcmd fsrm md_clear serialize tsxldtrk pconfig arch_lbr amx_bf16 avx512_fp16 amx_tile amx_int8 flush_l1d arch_capabilities",
+    "bugs": "spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb",
+    "bogomips": "5800.00",
+    "cpuid_level": 27,
+    "address_sizes": "46 bits physical, 48 bits virtual",
+    "numa_nodes": 2
+  },
+
+  "memory": {
+    "total_kb": 264241152,
+    "free_kb": 201331712,
+    "avail_kb": 243089408,
+    "buffers_kb": 1568768,
+    "cached_kb": 30408704,
+    "swap_kb": 8388608,
+    "swap_free_kb": 8388608
+  },
+
+  "gpus": [
+    {"model": "NVIDIA A100-SXM4-80GB", "bus": "00000000:81:00.0", "uuid": "GPU-5f8e2b1c-93d4-4a7b-c812-9e0a54d21b03", "serial": "1647423011428", "vbios": "92.00.45.00.03", "mem_mb": 81920, "temp_c": 29, "power_w": "58.40", "power_cap_w": "400.00", "pcie_gen": "4", "pcie_width": "x16"},
+    {"model": "NVIDIA A100-SXM4-80GB", "bus": "00000000:C1:00.0", "uuid": "GPU-b02d7e51-40c8-49f1-a376-5c9d0f3e8a71", "serial": "1647423011379", "vbios": "92.00.45.00.03", "mem_mb": 81920, "temp_c": 28, "power_w": "61.22", "power_cap_w": "400.00", "pcie_gen": "4", "pcie_width": "x16"}
+  ],
+  "nvidia_driver": "535.129.03",
+  "cuda": "12.2",
+  "nvcc": "Cuda compilation tools, release 12.2, V12.2.140\nBuild cuda_12.2.r12.2/compiler.33191640_0",
+
+  "net": {
+    "public_ip": "185.220.101.4",
+    "public_prefix": 24,
+    "public_gw": "185.220.101.1",
+    "wan_if": "eno1",
+    "wan_mac": "ac:1f:6b:8c:2d:4e",
+    "lan_if": "eno2",
+    "lan_ip": "10.20.4.15",
+    "lan_prefix": 16,
+    "lan_gw": "10.20.0.1",
+    "lan_mac": "ac:1f:6b:8c:2d:4f",
+    "dns": ["10.20.0.53", "1.1.1.1"],
+    "isp_as": "AS60068",
+    "isp_org": "Datacamp Limited",
+    "city": "Frankfurt am Main",
+    "region": "Hesse",
+    "country": "DE",
+    "loc": "50.1109,8.6821",
+    "postal": "60313",
+    "timezone": "Europe/Berlin",
+    "ptr": "unn-185-220-101-4.datapacket.com",
+    "admin_subnet": "10.20.0.0/16"
+  },
+
+  "boot_age_seconds": 4073000,
+
+  "loadavg": ["0.08", "0.05", "0.02"],
+
+  "bitcoin": {
+    "comment": "the bait wallet: the RPC decoy on :8332, bitcoin-cli in the shell and /root/.bitcoin all tell this one story",
+    "version": "27.0.0",
+    "version_num": 270000,
+    "subversion": "/Satoshi:27.0.0/",
+    "protocol": 70016,
+    "rpc_user": "backup",
+    "rpc_password": "Bk0ff1ce!Bitco1n",
+    "balance_btc": "4.73102885",
+    "address": "bc1qx4t3s0ff1c3m4rs0v3r4tl4s1c3k3yd4t4",
+    "blocks": 874213
+  },
+
+  "logins": [
+    {"user": "admin", "tty": "pts/0", "from": "10.20.6.41", "day": "Mon", "date": "Dec  8", "time": "18:02", "until": "19:44"},
+    {"user": "backup", "tty": "pts/1", "from": "10.20.0.12", "day": "Tue", "date": "Dec  9", "time": "03:00", "until": "03:21"},
+    {"user": "admin", "tty": "pts/0", "from": "10.20.6.41", "day": "Thu", "date": "Dec 11", "time": "09:15", "until": "11:38"},
+    {"user": "root", "tty": "pts/2", "from": "10.20.8.7", "day": "Sat", "date": "Dec 13", "time": "22:51", "until": "22:53"}
+  ]
+}

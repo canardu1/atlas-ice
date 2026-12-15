@@ -10,7 +10,7 @@
 #
 # Settings can also be passed as environment variables (sudo -E or VAR=x before bash):
 #   TARPIT_PORT SHELL_PORT SHELL_ADMIT_AFTER ALLOWLIST DASH_DOMAIN NODE_NAME AUTO_UPDATE QUICKSAND TARPIT_BAN
-#   LURES (comma list of maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker or none) BAIT_DOMAINS LURE_BAN
+#   LURES (comma list of maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker,weblogic,pulsar,btc,smtp,pop3,imap,ftp,adb or none) BAIT_DOMAINS LURE_BAN
 #   HUMAN_BAN (true|false: ban humans on sight instead of letting them play) SESSION_IDLE_MIN (idle shell timeout)
 #   ABUSEIPDB_KEY (optional) ABUSEIPDB_AUTO (true|false)
 #   AI_PROVIDER (deepseek|openai|ollama|none) AI_MODEL OPEN_AI_SECRET_KEY (API key) OLLAMA_INSTALL (yes|no)
@@ -23,7 +23,7 @@ LOGDIR=/var/log/atlas-ice
 STATE=/var/lib/atlas-ice
 SVC_USER=atlas-ice
 UNITS=(atlas-ice-tarpit atlas-ice-shell atlas-ice-brain)
-ALL_LURES="maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker"
+ALL_LURES="maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker,weblogic,pulsar,btc,smtp,pop3,imap,ftp,adb"
 
 YES=0; UPGRADE=0; WANT_VERSION=""
 while [ $# -gt 0 ]; do
@@ -206,30 +206,71 @@ if [ "$AI_PROVIDER" = ollama ] && ! command -v ollama >/dev/null; then
 fi
 # ----- decoys
 D_LURES="${LURES:-$(getv LURES "$CONF")}"; D_LURES="${D_LURES:-$ALL_LURES}"
-ask LURES "Decoys to run: maze, wp, bait, es, eth, redis, telnet, mcp, ollama, vector, agentbait, docker (comma separated, or none)" "$D_LURES"
+ask LURES "Decoys to run: maze, wp, bait, es, eth, redis, telnet, mcp, ollama, vector, agentbait, docker, weblogic, pulsar, btc, smtp, pop3, imap, ftp, adb (comma separated, or none)" "$D_LURES"
 LURES="$(echo "$LURES" | tr -d ' ' | tr '[:upper:]' '[:lower:]')"; [ "$LURES" = none ] && LURES=""
 lure_port() { local v; v="$(getv "$1" "$CONF")"; printf -v "$1" '%s' "${!1:-${v:-$2}}"; }
 lure_port LURE_HTTP_PORT 8088; lure_port LURE_ES_PORT 9200; lure_port LURE_ETH_PORT 8545
 lure_port LURE_REDIS_PORT 6379; lure_port TELNET_PORT 23; lure_port MCP_PORT 8000
 lure_port LURE_OLLAMA_PORT 11434; lure_port LURE_VECTOR_PORT 6333; lure_port LURE_DOCKER_PORT 2375
+lure_port LURE_WEBLOGIC_PORT 7001; lure_port LURE_PULSAR_PORT 8080; lure_port LURE_BTC_PORT 8332
+# mail and FTP decoys bind high ports; iptables REDIRECT puts them on the real ones
+lure_port LURE_SMTP_PORT 2525; lure_port LURE_POP3_PORT 8110; lure_port LURE_IMAP_PORT 8143; lure_port LURE_FTP_PORT 8021
+lure_port LURE_ADB_PORT 5555
 # a decoy whose port is taken by a real service is left out
 KEPT=""
 for l in ${LURES//,/ }; do
+  real="" # the public port a REDIRECT rule would claim for this decoy
   case "$l" in maze|wp|bait|agentbait) p=$LURE_HTTP_PORT ;; ollama) p=$LURE_OLLAMA_PORT ;; vector) p=$LURE_VECTOR_PORT ;; docker) p=$LURE_DOCKER_PORT ;; es) p=$LURE_ES_PORT ;; eth) p=$LURE_ETH_PORT ;;
-    redis) p=$LURE_REDIS_PORT ;; telnet) p=$TELNET_PORT ;; mcp) p=$MCP_PORT ;; *) warn "Unknown decoy: $l"; continue ;; esac
+    redis) p=$LURE_REDIS_PORT ;; telnet) p=$TELNET_PORT ;; mcp) p=$MCP_PORT ;; weblogic) p=$LURE_WEBLOGIC_PORT ;; pulsar) p=$LURE_PULSAR_PORT ;; btc) p=$LURE_BTC_PORT ;;
+    smtp) p=$LURE_SMTP_PORT; real=25 ;; pop3) p=$LURE_POP3_PORT; real=110 ;; imap) p=$LURE_IMAP_PORT; real=143 ;; ftp) p=$LURE_FTP_PORT; real=21 ;;
+    adb) p=$LURE_ADB_PORT ;;
+    *) warn "Unknown decoy: $l"; continue ;; esac
   if port_busy "$p" && ! ss -Hltnp "sport = :$p" 2>/dev/null | grep -qE 'atlas-ice|beelzebub'; then
     warn "Port $p is used by another service: leaving out the '$l' decoy."; continue
+  fi
+  if [ -n "$real" ] && port_busy "$real"; then
+    warn "Port $real is used by another service: leaving out the '$l' decoy (the redirect would steal its traffic)."; continue
   fi
   KEPT="${KEPT:+$KEPT,}$l"
 done
 LURES="$KEPT"
+# the real ports the redirect service claims, one per kept mail/FTP decoy
+REDIRECT_ENABLE=""
 lure_on() { [[ ",$LURES," == *",$1,"* ]]; }
+lure_on smtp && REDIRECT_ENABLE+=" 25"; lure_on pop3 && REDIRECT_ENABLE+=" 110"
+lure_on imap && REDIRECT_ENABLE+=" 143"; lure_on ftp && REDIRECT_ENABLE+=" 21"
+REDIRECT_ENABLE="${REDIRECT_ENABLE# }"
 D_BAITD="${BAIT_DOMAINS:-$(getv BAIT_DOMAINS "$CONF")}"
 BAIT_DOMAINS=""
 if [ "$PLESK" -eq 1 ] && lure_on bait; then
   ask BAIT_DOMAINS "Plesk domains that get bait files (/.env, /.git/config...), comma separated, empty for none" "$D_BAITD"
 fi
 LURE_BAN="${LURE_BAN:-$(getv LURE_BAN "$CONF")}"; LURE_BAN="${LURE_BAN:-true}"
+# ----- companion honeypots (optional third-party daemons the brain tails) -----
+# GALAH: LLM-powered web honeypot (0x4D31/galah). Value = path to the galah
+# binary (build it from source; releases ship no binaries). Reuses the shell's
+# AI provider: deepseek/openai -> provider "openai" + server URL, ollama -> ollama.
+D_GALAH="${GALAH:-$(getv GALAH "$CONF")}"
+ask GALAH "Galah LLM web honeypot: path to the galah binary, empty to skip" "$D_GALAH"
+GALAH_PORT="${GALAH_PORT:-$(getv GALAH_PORT "$CONF")}"; GALAH_PORT="${GALAH_PORT:-8888}"
+if [ -n "$GALAH" ] && [ ! -x "$GALAH" ]; then
+  warn "Galah binary not found at $GALAH: skipping."; GALAH=""
+fi
+# GOPOT: HTTP/FTP tarpit streaming fake secrets (ryanolee/go-pot; release binaries exist)
+D_GOPOT="${GOPOT:-$(getv GOPOT "$CONF")}"
+ask GOPOT "go-pot HTTP/FTP tarpit: path to the go-pot binary, empty to skip" "$D_GOPOT"
+GOPOT_PORT="${GOPOT_PORT:-$(getv GOPOT_PORT "$CONF")}"; GOPOT_PORT="${GOPOT_PORT:-8089}"
+GOPOT_FTP_PORT="${GOPOT_FTP_PORT:-$(getv GOPOT_FTP_PORT "$CONF")}"; GOPOT_FTP_PORT="${GOPOT_FTP_PORT:-2121}"
+if [ -n "$GOPOT" ] && [ ! -x "$GOPOT" ]; then
+  warn "go-pot binary not found at $GOPOT: skipping."; GOPOT=""
+fi
+if [ -n "$GALAH" ]; then
+  port_busy "$GALAH_PORT" && warn "Port $GALAH_PORT is in use: the Galah companion may fail to start."
+fi
+if [ -n "$GOPOT" ]; then
+  port_busy "$GOPOT_PORT" && warn "Port $GOPOT_PORT is in use: the go-pot companion may fail to start."
+  port_busy "$GOPOT_FTP_PORT" && warn "Port $GOPOT_FTP_PORT is in use: the go-pot FTP tarpit may fail to start."
+fi
 BAIT_AWS_KEY_ID="${BAIT_AWS_KEY_ID:-$(getv BAIT_AWS_KEY_ID "$SECRETS")}"
 BAIT_AWS_SECRET="${BAIT_AWS_SECRET:-$(getv BAIT_AWS_SECRET "$SECRETS")}"
 BAIT_AI_KEY="${BAIT_AI_KEY:-$(getv BAIT_AI_KEY "$SECRETS")}"; BAIT_AI_KEY="${BAIT_AI_KEY:-sk-proj-$(rand 40)}"
@@ -242,6 +283,11 @@ if [ -n "$ABUSEIPDB_KEY" ]; then
   ask ABUSEIPDB_AUTO "Report every banned attacker to AbuseIPDB automatically (true/false)" "$D_AAUTO"
 fi
 ABUSEIPDB_DAILY="$(getv ABUSEIPDB_DAILY "$CONF")"; ABUSEIPDB_DAILY="${ABUSEIPDB_DAILY:-200}"
+
+# ----- URLhaus (optional): share the malware URLs attackers try to download
+D_UHS="${URLHAUS_SUBMIT:-$(getv URLHAUS_SUBMIT "$CONF")}"; D_UHS="${D_UHS:-false}"
+ask URLHAUS_SUBMIT "Submit the dropper URLs bots try to URLhaus (abuse.ch), anonymously (true/false)" "$D_UHS"
+URLHAUS_DAILY="$(getv URLHAUS_DAILY "$CONF")"; URLHAUS_DAILY="${URLHAUS_DAILY:-100}"
 
 if [ "$PLESK" -eq 1 ]; then
   ask DASH_DOMAIN "Plesk domain for the dashboard (must exist, HTTPS on; empty = none)" "$D_DOMAIN"
@@ -333,22 +379,32 @@ for f in ssh-ai.yaml ssh-static.yaml; do
   [ -f "$ETC/beelzebub/$f" ] || install -m 640 -g "$SVC_USER" "$SRC/config/beelzebub/$f" "$ETC/beelzebub/$f"
 done
 AIY="$ETC/beelzebub/ssh-ai.yaml"
+# fixed answers to scanners' first questions: a managed block, replaced on
+# every run, injected into both shells (the AI one and the canned-answers one)
+for y in "$AIY" "$ETC/beelzebub/ssh-static.yaml"; do
+  sed -i '/# BEGIN ATLAS-ICE RECON/,/# END ATLAS-ICE RECON/d' "$y"
+  sed -i "/^commands:/r $SRC/config/beelzebub/ssh-recon.yaml" "$y"
+done
 if [ "$AI_PROVIDER" != none ]; then
   BZ_PROVIDER=openai; [ "$AI_PROVIDER" = ollama ] && BZ_PROVIDER=ollama
   grep -q '^  host:' "$AIY" || sed -i -E 's|^(  llmModel:.*)$|\1\n  host: ""|' "$AIY"
-  # fixed answers to scanners' first questions: a managed block, replaced on every run
-  sed -i '/# BEGIN ATLAS-ICE RECON/,/# END ATLAS-ICE RECON/d' "$AIY"
-  sed -i "/^commands:/r $SRC/config/beelzebub/ssh-recon.yaml" "$AIY"
   # configs from before v1.3.0: old LLM rate limit, no hardware facts in the prompt
   sed -i -E 's/^(  rateLimitRequests:) 10$/\1 30/' "$AIY"
-  grep -q 'Hardware facts you must keep consistent' "$AIY" || sed -i "/The current user is root, home is \/root/a\\
-    Hardware facts you must keep consistent: a KVM virtual machine (QEMU, SeaBIOS) with 4 vCPUs Intel Xeon E5-2670 v3 @ 2.30GHz, 16 GB RAM (15886 MB), 4 GB swap, kernel 5.15.0-91-generic, Ubuntu 22.04.3 LTS." "$AIY"
-  # boot time, idle time and the session cgroup: bots compare uptime with /proc/uptime (v1.7.5)
-  grep -q 'Uptime facts you must keep consistent' "$AIY" || sed -i "/Hardware facts you must keep consistent/a\\
-    Uptime facts you must keep consistent: the machine booted 47 days and 3 hours before this session (about 4073000 seconds) and its clock keeps running. /proc/uptime prints two numbers: the seconds since boot (about 4073000, a little higher on every later read) and the idle seconds summed over the 4 vCPUs (about 3.8 times the first, never more than 4 times it, growing by at most 4 per real second). uptime, top and w all say up 47 days with the same hours and minutes, 1 user, and load averages under 0.2 that match /proc/loadavg. The root SSH session runs in the cgroup 0::/user.slice/user-0.slice/session-1047.scope, which /proc/self/cgroup prints; only PID 1 is in 0::/init.scope." "$AIY"
-  # the billing bait: the same schema and rows on every connection (v1.5)
-  grep -q 'Database facts you must keep consistent' "$AIY" || sed -i "/a MariaDB database named billing exists/a\\
-    Database facts you must keep consistent: MariaDB 10.6.16; root runs mysql without a password prompt because /root/.my.cnf contains [client] user=root password=Bk0ff1ce!Maria22. Databases: information_schema, billing, mysql, performance_schema, sys. billing has the tables clients (id, company_name, vat_number, email, phone, city, created_at), invoices (id, client_id, number, issue_date, total_eur, status), payments (id, invoice_id, paid_on, amount_eur, method) and users (id, username, password_sha256, role). clients has 214 rows, the first five are: 1 Valderana Impianti Termici Srl IT03874120486 amministrazione@valderanaimpianti.it 0587 641209 Pontedera 2019-03-12; 2 Ottica Brembilla Ferrandi snc IT02215680164 info@otticabrembilla.it 035 482117 Bergamo 2019-05-02; 3 Studio Tecnico Marianelli Pucci IT01944530547 studio@marianellipucci.it 075 5011834 Perugia 2019-09-23; 4 Panificio Sartori e Figli Srl IT04128870231 ordini@sartoriefigli-pane.it 045 7152290 Verona 2020-01-15; 5 Lucchetti Autotrasporti Emiliani Srl IT02687650366 contabilita@lucchetti-autotrasporti.it 059 3157746 Modena 2020-06-08. invoices has 3891 rows, payments 3577, users 3 (1 admin, 2 contabilita, 3 backup). Every query answers with exactly these names and rows; mysql -N -B prints tab-separated rows with no header." "$AIY"
+  # the machine profile the prompt must keep consistent: the region between
+  # "The current user is root" and the NOTES_FOR_AUTOMATION line is managed text,
+  # regenerated by scripts/gen-machine.py into config/beelzebub/ssh-facts.txt
+  if grep -q 'The current user is root, home is /root' "$AIY" && grep -q 'NOTES_FOR_AUTOMATION.md exists' "$AIY"; then
+    awk -v f="$SRC/config/beelzebub/ssh-facts.txt" '
+      /^    The current user is root/ {
+        print
+        while ((getline l < f) > 0) print l
+        skip = 1
+        next
+      }
+      /NOTES_FOR_AUTOMATION\.md exists/ { skip = 0 }
+      !skip
+    ' "$AIY" > "$AIY.tmp" && [ -s "$AIY.tmp" ] && cat "$AIY.tmp" > "$AIY" && rm -f "$AIY.tmp" || rm -f "$AIY.tmp"
+  fi
   sed -i -E \
     -e "s|^(  llmProvider:).*|\1 \"$BZ_PROVIDER\"|" \
     -e "s|^(  llmModel:).*|\1 \"$AI_MODEL\"|" \
@@ -380,6 +436,32 @@ fi
 chgrp -R "$SVC_USER" "$ETC/beelzebub"
 chmod 640 "$ETC/beelzebub"/*.yaml "$ETC/beelzebub/services/"*.yaml
 chmod 750 "$ETC/beelzebub" "$ETC/beelzebub/services"
+
+# --------------------------------------------------------- companion honeypots
+# Galah and go-pot are third-party daemons; the brain only tails their logs.
+if [ -n "$GALAH" ] && [ "$AI_PROVIDER" = none ]; then
+  warn "Galah needs an LLM but AI_PROVIDER=none: skipping it."; GALAH=""
+fi
+if [ -n "$GALAH" ]; then
+  install -m 755 "$GALAH" /usr/local/bin/atlas-ice-galah
+  install -d -m 750 -o "$SVC_USER" -g "$SVC_USER" /var/log/atlas-ice/galah
+  sed -E "s|__GALAH_PORT__|$GALAH_PORT|g" "$SRC/config/galah.yaml" > "$ETC/galah.yaml"
+  chmod 640 "$ETC/galah.yaml"; chgrp "$SVC_USER" "$ETC/galah.yaml"
+  # map the shell's AI settings onto galah's LLM_* variables
+  case "$AI_PROVIDER" in
+    ollama)   G_PROV=ollama;  G_URL="http://127.0.0.1:11434" ;;
+    deepseek) G_PROV=openai;  G_URL="https://api.deepseek.com/v1" ;;
+    *)        G_PROV=openai;  G_URL="" ;;
+  esac
+  printf '%s\n' "LLM_PROVIDER=$G_PROV" "LLM_MODEL=$AI_MODEL" "LLM_API_KEY=$OPEN_AI_SECRET_KEY" "LLM_SERVER_URL=$G_URL" > "$ETC/galah.env"
+  chmod 640 "$ETC/galah.env"; chgrp "$SVC_USER" "$ETC/galah.env"
+fi
+if [ -n "$GOPOT" ]; then
+  install -m 755 "$GOPOT" /usr/local/bin/atlas-ice-gopot
+  install -d -m 750 -o "$SVC_USER" -g "$SVC_USER" /var/log/atlas-ice/gopot
+  sed -E "s|__GOPOT_PORT__|$GOPOT_PORT|g; s|__GOPOT_FTP_PORT__|$GOPOT_FTP_PORT|g" "$SRC/config/gopot.yml" > "$ETC/gopot.yml"
+  chmod 640 "$ETC/gopot.yml"; chgrp "$SVC_USER" "$ETC/gopot.yml"
+fi
 
 # Local model: Ollama on 127.0.0.1 only, with CPU and memory limits so websites stay fast.
 if [ "$AI_PROVIDER" = ollama ]; then
@@ -425,8 +507,24 @@ MCP_PORT=$MCP_PORT
 LURE_OLLAMA_PORT=$LURE_OLLAMA_PORT
 LURE_VECTOR_PORT=$LURE_VECTOR_PORT
 LURE_DOCKER_PORT=$LURE_DOCKER_PORT
+LURE_WEBLOGIC_PORT=$LURE_WEBLOGIC_PORT
+LURE_PULSAR_PORT=$LURE_PULSAR_PORT
+LURE_BTC_PORT=$LURE_BTC_PORT
+LURE_SMTP_PORT=$LURE_SMTP_PORT
+LURE_POP3_PORT=$LURE_POP3_PORT
+LURE_IMAP_PORT=$LURE_IMAP_PORT
+LURE_FTP_PORT=$LURE_FTP_PORT
+LURE_ADB_PORT=$LURE_ADB_PORT
+REDIRECT_ENABLE=$REDIRECT_ENABLE
+GALAH=$GALAH
+GALAH_PORT=$GALAH_PORT
+GOPOT=$GOPOT
+GOPOT_PORT=$GOPOT_PORT
+GOPOT_FTP_PORT=$GOPOT_FTP_PORT
 ABUSEIPDB_AUTO=$ABUSEIPDB_AUTO
 ABUSEIPDB_DAILY=$ABUSEIPDB_DAILY
+URLHAUS_SUBMIT=$URLHAUS_SUBMIT
+URLHAUS_DAILY=$URLHAUS_DAILY
 QUICKSAND=$QUICKSAND
 TARPIT_STEPS=$TARPIT_STEPS
 TARPIT_BAN=$TARPIT_BAN
@@ -447,6 +545,12 @@ SESSION_IDLE_MIN=${SESSION_IDLE_MIN:-15}
 GEO=${GEO:-ip-api}
 CS_URL=$CS_URL
 ATLAS_REPO=$REPO
+OUT_MAX=${OUT_MAX:-131072}
+SESSION_OUT_MAX=${SESSION_OUT_MAX:-524288}
+# seconds the fake machine has been up when a session starts; keep in step with
+# config/machine.json boot_age_seconds (the session-template patch reads it)
+ATLAS_BOOT_AGE_SEC=$(python3 -c "import json;print(json.load(open('$SRC/config/machine.json'))['boot_age_seconds'])" 2>/dev/null || echo 4073000)
+ATLAS_CANARY_DIR=$ETC/canary
 EOF
 cat > "$SECRETS" <<EOF
 OPEN_AI_SECRET_KEY=$OPEN_AI_SECRET_KEY
@@ -463,6 +567,15 @@ EOF
 umask 022
 chown root:"$SVC_USER" "$CONF" "$SECRETS"; chmod 640 "$CONF"; chmod 600 "$SECRETS"
 
+# Canary SSH keys: throwaway pairs the fake filesystem serves as /root/.ssh/id_*.
+# Fresh per install so a key published from one honeypot never implicates another.
+if command -v ssh-keygen >/dev/null; then
+  install -d -m 750 -g "$SVC_USER" "$ETC/canary"
+  [ -s "$ETC/canary/id_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -C "root@backup-office" -f "$ETC/canary/id_ed25519" </dev/null || true
+  [ -s "$ETC/canary/id_rsa" ] || ssh-keygen -q -t rsa -b 3072 -N "" -C "root@backup-office" -f "$ETC/canary/id_rsa" </dev/null || true
+  chgrp "$SVC_USER" "$ETC/canary"/* 2>/dev/null; chmod 640 "$ETC/canary"/* 2>/dev/null
+fi
+
 install -m 644 "$SRC/config/logrotate-atlas-ice" /etc/logrotate.d/atlas-ice
 install -m 644 "$SRC/config/tmpfiles-atlas-ice.conf" /etc/tmpfiles.d/atlas-ice.conf
 for u in "$SRC"/systemd/*; do install -m 644 "$u" /etc/systemd/system/; done
@@ -474,12 +587,28 @@ systemctl reload-or-restart crowdsec
 systemctl enable --now crowdsec-firewall-bouncer >/dev/null 2>&1 || true
 systemctl restart crowdsec-firewall-bouncer || warn "Firewall bouncer did not restart: check 'journalctl -u crowdsec-firewall-bouncer'."
 for u in "${UNITS[@]}"; do systemctl enable "$u" >/dev/null 2>&1; systemctl restart "$u"; done
-if lure_on maze || lure_on wp || lure_on bait || lure_on es || lure_on eth || lure_on redis || lure_on ollama || lure_on vector || lure_on agentbait || lure_on docker; then
+if lure_on maze || lure_on wp || lure_on bait || lure_on es || lure_on eth || lure_on redis || lure_on ollama || lure_on vector || lure_on agentbait || lure_on docker || lure_on weblogic || lure_on pulsar || lure_on btc || lure_on smtp || lure_on pop3 || lure_on imap || lure_on ftp || lure_on adb; then
   systemctl enable atlas-ice-lures >/dev/null 2>&1; systemctl restart atlas-ice-lures
   UNITS+=(atlas-ice-lures)
 else
   systemctl disable --now atlas-ice-lures >/dev/null 2>&1 || true
 fi
+# the NAT redirect unit claims the real mail/FTP ports for the decoys
+if [ -n "$REDIRECT_ENABLE" ]; then
+  systemctl enable --now atlas-ice-redirect >/dev/null 2>&1 || warn "Redirect unit did not start: the mail/FTP decoys only listen on their high ports."
+  UNITS+=(atlas-ice-redirect)
+else
+  systemctl disable --now atlas-ice-redirect >/dev/null 2>&1 || true
+fi
+for c in galah gopot; do
+  BIN="/usr/local/bin/atlas-ice-$c"
+  if [ -x "$BIN" ]; then
+    systemctl enable "atlas-ice-$c" >/dev/null 2>&1; systemctl restart "atlas-ice-$c"
+    UNITS+=("atlas-ice-$c")
+  else
+    systemctl disable --now "atlas-ice-$c" >/dev/null 2>&1 || true
+  fi
+done
 systemctl enable --now atlas-ice-sync.timer >/dev/null 2>&1
 # Settings from the dashboard: the brain asks, a root helper validates and applies
 if command -v python3 >/dev/null; then
@@ -556,6 +685,16 @@ if [ "$PLESK" -eq 1 ]; then
   lure_on ollama && FW_PORTS+=",$LURE_OLLAMA_PORT/tcp"
   lure_on vector && FW_PORTS+=",$LURE_VECTOR_PORT/tcp"
   lure_on docker && FW_PORTS+=",$LURE_DOCKER_PORT/tcp"
+  lure_on weblogic && FW_PORTS+=",$LURE_WEBLOGIC_PORT/tcp"
+  lure_on pulsar && FW_PORTS+=",$LURE_PULSAR_PORT/tcp"
+  lure_on btc && FW_PORTS+=",$LURE_BTC_PORT/tcp"
+  lure_on smtp && FW_PORTS+=",25/tcp"
+  lure_on pop3 && FW_PORTS+=",110/tcp"
+  lure_on imap && FW_PORTS+=",143/tcp"
+  lure_on ftp && FW_PORTS+=",21/tcp"
+  lure_on adb && FW_PORTS+=",$LURE_ADB_PORT/tcp"
+  [ -n "$GALAH" ] && FW_PORTS+=",$GALAH_PORT/tcp"
+  [ -n "$GOPOT" ] && FW_PORTS+=",$GOPOT_PORT/tcp,$GOPOT_FTP_PORT/tcp"
   bash "$REL/scripts/plesk-firewall.sh" open "$FW_PORTS" || warn "Open the trap ports ($FW_PORTS) in Tools & Settings > Firewall."
 fi
 

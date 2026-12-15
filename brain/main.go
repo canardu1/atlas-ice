@@ -52,10 +52,13 @@ type config struct {
 	HomeLat, HomeLon                              float64
 	Public                                        bool
 	LuresLog                                      string
+	GalahLog, GoPotLog                            string
 	LureBan                                       bool
 	AbuseKey                                      string
 	AbuseAuto                                     bool
 	AbuseDaily                                    int
+	URLhausSubmit                                 bool
+	URLhausDaily                                  int
 	ReportToken                                   string
 }
 
@@ -102,7 +105,7 @@ func loadConfig() config {
 		ShellPort:       envInt("SHELL_PORT", 2223),
 		TelnetPort:      envInt("TELNET_PORT", 23),
 		KickFile:        env("KICK_FILE", ""),
-		OutMax:          envInt("OUT_MAX", 16<<10),
+		OutMax:          envInt("OUT_MAX", 128<<10),
 		SessionOutMax:   envInt("SESSION_OUT_MAX", 512<<10),
 		Allow:           allow,
 		Geo:             env("GEO", "ip-api"),
@@ -113,10 +116,14 @@ func loadConfig() config {
 		HomeLon:         envFloat("HOME_LON", 11.88),
 		Public:          env("PUBLIC_PAGE", "false") == "true",
 		LuresLog:        env("LURES_LOG", "/var/log/atlas-ice/lures/lures.log"),
+		GalahLog:        env("GALAH_LOG", "/var/log/atlas-ice/galah/events.jsonl"),
+		GoPotLog:        env("GOPOT_LOG", "/var/log/atlas-ice/gopot/access.log"),
 		LureBan:         env("LURE_BAN", "true") != "false",
 		AbuseKey:        env("ABUSEIPDB_KEY", ""),
 		AbuseAuto:       env("ABUSEIPDB_AUTO", "false") == "true",
 		AbuseDaily:      envInt("ABUSEIPDB_DAILY", 200),
+		URLhausSubmit:   env("URLHAUS_SUBMIT", "false") == "true",
+		URLhausDaily:    envInt("URLHAUS_DAILY", 100),
 		ReportToken:     env("REPORT_TOKEN", ""),
 	}
 	if cfg.SessionIdleMin < 1 {
@@ -217,11 +224,12 @@ type pending struct {
 }
 
 type brain struct {
-	cfg  config
-	hist *history // the full event log (history.go)
-	mu   sync.Mutex
-	S    State
-	geo  map[string]Geo
+	verifyDelay time.Duration // 0: defaultVerifyDelay
+	cfg         config
+	hist        *history // the full event log (history.go)
+	mu          sync.Mutex
+	S           State
+	geo         map[string]Geo
 
 	open     map[string]int
 	sessions map[string]*session
@@ -257,6 +265,10 @@ type brain struct {
 	wallDirty     bool
 	families      []*Family
 	familiesJSON  string
+	urlhausQ      []pendingURL
+	urlhausDone   map[string]bool
+	urlhausDay    string
+	urlhausN      int
 	wk            *Week
 	prevWk        *Week
 	seen          Seen
@@ -1175,10 +1187,14 @@ func main() {
 	tTarpit := newTailer(b.newestTarpitLog, b.onTarpit)
 	tShell := newTailer(func() string { return cfg.BeelzebubLog }, b.onShell)
 	tLures := newTailer(func() string { return cfg.LuresLog }, b.onLure)
+	tGalah := newTailer(func() string { return cfg.GalahLog }, b.onGalah)
+	tGoPot := newTailer(func() string { return cfg.GoPotLog }, b.onGoPot)
 	every(time.Second, func() {
 		tTarpit.poll()
 		tShell.poll()
 		tLures.poll()
+		tGalah.poll()
+		tGoPot.poll()
 		b.mu.Lock()
 		b.flushWaiting(false)
 		if b.gameDirty {
@@ -1203,6 +1219,7 @@ func main() {
 	go b.pollDecisions()
 	every(10*time.Second, b.pollDecisions)
 	every(30*time.Second, b.save)
+	every(5*time.Second, b.urlhausTick)
 	b.hist.prune(time.Now())
 	every(time.Hour, func() { b.hist.prune(time.Now()) })
 	every(30*time.Second, func() {

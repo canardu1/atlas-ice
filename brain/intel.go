@@ -5,6 +5,8 @@ package main
 // the dossier of one attacker, and reports to AbuseIPDB.
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
@@ -13,7 +15,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,7 +44,48 @@ func (p *Profile) beat(t, msg string) {
 }
 
 var reURLHost = regexp.MustCompile(`(?i)\b(?:https?|ftp|tftp)://([a-z0-9.-]+|\[[0-9a-f:]+\])`)
+var reURLFull = regexp.MustCompile(`(?i)\bhttps?://[^\s'"<>&|;)]+`)
 var reTftpHost = regexp.MustCompile(`(?i)\btftp\b[^;|&]*?\s((?:\d{1,3}\.){3}\d{1,3})\b`)
+
+// reSSHKey finds a public key blob an attacker echoes into authorized_keys or
+// drops anywhere else. The comment after the blob is theirs, not ours.
+var reSSHKey = regexp.MustCompile(`\b(ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp[0-9]+)\s+([A-Za-z0-9+/]{40,}={0,3})`)
+
+// reDropped and reRan find the files an attacker writes (redirect, dd, tee,
+// cp, curl/wget -o) and the ones it launches. Special files and our own bait
+// are left out: those are not its IOCs.
+var reDropped = regexp.MustCompile(`(?:>>? *|dd [^;&|]*\bof=|\btee +|\b(?:cp|scp|rsync)(?: [^;&|]*)? +|\b(?:wget|curl)\b[^;&|]*? [-]O?o? +)([~./\w][\w.~/-]*)`)
+var reRan = regexp.MustCompile(`(?:^|[;&|]+\s*|\bnohup +|\bsetsid +)((?:\.?/|~[/\w.-]*|/tmp/|/var/tmp/|/dev/shm/|/run/|/var/\.|/\.|\.)[\w.+-][\w.+-]*)`)
+
+// reInterp catches `perl elox2`: a bare file name handed to an interpreter.
+var reInterp = regexp.MustCompile(`\b(?:env|sh|bash|dash|perl|python[0-9.]*|php|ruby|node) +((?:\.?/|~[/\w.-]*|/tmp/|/var/tmp/|/dev/shm/|/run/|/var/\.|/\.|\.|[\w])[\w.+-][\w.+-]*)`)
+
+// keyFP is the SHA256 fingerprint of a public key blob, the same one ssh-keygen -lf
+// would print, so an operator can grep it back out of their own logs.
+func keyFP(blob string) string {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimRight(blob, "="))
+	if err != nil || len(raw) < 16 {
+		raw = []byte(blob)
+	}
+	sum := sha256.Sum256(raw)
+	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
+}
+
+func fileIOC(p string) (string, bool) {
+	p = strings.Trim(p, `"'`)
+	if p == "" || strings.HasPrefix(p, "-") {
+		return "", false
+	}
+	base := path.Base(p)
+	if strings.HasPrefix(p, "/dev/") || strings.HasPrefix(p, "/proc/") || strings.HasPrefix(p, "/sys/") ||
+		strings.HasPrefix(p, "/srv/") || strings.HasPrefix(p, "/etc/atlas") || base == "authorized_keys" {
+		return "", false
+	}
+	if base == "" || base == "." || base == ".." || len(base) > 60 {
+		return "", false
+	}
+	return p, true
+}
 
 // trackCmd keeps the attacker's commands in order and the hosts it downloads from.
 func (p *Profile) trackCmd(cmd string) {
@@ -64,6 +109,40 @@ func (p *Profile) trackCmd(cmd string) {
 			continue // our own breadcrumbs, or nothing
 		}
 		p.Hosts = addUnique(p.Hosts, h, 12)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, u := range reURLFull.FindAllString(cmd, -1) {
+		u = strings.TrimRight(u, ".,;)]}")
+		if pu, err := url.Parse(u); err == nil {
+			if ip := net.ParseIP(pu.Hostname()); pu.Hostname() == "localhost" || ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified()) {
+				continue
+			}
+			if !slices.Contains(p.URLs, u) {
+				p.URLs = addUnique(p.URLs, cut(u, 200), 20)
+			}
+		}
+	}
+	for _, e := range reEmail.FindAllString(cmd, 4) {
+		if !slices.Contains(p.Emails, e) {
+			p.Emails = addUnique(p.Emails, cut(e, 60), 8)
+		}
+	}
+	for _, m := range reSSHKey.FindAllStringSubmatch(cmd, -1) {
+		fp := m[1] + " " + keyFP(m[2])
+		if !slices.Contains(p.Keys, fp) {
+			p.Keys = addUnique(p.Keys, fp, 12)
+			p.beat(now, "planted an SSH key ("+fp+")")
+		}
+	}
+	for _, re := range []*regexp.Regexp{reDropped, reRan, reInterp} {
+		for _, m := range re.FindAllStringSubmatch(cmd, -1) {
+			f, ok := fileIOC(m[1])
+			if !ok || slices.Contains(p.Payloads, f) {
+				continue
+			}
+			p.Payloads = addUnique(p.Payloads, f, 20)
+			p.beat(now, "dropped "+f)
+		}
 	}
 }
 
@@ -118,6 +197,9 @@ func familyKeys(p *Profile) []string {
 		if !reBaseImage.MatchString(im) {
 			k = append(k, "image:"+im)
 		}
+	}
+	for _, fp := range p.Keys {
+		k = append(k, "key:"+fp)
 	}
 	return k
 }
@@ -259,7 +341,7 @@ func (b *brain) computeFamilies() []*Family {
 	return out
 }
 
-var traitLabel = map[string]string{"host": "same dropper host", "pw": "same rare password", "script": "same opening script", "image": "same Docker image"}
+var traitLabel = map[string]string{"host": "same dropper host", "pw": "same rare password", "script": "same opening script", "image": "same Docker image", "key": "same planted SSH key"}
 
 func familiesView(fs []*Family, public bool) []map[string]any {
 	out := make([]map[string]any, 0, len(fs))
@@ -394,7 +476,9 @@ func (b *brain) dossier(ip string) map[string]any {
 	out := map[string]any{"ip": p.IP, "name": p.Name, "species": d.Name, "speciesId": d.ID, "rarity": d.Rarity, "desc": d.Desc,
 		"country": p.Country, "cc": p.CC, "first": p.First, "last": p.Last, "traps": p.Traps, "tarpitSec": p.TarpitSec,
 		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": cmds, "transcript": b.transcript(ip),
-		"hosts": p.Hosts, "images": p.Images,
+		"hosts": p.Hosts, "images": p.Images, "keys": p.Keys, "payloads": p.Payloads,
+		"urls": p.URLs, "emails": p.Emails,
+		"galah": p.GalahPaths, "gopot": p.GoPotPaths, "gopotHeld": p.GoPotHeld,
 		"client": p.Client, "tags": tags, "timeline": tl, "banned": b.banned[ip] || b.pushed[ip],
 		"reported": p.Reported, "abuseScore": p.AbuseScore, "node": b.cfg.NodeName,
 		"intents": intentLabels(p.Intents)}
@@ -419,7 +503,8 @@ func (b *brain) dossier(ip string) map[string]any {
 	for _, c := range cats {
 		catNames = append(catNames, abuseCatName[c])
 	}
-	out["abuse"] = map[string]any{"enabled": b.cfg.AbuseKey != "", "categories": catNames, "comment": comment}
+	out["abuse"] = map[string]any{"enabled": b.cfg.AbuseKey != "", "categories": catNames, "comment": comment,
+		"contact": p.AbuseContact, "net": p.NetName}
 	return out
 }
 
@@ -633,9 +718,14 @@ func (b *brain) intelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http
 		b.mu.Lock()
 		d := b.dossier(ip)
 		b.mu.Unlock()
-		if d != nil { // ban status read live from CrowdSec, outside the lock (it may hit LAPI)
+		if d != nil { // ban status and RDAP abuse contact read live, outside the lock
 			if cip := clean(ip); cip != "" {
 				d["ban"] = b.banState(cip)
+				if contact, net := b.abuseContact(cip); contact != "" || net != "" {
+					if ab, ok := d["abuse"].(map[string]any); ok {
+						ab["contact"], ab["net"] = contact, net
+					}
+				}
 			}
 		}
 		j, _ := json.Marshal(d)
