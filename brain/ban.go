@@ -96,25 +96,17 @@ func (b *brain) liveBan(ip string) *banStat {
 }
 
 // decisionsFor lists the active decisions on one address. Call without b.mu.
+// GET /v1/decisions is a bouncer route: the LAPI wants the bouncer API key and
+// answers 403 to the watcher's JWT (deleting a decision is the other way round).
 func (b *brain) decisionsFor(ip string) ([]csDecision, error) {
-	if b.cfg.CSMachinePW == "" {
+	if b.cfg.CSBouncerKey == "" {
 		return nil, fmt.Errorf("CrowdSec is not configured")
 	}
-	t, err := b.login()
-	if err != nil {
-		return nil, err
-	}
-	resp, err := b.lapi("GET", "/v1/decisions?scope=Ip&ip="+url.QueryEscape(ip), nil, map[string]string{"authorization": "Bearer " + t})
+	resp, err := b.lapi("GET", "/v1/decisions?scope=Ip&ip="+url.QueryEscape(ip), nil, map[string]string{"x-api-key": b.cfg.CSBouncerKey})
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == 401 {
-		b.mu.Lock()
-		b.token = ""
-		b.mu.Unlock()
-		return nil, fmt.Errorf("decisions: login expired")
-	}
 	if resp.StatusCode != 200 {
 		msg, _ := io.ReadAll(resp.Body)
 		return nil, fmt.Errorf("decisions %d: %s", resp.StatusCode, msg)
