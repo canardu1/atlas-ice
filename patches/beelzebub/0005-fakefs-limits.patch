@@ -1,0 +1,149 @@
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index e9cd362..9546ae8 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -39,6 +39,15 @@ import (
+ 
+ // ---------------- fs model ----------------
+ 
++// Limits on one attacker's filesystem: `cat x >> x` doubles a file per line
++// and `cp -r` multiplies entries, so without them a bot could grow the shell
++// until it runs out of memory.
++const (
++	fakeFileMax    = 256 << 10 // bytes of text one file keeps
++	fakeFSMaxBytes = 4 << 20   // bytes of text one filesystem keeps
++	fakeFSMaxEnts  = 4096      // files and directories one filesystem keeps
++)
++
+ type fakeEnt struct {
+ 	dir  bool
+ 	exec bool // executable bit (chmod +x, downloaded binaries keep 644)
+@@ -297,6 +306,27 @@ func (fs *fakeFS) get(p string) *fakeEnt {
+ 
+ func (fs *fakeFS) putFile(p string, e *fakeEnt) {
+ 	p = fs.resolve(p)
++	if _, ok := fs.ents[p]; !ok && len(fs.ents) >= fakeFSMaxEnts {
++		return // full: the write silently goes nowhere
++	}
++	room := fakeFSMaxBytes
++	for k, x := range fs.ents {
++		if k != p {
++			room -= len(x.data)
++		}
++	}
++	if room > fakeFileMax {
++		room = fakeFileMax
++	}
++	if room < 0 {
++		room = 0
++	}
++	if len(e.data) > room {
++		e.data = strings.Clone(e.data[:room]) // clone: drop the big backing array
++		if !e.bin {
++			e.size = int64(len(e.data))
++		}
++	}
+ 	fs.ents[p] = e
+ 	// make sure parent dirs exist
+ 	for d := path.Dir(p); d != "/" && d != "." && d != p; d = path.Dir(d) {
+@@ -1410,13 +1440,25 @@ func (fs *fakeFS) moveCmd(cmd string, args []string) (string, bool, string, bool
+ 		if de := fs.ents[dst]; de != nil && de.dir {
+ 			dp = dst + "/" + path.Base(sp)
+ 		}
++		if dp == sp || strings.HasPrefix(dp, sp+"/") {
++			errs = append(errs, cmd+": cannot "+cmd+" '"+s+"' into itself")
++			continue
++		}
+ 		copy := func(src, dst string) {
+-			for k, v := range fs.ents {
++			// collect first: inserting while ranging could visit the new keys
++			var keys []string
++			for k := range fs.ents {
+ 				if k == src || strings.HasPrefix(k, src+"/") {
+-					np := dst + k[len(src):]
+-					ne := *v
+-					fs.ents[np] = &ne
++					keys = append(keys, k)
++				}
++			}
++			for _, k := range keys {
++				np := dst + k[len(src):]
++				if _, ok := fs.ents[np]; !ok && len(fs.ents) >= fakeFSMaxEnts {
++					break
+ 				}
++				ne := *fs.ents[k]
++				fs.ents[np] = &ne
+ 			}
+ 		}
+ 		copy(sp, dp)
+diff --git a/internal/protocols/strategies/SSH/fakefs_limits_test.go b/internal/protocols/strategies/SSH/fakefs_limits_test.go
+new file mode 100644
+index 0000000..4f45bea
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_limits_test.go
+@@ -0,0 +1,65 @@
++// ATLAS//ICE addition (2026-12-15), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"strings"
++	"testing"
++)
++
++func fsBytes(fs *fakeFS) int {
++	n := 0
++	for _, e := range fs.ents {
++		n += len(e.data)
++	}
++	return n
++}
++
++// `cat x >> x` doubles a file each time: without a cap a bot grows one
++// attacker's filesystem until the shell runs out of memory.
++func TestSelfAppendStaysBounded(t *testing.T) {
++	fs := newFakeFS()
++	lines := []string{"echo " + strings.Repeat("A", 1000) + " > /tmp/x"}
++	for i := 0; i < 40; i++ {
++		lines = append(lines, "cat /tmp/x >> /tmp/x")
++	}
++	run(fs, lines...)
++	if e := fs.ents["/tmp/x"]; e == nil || len(e.data) > fakeFileMax {
++		t.Fatalf("file not capped: %d bytes", len(fs.ents["/tmp/x"].data))
++	}
++	if n := fsBytes(fs); n > fakeFSMaxBytes {
++		t.Fatalf("filesystem holds %d bytes, cap %d", n, fakeFSMaxBytes)
++	}
++}
++
++// many distinct files: the total stays under the budget too
++func TestManyFilesStayBounded(t *testing.T) {
++	fs := newFakeFS()
++	run(fs, "echo "+strings.Repeat("B", 4000)+" > /tmp/seed")
++	var lines []string
++	for i := 0; i < 300; i++ {
++		lines = append(lines, "cat /tmp/seed /tmp/seed /tmp/seed /tmp/seed > /tmp/f"+strings.Repeat("z", i%50)+string(rune('a'+i%26))+strings.Repeat("y", i/26))
++		lines = append(lines, "cat /tmp/f* >> /tmp/big"+string(rune('a'+i%26)))
++	}
++	run(fs, lines...)
++	if n := fsBytes(fs); n > fakeFSMaxBytes {
++		t.Fatalf("filesystem holds %d bytes, cap %d", n, fakeFSMaxBytes)
++	}
++	if len(fs.ents) > fakeFSMaxEnts {
++		t.Fatalf("filesystem holds %d entries, cap %d", len(fs.ents), fakeFSMaxEnts)
++	}
++}
++
++// cp -r of a tree into itself must not keep feeding the loop it ranges over,
++// and repeated tree copies stop at the entry cap
++func TestRecursiveCopyStaysBounded(t *testing.T) {
++	fs := newFakeFS()
++	lines := []string{"cp -r /root /root/again"}
++	for i := 0; i < 20; i++ {
++		lines = append(lines, "cp -r /srv /srv/copy"+strings.Repeat("x", i))
++		lines = append(lines, "cp -r /srv /tmp/s"+strings.Repeat("x", i))
++	}
++	run(fs, lines...)
++	if len(fs.ents) > fakeFSMaxEnts {
++		t.Fatalf("filesystem holds %d entries, cap %d", len(fs.ents), fakeFSMaxEnts)
++	}
++}
