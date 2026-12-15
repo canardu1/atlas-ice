@@ -274,6 +274,19 @@ fi
 BAIT_AWS_KEY_ID="${BAIT_AWS_KEY_ID:-$(getv BAIT_AWS_KEY_ID "$SECRETS")}"
 BAIT_AWS_SECRET="${BAIT_AWS_SECRET:-$(getv BAIT_AWS_SECRET "$SECRETS")}"
 BAIT_AI_KEY="${BAIT_AI_KEY:-$(getv BAIT_AI_KEY "$SECRETS")}"; BAIT_AI_KEY="${BAIT_AI_KEY:-sk-proj-$(rand 40)}"
+# the other bait keys, fresh per install so no two honeypots share one
+BAIT_ANTHROPIC_KEY="${BAIT_ANTHROPIC_KEY:-$(getv BAIT_ANTHROPIC_KEY "$SECRETS")}"; BAIT_ANTHROPIC_KEY="${BAIT_ANTHROPIC_KEY:-sk-ant-api03-$(rand 64)}"
+BAIT_DEEPSEEK_KEY="${BAIT_DEEPSEEK_KEY:-$(getv BAIT_DEEPSEEK_KEY "$SECRETS")}"; BAIT_DEEPSEEK_KEY="${BAIT_DEEPSEEK_KEY:-sk-$(rand 32)}"
+BAIT_HF_TOKEN="${BAIT_HF_TOKEN:-$(getv BAIT_HF_TOKEN "$SECRETS")}"; BAIT_HF_TOKEN="${BAIT_HF_TOKEN:-hf_$(rand 34)}"
+BAIT_GH_TOKEN="${BAIT_GH_TOKEN:-$(getv BAIT_GH_TOKEN "$SECRETS")}"; BAIT_GH_TOKEN="${BAIT_GH_TOKEN:-ghp_$(rand 36)}"
+# ----- tracking addresses in the stolen client lists (optional, off by default)
+D_TRACK="${TRACK_DOMAIN:-$(getv TRACK_DOMAIN "$CONF")}"
+if lure_on bait; then
+  ask TRACK_DOMAIN "A domain of yours with a catch-all mailbox, for tracking addresses in the fake client lists (empty = off)" "$D_TRACK"
+else
+  TRACK_DOMAIN="$D_TRACK"
+fi
+[ -z "$TRACK_DOMAIN" ] || [[ "$TRACK_DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]] || die "TRACK_DOMAIN is not a domain name: $TRACK_DOMAIN"
 # ----- AbuseIPDB (optional): report attackers from their dossier, or automatically on ban
 D_ABUSE="${ABUSEIPDB_KEY:-$(getv ABUSEIPDB_KEY "$SECRETS")}"
 ask_secret ABUSEIPDB_KEY "AbuseIPDB API key, free at abuseipdb.com (empty = no reports)" "$D_ABUSE"
@@ -556,6 +569,8 @@ SESSION_OUT_MAX=${SESSION_OUT_MAX:-524288}
 # config/machine.json boot_age_seconds (the session-template patch reads it)
 ATLAS_BOOT_AGE_SEC=$(python3 -c "import json;print(json.load(open('$SRC/config/machine.json'))['boot_age_seconds'])" 2>/dev/null || echo 4073000)
 ATLAS_CANARY_DIR=$ETC/canary
+ATLAS_FAKEFS_SEED=$ETC/fakefs-seed.json
+TRACK_DOMAIN=$TRACK_DOMAIN
 EOF
 cat > "$SECRETS" <<EOF
 OPEN_AI_SECRET_KEY=$OPEN_AI_SECRET_KEY
@@ -566,6 +581,10 @@ CS_BOUNCER_KEY=$CS_BOUNCER_KEY
 BAIT_AWS_KEY_ID=$BAIT_AWS_KEY_ID
 BAIT_AWS_SECRET=$BAIT_AWS_SECRET
 BAIT_AI_KEY=$BAIT_AI_KEY
+BAIT_ANTHROPIC_KEY=$BAIT_ANTHROPIC_KEY
+BAIT_DEEPSEEK_KEY=$BAIT_DEEPSEEK_KEY
+BAIT_HF_TOKEN=$BAIT_HF_TOKEN
+BAIT_GH_TOKEN=$BAIT_GH_TOKEN
 ABUSEIPDB_KEY=$ABUSEIPDB_KEY
 REPORT_TOKEN=$REPORT_TOKEN
 EOF
@@ -580,6 +599,12 @@ if command -v ssh-keygen >/dev/null; then
   [ -s "$ETC/canary/id_rsa" ] || ssh-keygen -q -t rsa -b 3072 -N "" -C "root@backup-office" -f "$ETC/canary/id_rsa" </dev/null || true
   chgrp "$SVC_USER" "$ETC/canary"/* 2>/dev/null; chmod 640 "$ETC/canary"/* 2>/dev/null
 fi
+
+# AI keys in the fake shell (/srv/app/.env, ~/.config/ai_keys.txt...), the same
+# per-install keys the web bait files hand out
+BAIT_AI_KEY="$BAIT_AI_KEY" BAIT_ANTHROPIC_KEY="$BAIT_ANTHROPIC_KEY" BAIT_DEEPSEEK_KEY="$BAIT_DEEPSEEK_KEY" BAIT_HF_TOKEN="$BAIT_HF_TOKEN" \
+  python3 -I "$SRC/scripts/fakefs_seed.py" "$ETC/fakefs-seed.json" && chgrp "$SVC_USER" "$ETC/fakefs-seed.json" \
+  || warn "Could not write the fake shell's key files: it keeps its built-in layout."
 
 install -m 644 "$SRC/config/logrotate-atlas-ice" /etc/logrotate.d/atlas-ice
 install -m 644 "$SRC/config/tmpfiles-atlas-ice.conf" /etc/tmpfiles.d/atlas-ice.conf
