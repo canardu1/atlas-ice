@@ -1,0 +1,48 @@
+# name|fixture|pipeline — the fixture file stands in for the pipeline's first
+# command (e.g. `lspci | egrep VGA …` is run as `cat lspci.txt | egrep VGA …`).
+# Expected outputs are produced by real ubuntu:22.04 tools, never by hand.
+lscpu_model_cut|lscpu.txt|egrep "Model name:" | cut -d ' ' -f 14-
+lscpu_grep_w_sock|lscpu.txt|grep -w 'Socket(s)' | awk '{print $NF}'
+lscpu_numa_cut|lscpu.txt|grep -i numa | cut -d: -f2 | tr -d ' ' | head -2
+lscpu_grep_m_vendor|lscpu.txt|grep -m 2 'Vendor'
+lspci_vga|lspci.txt|egrep VGA
+lspci_3d|lspci.txt|grep 3D
+lspci_radeon_head|lspci.txt|egrep VGA | grep Radeon | wc -l | head -c 1
+lspci_radeon_code|lspci.txt|grep Radeon
+lspci_dev_sortu|lspci.txt|awk '{print $1}' | sort -u
+lspci_uniq_c|lspci.txt|cut -d: -f1 | sort | uniq -c
+lspci_nvidia_dev|lspci.txt|grep -in nvidia | cut -d: -f1
+lspci_sed_rev|lspci.txt|sed 's/ (rev .*)//'
+lspci_tail_c|lspci.txt|tail -c 30
+uptime_up_sed_awk|uptime.txt|grep -ohe 'up .*' | sed 's/,//g' | awk '{ print $2" "$3 }'
+uptime_awk_printf|uptime.txt|awk '{printf $1}'
+uptime_ohe|uptime.txt|grep -o 'up[^,]*' | head -1
+uptime_trs_cut|uptime.txt|tr -s ' ' | cut -d' ' -f2-4
+cpuinfo_model_head|cpuinfo.txt|grep 'model name' | head -3
+cpuinfo_proc_wc|cpuinfo.txt|grep processor | wc -l
+cpuinfo_proc_c|cpuinfo.txt|grep -c processor
+cpuinfo_model_uniq|cpuinfo.txt|awk -F: '/model name/{print $2}' | sort -u | wc -l
+meminfo_total_awk|meminfo.txt|grep MemTotal | awk '{print $2}'
+meminfo_head_tail|meminfo.txt|head -5 | tail -2
+meminfo_e_awk|meminfo.txt|grep -E '^(MemTotal|MemFree|MemAvailable)' | awk '{print $1, $2}'
+meminfo_sed_kb|meminfo.txt|sed 's/kB//' | head -3
+psaux_grepv_head_awk|psaux.txt|grep -v USER | head -4 | awk '{print $11}'
+psaux_wc|psaux.txt|wc -l
+psaux_ohe_uniqc|psaux.txt|grep -oE 'root|daemon' | sort | uniq -c
+psaux_nr_awk|psaux.txt|awk 'NR>1{print $2}' | head -3
+free_m_tail_awk|free_m.txt|tail -1 | awk '{print $4}'
+w_tail_awk|w.txt|tail -2 | awk '{print $1, $3}'
+passwd_user_sort|passwd.txt|cut -d: -f1 | sort | head -5
+passwd_shell_c|passwd.txt|grep -c ':/bin/'
+nvq_product|nvq.txt|grep 'Product Name'
+nvq_ie_head|nvq.txt|grep -iE 'product|memory' | head -3
+lspci_xargs_echo|lspci.txt|awk '{print $1}' | xargs echo
+lspci_last_uniq_tr|lspci.txt|awk '{print $NF}' | sort -u | tr -d '()'
+lscpu_head_c|lscpu.txt|head -c 20
+lscpu_cut_1_3|lscpu.txt|cut -d' ' -f1-3 | head -5
+uptime_wc_l|uptime.txt|wc -l
+lspci_sed_d|lspci.txt|sed '/NVIDIA/d'
+meminfo_tr_lower|meminfo.txt|tr 'A-Z' 'a-z' | head -3
+psaux_sort_n|psaux.txt|sort -k2 -n | head -3
+lspci_awk_end|lspci.txt|awk 'END{print NR}'
+lspci_awk_fieldeq|lspci.txt|awk 'NR==3{print $0}'

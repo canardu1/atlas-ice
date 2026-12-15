@@ -267,6 +267,7 @@ type brain struct {
 	familiesJSON  string
 	urlhausQ      []pendingURL
 	urlhausDone   map[string]bool
+	acctSeen      map[string]int64 // shell-accounts entries already folded in
 	urlhausDay    string
 	urlhausN      int
 	wk            *Week
@@ -1220,6 +1221,7 @@ func main() {
 	every(10*time.Second, b.pollDecisions)
 	every(30*time.Second, b.save)
 	every(5*time.Second, b.urlhausTick)
+	every(10*time.Second, b.shellAccountsTick)
 	b.hist.prune(time.Now())
 	every(time.Hour, func() { b.hist.prune(time.Now()) })
 	every(30*time.Second, func() {

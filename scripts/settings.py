@@ -33,6 +33,7 @@ FIELDS = {
     "ALLOWLIST": ("conf", r"^[A-Za-z0-9.:/,-]{0,500}$"),
     "BAN_AFTER_CMDS": ("conf", (1, 100)),
     "SHELL_ADMIT_AFTER": ("conf", (1, 20)),
+    "SHELL_PASSWORD_REALISM": ("conf", BOOL),
     "BAN_ON_SESSION_END": ("conf", BOOL),
     "HUMAN_BAN": ("conf", BOOL),
     "SESSION_IDLE_MIN": ("conf", (1, 1440)),
@@ -54,6 +55,7 @@ FIELDS = {
 }
 DEFAULTS = {"AI_PROVIDER": "deepseek", "BAN_AFTER_CMDS": "6", "SHELL_ADMIT_AFTER": "3", "BAN_ON_SESSION_END": "true",
             "HUMAN_BAN": "false", "SESSION_IDLE_MIN": "15", "OUT_MAX": "131072", "SESSION_OUT_MAX": "524288",
+            "SHELL_PASSWORD_REALISM": "true",
             "LURE_BAN": "true", "TARPIT_BAN": "false", "PUBLIC_PAGE": "false", "ABUSEIPDB_AUTO": "false", "ABUSEIPDB_DAILY": "200",
             "URLHAUS_SUBMIT": "false", "URLHAUS_DAILY": "100"}
 
