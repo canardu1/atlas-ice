@@ -36,6 +36,8 @@ FIELDS = {
     "BAN_ON_SESSION_END": ("conf", BOOL),
     "HUMAN_BAN": ("conf", BOOL),
     "SESSION_IDLE_MIN": ("conf", (1, 1440)),
+    "OUT_MAX": ("conf", (1024, 1048576)),
+    "SESSION_OUT_MAX": ("conf", (4096, 8388608)),
     "LURE_BAN": ("conf", BOOL),
     "TARPIT_BAN": ("conf", BOOL),
     "PUBLIC_PAGE": ("conf", BOOL),
@@ -49,7 +51,7 @@ FIELDS = {
     "BAIT_AI_KEY": ("secrets", r"^[A-Za-z0-9_-]{20,200}$"),
 }
 DEFAULTS = {"AI_PROVIDER": "deepseek", "BAN_AFTER_CMDS": "6", "SHELL_ADMIT_AFTER": "3", "BAN_ON_SESSION_END": "true",
-            "HUMAN_BAN": "false", "SESSION_IDLE_MIN": "15",
+            "HUMAN_BAN": "false", "SESSION_IDLE_MIN": "15", "OUT_MAX": "16384", "SESSION_OUT_MAX": "524288",
             "LURE_BAN": "true", "TARPIT_BAN": "false", "PUBLIC_PAGE": "false", "ABUSEIPDB_AUTO": "false", "ABUSEIPDB_DAILY": "200"}
 
 

@@ -46,6 +46,7 @@ type config struct {
 	SessionIdleMin                                int
 	ShellPort, TelnetPort                         int
 	KickFile                                      string
+	OutMax, SessionOutMax                         int
 	Allow                                         []string
 	Geo, DashUser, DashPass, NodeName             string
 	HomeLat, HomeLon                              float64
@@ -101,6 +102,8 @@ func loadConfig() config {
 		ShellPort:       envInt("SHELL_PORT", 2223),
 		TelnetPort:      envInt("TELNET_PORT", 23),
 		KickFile:        env("KICK_FILE", ""),
+		OutMax:          envInt("OUT_MAX", 16<<10),
+		SessionOutMax:   envInt("SESSION_OUT_MAX", 512<<10),
 		Allow:           allow,
 		Geo:             env("GEO", "ip-api"),
 		DashUser:        env("DASH_USER", "admin"),
@@ -128,6 +131,12 @@ func loadConfig() config {
 	if cfg.KickFile == "" {
 		cfg.KickFile = filepath.Join(cfg.DataDir, "kick-request.json")
 	}
+	if cfg.OutMax < 256 {
+		cfg.OutMax = 16 << 10
+	}
+	if cfg.SessionOutMax < cfg.OutMax {
+		cfg.SessionOutMax = 512 << 10
+	}
 	return cfg
 }
 
@@ -151,8 +160,9 @@ type Country struct {
 }
 
 type Cmd struct {
-	Cmd string `json:"cmd"`
-	Out string `json:"out"`
+	Cmd   string `json:"cmd"`
+	Out   string `json:"out"`
+	Trunc bool   `json:"trunc,omitempty"` // part of the output was dropped to save memory
 }
 
 type State struct {
@@ -193,6 +203,7 @@ type session struct {
 	oneOff   bool // a single command sent without a shell (ssh host 'cmd')
 	start    time.Time
 	cmds     []Cmd
+	outLen   int // bytes of command output kept, capped by SessionOutMax
 	times    []time.Time
 	boss     bool
 	aiop     bool
@@ -682,6 +693,7 @@ type directCount struct {
 	first  time.Time
 	last   time.Time
 	cmds   []Cmd // shown live until the IP goes quiet (live.go)
+	outLen int   // bytes of command output kept, capped by SessionOutMax
 	client string
 }
 
@@ -709,10 +721,9 @@ func (b *brain) directCommand(ip, cmd, out, proto string) {
 	if len(d.cmds) == 0 {
 		d.first = now
 	}
-	if len(out) > 1200 {
-		out = out[:1200]
-	}
-	d.cmds = append(lastN(d.cmds, liveCmds-1), Cmd{Cmd: cut(cmd, 200), Out: out})
+	c := Cmd{Cmd: cut(cmd, 200)}
+	c.Out, c.Trunc = b.keepOut(out, &d.outLen)
+	d.cmds = append(lastN(d.cmds, liveCmds-1), c)
 	d.n++
 	d.last = now
 	if d.n == b.cfg.BanAfterCmds {
@@ -790,11 +801,9 @@ func (b *brain) onShell(line string) {
 			s = &session{ip: ip, start: time.Now()}
 			b.sessions[e.ID] = s
 		}
-		out := e.CommandOutput
-		if len(out) > 1200 {
-			out = out[:1200]
-		}
-		s.cmds = append(s.cmds, Cmd{Cmd: cut(e.Command, 200), Out: out})
+		c := Cmd{Cmd: cut(e.Command, 200)}
+		c.Out, c.Trunc = b.keepOut(e.CommandOutput, &s.outLen)
+		s.cmds = append(s.cmds, c)
 		b.decoy(strings.ToLower(e.Protocol), false, 0)
 		s.times = append(s.times, time.Now())
 		b.gameCommand(e.Command, e.CommandOutput)

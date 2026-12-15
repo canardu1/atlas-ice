@@ -319,6 +319,40 @@ func (b *brain) familiesTick() {
 
 // ---------- dossier ----------
 
+// transcript gathers the commands and full outputs this IP produced in what the
+// brain still holds: its open shell sessions, the one-off group, the last
+// finished replay and its newest boss fight. At most 120 commands, newest last.
+// Call with b.mu held.
+func (b *brain) transcript(ip string) []Cmd {
+	var out []Cmd
+	var live []*session
+	for _, s := range b.sessions {
+		if s.ip == ip {
+			live = append(live, s)
+		}
+	}
+	sort.Slice(live, func(i, j int) bool { return live[i].start.Before(live[j].start) })
+	for _, s := range live {
+		out = append(out, s.cmds...)
+	}
+	if d := b.direct[ip]; d != nil {
+		out = append(out, d.cmds...)
+	}
+	if b.S.ReplayIP == ip {
+		out = append(out, b.S.Replay...)
+	}
+	for _, f := range b.S.Bosses {
+		if f.IP == ip {
+			out = append(out, f.Cmds...)
+			break
+		}
+	}
+	if len(out) > 120 {
+		out = out[len(out)-120:]
+	}
+	return out
+}
+
 func (b *brain) findProfile(ip string) *Profile {
 	if p := b.S.Profiles[ip]; p != nil {
 		return p
@@ -359,7 +393,8 @@ func (b *brain) dossier(ip string) map[string]any {
 	}
 	out := map[string]any{"ip": p.IP, "name": p.Name, "species": d.Name, "speciesId": d.ID, "rarity": d.Rarity, "desc": d.Desc,
 		"country": p.Country, "cc": p.CC, "first": p.First, "last": p.Last, "traps": p.Traps, "tarpitSec": p.TarpitSec,
-		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": cmds, "hosts": p.Hosts, "images": p.Images,
+		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": cmds, "transcript": b.transcript(ip),
+		"hosts": p.Hosts, "images": p.Images,
 		"client": p.Client, "tags": tags, "timeline": tl, "banned": b.banned[ip] || b.pushed[ip],
 		"reported": p.Reported, "abuseScore": p.AbuseScore, "node": b.cfg.NodeName,
 		"intents": intentLabels(p.Intents)}
@@ -419,7 +454,8 @@ func (b *brain) feedDossier(ip string) map[string]any {
 	sort.SliceStable(tl, func(i, j int) bool { return tl[i].T > tl[j].T })
 	return map[string]any{"ip": ip, "name": "Not seen by the traps", "species": "Outside the traps", "speciesId": "",
 		"rarity": "common", "country": country, "cc": cc, "first": first, "last": last, "timeline": tl,
-		"banned": banned, "node": b.cfg.NodeName, "seenOnly": true,
+		"transcript": b.transcript(ip),
+		"banned":     banned, "node": b.cfg.NodeName, "seenOnly": true,
 		"abuse": map[string]any{"enabled": false, "categories": []string{}, "comment": ""}}
 }
 
