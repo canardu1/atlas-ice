@@ -287,6 +287,12 @@ func (b *brain) weekLure(ev, d string) {
 		b.wk.sample("galah", d)
 	case "gopot/http", "gopot/ftp":
 		b.wk.sample("gopot", d)
+	case "smtp/relay", "smtp/accept":
+		b.wk.sample("mail", d)
+	case "ftp/put", "imap/append":
+		b.wk.sample("mail", d)
+	case "adb/exec":
+		b.wk.sample("adb", d)
 	}
 }
 

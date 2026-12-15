@@ -60,6 +60,9 @@ type Profile struct {
 	GoPot        int      `json:"gopot,omitempty"`      // requests seen on the go-pot tarpit
 	GoPotPaths   []string `json:"gopotPaths,omitempty"` // distinct "METHOD path" it asked go-pot for
 	GoPotHeld    float64  `json:"gopotHeld,omitempty"`  // longest go-pot stall it sat through, seconds
+	MailProbe    int      `json:"mailProbe,omitempty"`  // connects to the fake mail daemons
+	FTPProbe     int      `json:"ftpProbe,omitempty"`   // connects to the fake ProFTPD
+	ADBProbe     int      `json:"adbProbe,omitempty"`   // connects to the fake Android Debug Bridge
 	Intents      []string `json:"intents,omitempty"`    // what it was after (intent.go)
 	HumanWhy     []string `json:"humanWhy,omitempty"`
 }
