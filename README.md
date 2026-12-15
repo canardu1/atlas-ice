@@ -325,6 +325,13 @@ The brain picks the categories from what the attacker did (SSH brute force, hack
 
 To report every banned attacker automatically, answer `true` to the installer's question (`ABUSEIPDB_AUTO=true`). Automatic reports stop at `ABUSEIPDB_DAILY` a day (200 by default; the free plan allows 1,000), and the same address is reported at most once a day.
 
+### IOCs, URLhaus and abuse mailboxes
+
+The brain collects indicators of compromise per attacker: full download URLs, planted SSH keys (as `SHA256:` fingerprints), dropped and launched file paths, and contact emails — all shown in the dossier and included in the copy-as-text report.
+
+- **URLhaus** (`URLHAUS_SUBMIT=true`, the installer asks): every new `http(s)` URL a bot tries to download is submitted anonymously to [URLhaus](https://urlhaus.abuse.ch), at most `URLHAUS_DAILY` a day (100 by default) and each URL only once. A green `[Report]` event marks each submission.
+- **Abuse contact**: when a dossier opens, the brain asks RDAP for the network's abuse mailbox — once per IP, cached — and shows it next to the report buttons, for providers AbuseIPDB does not reach.
+
 ## Weekly report
 
 Every Monday the brain writes a Markdown report on the week just ended (ISO week, UTC), made to improve the traps rather than to show off:
@@ -443,6 +450,7 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `ABUSEIPDB_KEY` | none | AbuseIPDB API key, in `secrets.env`: turns on the report button |
 | `REPORT_TOKEN` | none | read-only token for the weekly reports, in `secrets.env`; create it with `sudo atlas-ice report-token` |
 | `ABUSEIPDB_AUTO` / `ABUSEIPDB_DAILY` | `false` / `200` | report every banned attacker automatically, at most this many a day |
+| `URLHAUS_SUBMIT` / `URLHAUS_DAILY` | `false` / `100` | submit the dropper URLs bots try to URLhaus, anonymously, at most this many a day |
 | `QUICKSAND` | `true` | slower tarpit for returning bots |
 | `SHELL_ADMIT_AFTER` | `3` | the fake shell lets in, whatever the password, the n-th attempt of the same IP or the n-th time the same password is tried from any IP (botnets spread one list over many IPs); `0`: only the passwords in its list |
 | `TARPIT_BAN` | `false` | also ban IPs that scan the tarpit (see Quicksand) |

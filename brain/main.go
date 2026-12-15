@@ -56,6 +56,8 @@ type config struct {
 	AbuseKey                                      string
 	AbuseAuto                                     bool
 	AbuseDaily                                    int
+	URLhausSubmit                                 bool
+	URLhausDaily                                  int
 	ReportToken                                   string
 }
 
@@ -117,6 +119,8 @@ func loadConfig() config {
 		AbuseKey:        env("ABUSEIPDB_KEY", ""),
 		AbuseAuto:       env("ABUSEIPDB_AUTO", "false") == "true",
 		AbuseDaily:      envInt("ABUSEIPDB_DAILY", 200),
+		URLhausSubmit:   env("URLHAUS_SUBMIT", "false") == "true",
+		URLhausDaily:    envInt("URLHAUS_DAILY", 100),
 		ReportToken:     env("REPORT_TOKEN", ""),
 	}
 	if cfg.SessionIdleMin < 1 {
@@ -257,6 +261,10 @@ type brain struct {
 	wallDirty     bool
 	families      []*Family
 	familiesJSON  string
+	urlhausQ      []pendingURL
+	urlhausDone   map[string]bool
+	urlhausDay    string
+	urlhausN      int
 	wk            *Week
 	prevWk        *Week
 	seen          Seen
@@ -1203,6 +1211,7 @@ func main() {
 	go b.pollDecisions()
 	every(10*time.Second, b.pollDecisions)
 	every(30*time.Second, b.save)
+	every(5*time.Second, b.urlhausTick)
 	b.hist.prune(time.Now())
 	every(time.Hour, func() { b.hist.prune(time.Now()) })
 	every(30*time.Second, func() {

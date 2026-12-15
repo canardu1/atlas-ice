@@ -44,6 +44,7 @@ func (p *Profile) beat(t, msg string) {
 }
 
 var reURLHost = regexp.MustCompile(`(?i)\b(?:https?|ftp|tftp)://([a-z0-9.-]+|\[[0-9a-f:]+\])`)
+var reURLFull = regexp.MustCompile(`(?i)\bhttps?://[^\s'"<>&|;)]+`)
 var reTftpHost = regexp.MustCompile(`(?i)\btftp\b[^;|&]*?\s((?:\d{1,3}\.){3}\d{1,3})\b`)
 
 // reSSHKey finds a public key blob an attacker echoes into authorized_keys or
@@ -110,6 +111,22 @@ func (p *Profile) trackCmd(cmd string) {
 		p.Hosts = addUnique(p.Hosts, h, 12)
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
+	for _, u := range reURLFull.FindAllString(cmd, -1) {
+		u = strings.TrimRight(u, ".,;)]}")
+		if pu, err := url.Parse(u); err == nil {
+			if ip := net.ParseIP(pu.Hostname()); pu.Hostname() == "localhost" || ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified()) {
+				continue
+			}
+			if !slices.Contains(p.URLs, u) {
+				p.URLs = addUnique(p.URLs, cut(u, 200), 20)
+			}
+		}
+	}
+	for _, e := range reEmail.FindAllString(cmd, 4) {
+		if !slices.Contains(p.Emails, e) {
+			p.Emails = addUnique(p.Emails, cut(e, 60), 8)
+		}
+	}
 	for _, m := range reSSHKey.FindAllStringSubmatch(cmd, -1) {
 		fp := m[1] + " " + keyFP(m[2])
 		if !slices.Contains(p.Keys, fp) {
@@ -460,6 +477,7 @@ func (b *brain) dossier(ip string) map[string]any {
 		"country": p.Country, "cc": p.CC, "first": p.First, "last": p.Last, "traps": p.Traps, "tarpitSec": p.TarpitSec,
 		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": cmds, "transcript": b.transcript(ip),
 		"hosts": p.Hosts, "images": p.Images, "keys": p.Keys, "payloads": p.Payloads,
+		"urls": p.URLs, "emails": p.Emails,
 		"client": p.Client, "tags": tags, "timeline": tl, "banned": b.banned[ip] || b.pushed[ip],
 		"reported": p.Reported, "abuseScore": p.AbuseScore, "node": b.cfg.NodeName,
 		"intents": intentLabels(p.Intents)}
@@ -484,7 +502,8 @@ func (b *brain) dossier(ip string) map[string]any {
 	for _, c := range cats {
 		catNames = append(catNames, abuseCatName[c])
 	}
-	out["abuse"] = map[string]any{"enabled": b.cfg.AbuseKey != "", "categories": catNames, "comment": comment}
+	out["abuse"] = map[string]any{"enabled": b.cfg.AbuseKey != "", "categories": catNames, "comment": comment,
+		"contact": p.AbuseContact, "net": p.NetName}
 	return out
 }
 
@@ -698,9 +717,14 @@ func (b *brain) intelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http
 		b.mu.Lock()
 		d := b.dossier(ip)
 		b.mu.Unlock()
-		if d != nil { // ban status read live from CrowdSec, outside the lock (it may hit LAPI)
+		if d != nil { // ban status and RDAP abuse contact read live, outside the lock
 			if cip := clean(ip); cip != "" {
 				d["ban"] = b.banState(cip)
+				if contact, net := b.abuseContact(cip); contact != "" || net != "" {
+					if ab, ok := d["abuse"].(map[string]any); ok {
+						ab["contact"], ab["net"] = contact, net
+					}
+				}
 			}
 		}
 		j, _ := json.Marshal(d)

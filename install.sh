@@ -243,6 +243,11 @@ if [ -n "$ABUSEIPDB_KEY" ]; then
 fi
 ABUSEIPDB_DAILY="$(getv ABUSEIPDB_DAILY "$CONF")"; ABUSEIPDB_DAILY="${ABUSEIPDB_DAILY:-200}"
 
+# ----- URLhaus (optional): share the malware URLs attackers try to download
+D_UHS="${URLHAUS_SUBMIT:-$(getv URLHAUS_SUBMIT "$CONF")}"; D_UHS="${D_UHS:-false}"
+ask URLHAUS_SUBMIT "Submit the dropper URLs bots try to URLhaus (abuse.ch), anonymously (true/false)" "$D_UHS"
+URLHAUS_DAILY="$(getv URLHAUS_DAILY "$CONF")"; URLHAUS_DAILY="${URLHAUS_DAILY:-100}"
+
 if [ "$PLESK" -eq 1 ]; then
   ask DASH_DOMAIN "Plesk domain for the dashboard (must exist, HTTPS on; empty = none)" "$D_DOMAIN"
 else
@@ -437,6 +442,8 @@ LURE_VECTOR_PORT=$LURE_VECTOR_PORT
 LURE_DOCKER_PORT=$LURE_DOCKER_PORT
 ABUSEIPDB_AUTO=$ABUSEIPDB_AUTO
 ABUSEIPDB_DAILY=$ABUSEIPDB_DAILY
+URLHAUS_SUBMIT=$URLHAUS_SUBMIT
+URLHAUS_DAILY=$URLHAUS_DAILY
 QUICKSAND=$QUICKSAND
 TARPIT_STEPS=$TARPIT_STEPS
 TARPIT_BAN=$TARPIT_BAN

