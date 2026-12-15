@@ -67,7 +67,7 @@ var reRansom = regexp.MustCompile(`(?i)bitcoin|\bbtc\b|ransom|recover your|backu
 
 func main() {
 	logPath := flag.String("log", env("LURES_LOG", "/var/log/atlas-ice/lures/lures.log"), "log file")
-	enabled := flag.String("lures", env("LURES", "maze,wp,bait,es,eth,redis,ollama,vector,agentbait,docker,weblogic,pulsar,btc"), "which lures to run")
+	enabled := flag.String("lures", env("LURES", "maze,wp,bait,es,eth,redis,ollama,vector,agentbait,docker,weblogic,pulsar,btc,smtp,pop3,imap,ftp"), "which lures to run")
 	httpPort := flag.String("http", env("LURE_HTTP_PORT", "8088"), "port of the web lures (maze, WordPress, bait files)")
 	esPort := flag.String("es", env("LURE_ES_PORT", "9200"), "Elasticsearch port")
 	ethPort := flag.String("eth", env("LURE_ETH_PORT", "8545"), "Ethereum JSON-RPC port")
@@ -78,6 +78,10 @@ func main() {
 	weblogicPort := flag.String("weblogic", env("LURE_WEBLOGIC_PORT", "7001"), "WebLogic console port")
 	pulsarPort := flag.String("pulsar", env("LURE_PULSAR_PORT", "8080"), "Pulsar admin API port")
 	btcPort := flag.String("btc", env("LURE_BTC_PORT", "8332"), "Bitcoin Core RPC port")
+	smtpPort := flag.String("smtp", env("LURE_SMTP_PORT", "2525"), "SMTP port (redirected from :25)")
+	pop3Port := flag.String("pop3", env("LURE_POP3_PORT", "8110"), "POP3 port (redirected from :110)")
+	imapPort := flag.String("imap", env("LURE_IMAP_PORT", "8143"), "IMAP port (redirected from :143)")
+	ftpPort := flag.String("ftp", env("LURE_FTP_PORT", "8021"), "FTP port (redirected from :21)")
 	showVersion := flag.Bool("version", false, "print the version")
 	flag.Parse()
 	if *showVersion {
@@ -133,6 +137,22 @@ func main() {
 	}
 	if on["btc"] {
 		go serveHTTP(":"+*btcPort, http.HandlerFunc(bitcoinRPC))
+		started++
+	}
+	if on["smtp"] {
+		go serveSMTP(":" + *smtpPort)
+		started++
+	}
+	if on["pop3"] {
+		go servePOP3(":" + *pop3Port)
+		started++
+	}
+	if on["imap"] {
+		go serveIMAP(":" + *imapPort)
+		started++
+	}
+	if on["ftp"] {
+		go serveFTP(":" + *ftpPort)
 		started++
 	}
 	if started == 0 {

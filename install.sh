@@ -10,7 +10,7 @@
 #
 # Settings can also be passed as environment variables (sudo -E or VAR=x before bash):
 #   TARPIT_PORT SHELL_PORT SHELL_ADMIT_AFTER ALLOWLIST DASH_DOMAIN NODE_NAME AUTO_UPDATE QUICKSAND TARPIT_BAN
-#   LURES (comma list of maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker,weblogic,pulsar,btc or none) BAIT_DOMAINS LURE_BAN
+#   LURES (comma list of maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker,weblogic,pulsar,btc,smtp,pop3,imap,ftp or none) BAIT_DOMAINS LURE_BAN
 #   HUMAN_BAN (true|false: ban humans on sight instead of letting them play) SESSION_IDLE_MIN (idle shell timeout)
 #   ABUSEIPDB_KEY (optional) ABUSEIPDB_AUTO (true|false)
 #   AI_PROVIDER (deepseek|openai|ollama|none) AI_MODEL OPEN_AI_SECRET_KEY (API key) OLLAMA_INSTALL (yes|no)
@@ -23,7 +23,7 @@ LOGDIR=/var/log/atlas-ice
 STATE=/var/lib/atlas-ice
 SVC_USER=atlas-ice
 UNITS=(atlas-ice-tarpit atlas-ice-shell atlas-ice-brain)
-ALL_LURES="maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker,weblogic,pulsar,btc"
+ALL_LURES="maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker,weblogic,pulsar,btc,smtp,pop3,imap,ftp"
 
 YES=0; UPGRADE=0; WANT_VERSION=""
 while [ $# -gt 0 ]; do
@@ -206,25 +206,38 @@ if [ "$AI_PROVIDER" = ollama ] && ! command -v ollama >/dev/null; then
 fi
 # ----- decoys
 D_LURES="${LURES:-$(getv LURES "$CONF")}"; D_LURES="${D_LURES:-$ALL_LURES}"
-ask LURES "Decoys to run: maze, wp, bait, es, eth, redis, telnet, mcp, ollama, vector, agentbait, docker, weblogic, pulsar, btc (comma separated, or none)" "$D_LURES"
+ask LURES "Decoys to run: maze, wp, bait, es, eth, redis, telnet, mcp, ollama, vector, agentbait, docker, weblogic, pulsar, btc, smtp, pop3, imap, ftp (comma separated, or none)" "$D_LURES"
 LURES="$(echo "$LURES" | tr -d ' ' | tr '[:upper:]' '[:lower:]')"; [ "$LURES" = none ] && LURES=""
 lure_port() { local v; v="$(getv "$1" "$CONF")"; printf -v "$1" '%s' "${!1:-${v:-$2}}"; }
 lure_port LURE_HTTP_PORT 8088; lure_port LURE_ES_PORT 9200; lure_port LURE_ETH_PORT 8545
 lure_port LURE_REDIS_PORT 6379; lure_port TELNET_PORT 23; lure_port MCP_PORT 8000
 lure_port LURE_OLLAMA_PORT 11434; lure_port LURE_VECTOR_PORT 6333; lure_port LURE_DOCKER_PORT 2375
 lure_port LURE_WEBLOGIC_PORT 7001; lure_port LURE_PULSAR_PORT 8080; lure_port LURE_BTC_PORT 8332
+# mail and FTP decoys bind high ports; iptables REDIRECT puts them on the real ones
+lure_port LURE_SMTP_PORT 2525; lure_port LURE_POP3_PORT 8110; lure_port LURE_IMAP_PORT 8143; lure_port LURE_FTP_PORT 8021
 # a decoy whose port is taken by a real service is left out
 KEPT=""
 for l in ${LURES//,/ }; do
+  real="" # the public port a REDIRECT rule would claim for this decoy
   case "$l" in maze|wp|bait|agentbait) p=$LURE_HTTP_PORT ;; ollama) p=$LURE_OLLAMA_PORT ;; vector) p=$LURE_VECTOR_PORT ;; docker) p=$LURE_DOCKER_PORT ;; es) p=$LURE_ES_PORT ;; eth) p=$LURE_ETH_PORT ;;
-    redis) p=$LURE_REDIS_PORT ;; telnet) p=$TELNET_PORT ;; mcp) p=$MCP_PORT ;; weblogic) p=$LURE_WEBLOGIC_PORT ;; pulsar) p=$LURE_PULSAR_PORT ;; btc) p=$LURE_BTC_PORT ;; *) warn "Unknown decoy: $l"; continue ;; esac
+    redis) p=$LURE_REDIS_PORT ;; telnet) p=$TELNET_PORT ;; mcp) p=$MCP_PORT ;; weblogic) p=$LURE_WEBLOGIC_PORT ;; pulsar) p=$LURE_PULSAR_PORT ;; btc) p=$LURE_BTC_PORT ;;
+    smtp) p=$LURE_SMTP_PORT; real=25 ;; pop3) p=$LURE_POP3_PORT; real=110 ;; imap) p=$LURE_IMAP_PORT; real=143 ;; ftp) p=$LURE_FTP_PORT; real=21 ;;
+    *) warn "Unknown decoy: $l"; continue ;; esac
   if port_busy "$p" && ! ss -Hltnp "sport = :$p" 2>/dev/null | grep -qE 'atlas-ice|beelzebub'; then
     warn "Port $p is used by another service: leaving out the '$l' decoy."; continue
+  fi
+  if [ -n "$real" ] && port_busy "$real"; then
+    warn "Port $real is used by another service: leaving out the '$l' decoy (the redirect would steal its traffic)."; continue
   fi
   KEPT="${KEPT:+$KEPT,}$l"
 done
 LURES="$KEPT"
+# the real ports the redirect service claims, one per kept mail/FTP decoy
+REDIRECT_ENABLE=""
 lure_on() { [[ ",$LURES," == *",$1,"* ]]; }
+lure_on smtp && REDIRECT_ENABLE+=" 25"; lure_on pop3 && REDIRECT_ENABLE+=" 110"
+lure_on imap && REDIRECT_ENABLE+=" 143"; lure_on ftp && REDIRECT_ENABLE+=" 21"
+REDIRECT_ENABLE="${REDIRECT_ENABLE# }"
 D_BAITD="${BAIT_DOMAINS:-$(getv BAIT_DOMAINS "$CONF")}"
 BAIT_DOMAINS=""
 if [ "$PLESK" -eq 1 ] && lure_on bait; then
@@ -495,6 +508,11 @@ LURE_DOCKER_PORT=$LURE_DOCKER_PORT
 LURE_WEBLOGIC_PORT=$LURE_WEBLOGIC_PORT
 LURE_PULSAR_PORT=$LURE_PULSAR_PORT
 LURE_BTC_PORT=$LURE_BTC_PORT
+LURE_SMTP_PORT=$LURE_SMTP_PORT
+LURE_POP3_PORT=$LURE_POP3_PORT
+LURE_IMAP_PORT=$LURE_IMAP_PORT
+LURE_FTP_PORT=$LURE_FTP_PORT
+REDIRECT_ENABLE=$REDIRECT_ENABLE
 GALAH=$GALAH
 GALAH_PORT=$GALAH_PORT
 GOPOT=$GOPOT
@@ -566,11 +584,18 @@ systemctl reload-or-restart crowdsec
 systemctl enable --now crowdsec-firewall-bouncer >/dev/null 2>&1 || true
 systemctl restart crowdsec-firewall-bouncer || warn "Firewall bouncer did not restart: check 'journalctl -u crowdsec-firewall-bouncer'."
 for u in "${UNITS[@]}"; do systemctl enable "$u" >/dev/null 2>&1; systemctl restart "$u"; done
-if lure_on maze || lure_on wp || lure_on bait || lure_on es || lure_on eth || lure_on redis || lure_on ollama || lure_on vector || lure_on agentbait || lure_on docker || lure_on weblogic || lure_on pulsar || lure_on btc; then
+if lure_on maze || lure_on wp || lure_on bait || lure_on es || lure_on eth || lure_on redis || lure_on ollama || lure_on vector || lure_on agentbait || lure_on docker || lure_on weblogic || lure_on pulsar || lure_on btc || lure_on smtp || lure_on pop3 || lure_on imap || lure_on ftp; then
   systemctl enable atlas-ice-lures >/dev/null 2>&1; systemctl restart atlas-ice-lures
   UNITS+=(atlas-ice-lures)
 else
   systemctl disable --now atlas-ice-lures >/dev/null 2>&1 || true
+fi
+# the NAT redirect unit claims the real mail/FTP ports for the decoys
+if [ -n "$REDIRECT_ENABLE" ]; then
+  systemctl enable --now atlas-ice-redirect >/dev/null 2>&1 || warn "Redirect unit did not start: the mail/FTP decoys only listen on their high ports."
+  UNITS+=(atlas-ice-redirect)
+else
+  systemctl disable --now atlas-ice-redirect >/dev/null 2>&1 || true
 fi
 for c in galah gopot; do
   BIN="/usr/local/bin/atlas-ice-$c"
@@ -660,6 +685,10 @@ if [ "$PLESK" -eq 1 ]; then
   lure_on weblogic && FW_PORTS+=",$LURE_WEBLOGIC_PORT/tcp"
   lure_on pulsar && FW_PORTS+=",$LURE_PULSAR_PORT/tcp"
   lure_on btc && FW_PORTS+=",$LURE_BTC_PORT/tcp"
+  lure_on smtp && FW_PORTS+=",25/tcp"
+  lure_on pop3 && FW_PORTS+=",110/tcp"
+  lure_on imap && FW_PORTS+=",143/tcp"
+  lure_on ftp && FW_PORTS+=",21/tcp"
   [ -n "$GALAH" ] && FW_PORTS+=",$GALAH_PORT/tcp"
   [ -n "$GOPOT" ] && FW_PORTS+=",$GOPOT_PORT/tcp,$GOPOT_FTP_PORT/tcp"
   bash "$REL/scripts/plesk-firewall.sh" open "$FW_PORTS" || warn "Open the trap ports ($FW_PORTS) in Tools & Settings > Firewall."
