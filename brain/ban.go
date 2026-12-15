@@ -168,17 +168,22 @@ func (b *brain) afterBan(ip, trap string) {
 	b.requestKick(ip) // before closing: it tells open sockets from live session records
 	b.closeSessionsOf(ip)
 	b.mu.Unlock()
-	go b.verifyBan(ip, trap)
+	d := b.verifyDelay
+	if d == 0 {
+		d = defaultVerifyDelay
+	}
+	go b.verifyBan(ip, trap, d)
 }
 
-// verifyDelay is how long after an accepted alert we check for the decision.
-var verifyDelay = 3 * time.Second
+// defaultVerifyDelay is how long after an accepted alert we check for the
+// decision; brain.verifyDelay overrides it (tests).
+const defaultVerifyDelay = 3 * time.Second
 
 // verifyBan checks that a ban the LAPI accepted really became a decision: without
 // one the firewall bouncer blocks nothing and "ban sent" would be a lie. On
 // failure the IP may be banned again at the next offence.
-func (b *brain) verifyBan(ip, trap string) {
-	time.Sleep(verifyDelay)
+func (b *brain) verifyBan(ip, trap string, delay time.Duration) {
+	time.Sleep(delay)
 	decs, err := b.decisionsFor(ip)
 	n := 0
 	if err == nil {

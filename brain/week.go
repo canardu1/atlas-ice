@@ -291,6 +291,8 @@ func (b *brain) weekLure(ev, d string) {
 		b.wk.sample("mail", d)
 	case "ftp/put", "imap/append":
 		b.wk.sample("mail", d)
+	case "adb/exec":
+		b.wk.sample("adb", d)
 	}
 }
 

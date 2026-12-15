@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -83,7 +82,7 @@ func (f *ftpClient) pasv() net.Conn {
 	}
 	p1, _ := strconv.Atoi(parts[4])
 	p2, _ := strconv.Atoi(parts[5])
-	d, err := net.Dial("tcp", fmt.Sprintf("%s:%d", strings.Join(parts[:4], "."), p1*256+p2))
+	d, err := net.Dial("tcp", net.JoinHostPort(strings.Join(parts[:4], "."), strconv.Itoa(p1*256+p2)))
 	if err != nil {
 		f.t.Fatal(err)
 	}

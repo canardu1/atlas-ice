@@ -502,6 +502,31 @@ func (b *brain) onLure(line string) {
 		p.Tags["squatter"] = true
 		b.event(2, ip, "made a directory on the fake FTP ("+cut(d, 50)+")")
 		b.lureBan(e.Trap, ip, "FTP write")
+	case "adb/connect":
+		if p.ADBProbe == 0 {
+			b.event(2, ip, "found the open ADB port")
+		}
+		p.ADBProbe++
+	case "adb/open":
+		b.event(2, ip, "opened "+cut(d, 40)+" on the fake ADB")
+	case "adb/exec":
+		p.Tags["botnet"] = true
+		p.Cmds++
+		p.Sample = addUnique(p.Sample, "adb> "+cut(d, 100), 6)
+		p.trackCmd("adb> " + d)
+		b.addXP("lures", 30)
+		b.event(2, ip, "ran a command on the fake ADB: "+cut(d, 60))
+		b.lureBan(e.Trap, ip, "ADB remote exec")
+	case "adb/push":
+		p.Tags["dropper"] = true
+		p.Sample = addUnique(p.Sample, "adb push "+cut(d, 80), 6)
+		if f, ok := fileIOC(d); ok && !slices.Contains(p.Payloads, f) {
+			p.Payloads = addUnique(p.Payloads, f, 20)
+			p.beat(time.Now().UTC().Format(time.RFC3339), "dropped "+f)
+		}
+		b.addXP("lures", 20)
+		b.event(2, ip, "pushed "+cut(d, 50)+" onto the fake ADB")
+		b.lureBan(e.Trap, ip, "pushed a file over ADB")
 	case "mcp/probe": // the fake MCP on the web lure port
 		b.event(2, ip, "looked for an MCP server ("+cut(d, 30)+")")
 	case "mcp/call":
@@ -517,7 +542,8 @@ func (b *brain) onLure(line string) {
 		"weblogic/login": true, "weblogic/exploit": true, "pulsar/upload": true, "pulsar/delete": true, "pulsar/write": true,
 		"btc/login": true, "btc/heist": true, "btc/wallet": true, "btc/unlock": true,
 		"smtp/login": true, "pop3/login": true, "imap/login": true, "ftp/login": true, "smtp/relay": true,
-		"ftp/put": true, "ftp/del": true, "ftp/get": true, "ftp/mkdir": true, "imap/append": true, "pop3/dele": true}[e.Trap+"/"+e.Action]
+		"ftp/put": true, "ftp/del": true, "ftp/get": true, "ftp/mkdir": true, "imap/append": true, "pop3/dele": true,
+		"adb/exec": true, "adb/push": true}[e.Trap+"/"+e.Action]
 	extra := 0
 	tile := e.Trap
 	switch e.Trap {
