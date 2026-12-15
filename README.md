@@ -118,7 +118,7 @@ Besides the tarpit and the AI shell, ATLAS//ICE runs a set of decoys. The instal
 | `agentbait` | 8088 | Files only AI agents read, hidden instructions, a token burner and a fake AI gateway (see below) | *AI Operator* cards |
 | `docker` | 2375 | An open Docker Engine API on a 32-core, 128 GB "server", the favourite target of cryptominer botnets. Every pull crawls and never finishes, every container is "created" and never runs | The images and commands they wanted to run, container-escape attempts, *Container Hijacker* cards |
 
-Nothing a bot sends is ever run or forwarded: the decoys only answer with canned data and write a log line. Bots that take a bait file, leave a ransom note, try to drain the wallet, use the Redis trick, run a container, call an MCP tool or hammer WordPress more than 10 times are banned (`LURE_BAN=false` to only watch).
+Nothing a bot sends is ever run or forwarded: the decoys only answer with canned data and write a log line. Bots that take a bait file, leave a ransom note, try to drain the wallet, write anything to the open Elasticsearch or Redis (an index write or delete, a `SET`/`DEL`/`SAVE`, `EVAL`, `CONFIG SET`, a module, a flush), run a container, call an MCP tool or hammer WordPress more than 10 times are banned (`LURE_BAN=false` to only watch). Reads — `GET`, `KEYS`, `_cat`, `_search`, `INFO` — stay free, so scrapers keep visiting.
 
 ## Traps for AI attackers
 

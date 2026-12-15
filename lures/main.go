@@ -493,6 +493,21 @@ func readRESP(br *bufio.Reader) ([]string, error) {
 // Any other name gets the error a real Redis sends, since "+OK" to a made-up command is a honeypot tell.
 var redisKnown = map[string]bool{}
 
+// redisWrite are the commands that change the dataset: on an open Redis every
+// one of them is an abuse attempt, so the brain bans whoever sends them.
+var redisWrite = map[string]bool{}
+
+func init() {
+	for _, c := range strings.Fields(`SET SETEX SETNX PSETEX MSET MSETNX GETSET GETDEL APPEND SETRANGE INCR INCRBY
+		INCRBYFLOAT DECR DECRBY LPUSH LPUSHX RPUSH RPUSHX LPOP RPOP LSET LREM LINSERT LMOVE RPOPLPUSH SADD SREM SPOP
+		SMOVE SINTERSTORE SUNIONSTORE SDIFFSTORE HSET HSETNX HMSET HDEL HINCRBY HINCRBYFLOAT ZADD ZINCRBY ZREM
+		ZPOPMIN ZPOPMAX ZRANGESTORE ZINTERSTORE ZUNIONSTORE ZDIFFSTORE SETBIT BITFIELD BITOP PFADD PFMERGE
+		GEOADD EXPIRE EXPIREAT PEXPIRE PEXPIREAT PERSIST RENAME RENAMENX MOVE COPY SWAPDB RESTORE MIGRATE
+		EVAL EVALSHA SCRIPT DEBUG FUNCTION FCALL SORT SHUTDOWN SAVE BGSAVE`) {
+		redisWrite[c] = true
+	}
+}
+
 func init() {
 	for _, c := range strings.Fields(`APPEND BGREWRITEAOF BGSAVE BITCOUNT BLPOP BRPOP CLIENT CLUSTER COMMAND CONFIG DBSIZE DEBUG DECR DECRBY DEL DISCARD
 		DUMP ECHO EVAL EVALSHA EXEC EXISTS EXPIRE EXPIREAT FLUSHALL FLUSHDB GET GETDEL GETEX GETRANGE GETSET HDEL HELLO HEXISTS HGET
@@ -576,6 +591,8 @@ func redisConn(c net.Conn) {
 					L.put("redis", ip, "ransom", args[2])
 				} else if strings.Contains(args[2], "* * *") || strings.Contains(args[2], "ssh-rsa") {
 					L.put("redis", ip, "payload", args[2])
+				} else {
+					L.put("redis", ip, "set", strings.Join(args[1:], " "))
 				}
 			}
 		case "CONFIG":
@@ -614,6 +631,9 @@ func redisConn(c net.Conn) {
 				reply = bulk(args[1])
 			}
 		case "EXISTS", "DEL", "UNLINK":
+			if cmd != "EXISTS" {
+				L.put("redis", ip, "del", line)
+			}
 			n := 0
 			for _, k := range args[1:] {
 				if _, ok := store[k]; ok {
@@ -641,8 +661,15 @@ func redisConn(c net.Conn) {
 				c.Write([]byte(reply))
 				return
 			}
+			if cmd == "SAVE" || cmd == "BGSAVE" {
+				L.put("redis", ip, "write", line)
+			}
 		default:
-			L.put("redis", ip, "cmd", line)
+			if redisWrite[cmd] {
+				L.put("redis", ip, "write", line)
+			} else {
+				L.put("redis", ip, "cmd", line)
+			}
 			if !redisKnown[cmd] {
 				reply = redisUnknown(args)
 			}

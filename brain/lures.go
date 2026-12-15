@@ -130,8 +130,18 @@ func (b *brain) onLure(line string) {
 	case "es/list":
 		b.event(2, ip, "listed the Elasticsearch indices")
 	case "es/delete":
+		p.Tags["eraser"] = true
 		b.addXP("lures", 5)
 		b.event(2, ip, "deleted the index "+cut(d, 40))
+		b.lureBan(e.Trap, ip, "deleted an Elasticsearch index")
+	case "es/write":
+		p.Tags["squatter"] = true
+		p.Sample = addUnique(p.Sample, "PUT "+cut(d, 90), 6)
+		b.addXP("lures", 10)
+		b.event(2, ip, "wrote to the fake Elasticsearch ("+cut(d, 40)+")")
+		b.lureBan(e.Trap, ip, "wrote to Elasticsearch")
+	case "es/query":
+		b.event(2, ip, "queried the fake Elasticsearch ("+cut(d, 40)+")")
 	case "es/ransom", "redis/ransom":
 		where := map[string]string{"es": "Elasticsearch", "redis": "Redis"}[e.Trap]
 		p.Tags["ransom"] = true
@@ -152,9 +162,25 @@ func (b *brain) onLure(line string) {
 		b.lureBan(e.Trap, ip, "Redis CONFIG SET")
 	case "redis/payload":
 		p.Tags["squatter"] = true
+		p.Sample = addUnique(p.Sample, "redis SET payload: "+cut(d, 90), 6)
+		b.addXP("lures", 15)
 		b.event(2, ip, "planted a payload in Redis")
+		b.lureBan(e.Trap, ip, "planted a payload in Redis")
+	case "redis/set", "redis/write":
+		p.Tags["squatter"] = true
+		p.Sample = addUnique(p.Sample, "redis> "+cut(d, 100), 6)
+		p.trackCmd("redis> " + d)
+		b.addXP("lures", 10)
+		b.event(2, ip, "wrote to the fake Redis ("+cut(d, 50)+")")
+		b.lureBan(e.Trap, ip, "wrote to Redis")
+	case "redis/del":
+		p.Tags["eraser"] = true
+		b.event(2, ip, "deleted keys on the fake Redis ("+cut(d, 50)+")")
+		b.lureBan(e.Trap, ip, "deleted Redis keys")
 	case "redis/flush":
+		p.Tags["eraser"] = true
 		b.event(2, ip, "wiped the Redis ("+d+")")
+		b.lureBan(e.Trap, ip, "wiped the Redis")
 	case "redis/module":
 		p.Tags["botnet"] = true
 		b.event(2, ip, "tried to load a rogue Redis module")
@@ -304,7 +330,8 @@ func (b *brain) onLure(line string) {
 	}
 	big := map[string]bool{"ollama/prompt": true, "gateway/key": true, "canary/checkin": true, "vector/dump": true, "vector/delete": true,
 		"agentbait/endpoint": true, "burner/step": true, "docker/pull": true, "docker/create": true, "docker/exec": true}[e.Trap+"/"+e.Action] || map[string]bool{"wp/login": true, "bait/file": true, "es/ransom": true, "redis/ransom": true, "redis/config": true,
-		"redis/payload": true, "redis/module": true, "eth/heist": true, "eth/unlock": true, "es/delete": true}[e.Trap+"/"+e.Action]
+		"redis/payload": true, "redis/module": true, "eth/heist": true, "eth/unlock": true, "es/delete": true,
+		"es/write": true, "redis/set": true, "redis/write": true, "redis/del": true, "redis/flush": true}[e.Trap+"/"+e.Action]
 	extra := 0
 	tile := e.Trap
 	switch e.Trap {

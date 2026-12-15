@@ -80,6 +80,55 @@ func TestTrapBansCountedOnce(t *testing.T) {
 	}
 }
 
+// Writing to the fake Elasticsearch or Redis bans the writer; reads don't.
+func TestLureWriteBans(t *testing.T) {
+	writes := []struct{ trap, action, detail string }{
+		{"es", "delete", "/customers"},
+		{"es", "write", "/read_me/_doc/1"},
+		{"redis", "payload", "ssh-rsa AAAA..."},
+		{"redis", "set", "crack_back redteam"},
+		{"redis", "write", "EVAL return 1 0"},
+		{"redis", "del", "DEL backup:billing"},
+		{"redis", "flush", "FLUSHALL"},
+	}
+	for i, w := range writes {
+		b := testBrain(t)
+		b.cfg.LureBan = true
+		ip := fmt.Sprintf("10.0.0.%d", i+1)
+		b.onLure(`{"t":"2026-12-09T10:00:00Z","trap":"` + w.trap + `","ip":"` + ip + `","action":"` + w.action + `","detail":"` + w.detail + `"}`)
+		waitFor(t, func() bool {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			return b.wk.Traps[w.trap] != nil && b.wk.Traps[w.trap].Bans == 1
+		})
+	}
+}
+
+func TestLureReadsDoNotBan(t *testing.T) {
+	reads := []struct{ trap, action, detail string }{
+		{"es", "probe", "GET /"},
+		{"es", "list", "indices"},
+		{"es", "query", "GET /customers/_search"},
+		{"redis", "connect", ""},
+		{"redis", "cmd", "KEYS *"},
+	}
+	b := testBrain(t)
+	b.cfg.LureBan = true
+	for i, r := range reads {
+		ip := fmt.Sprintf("10.0.1.%d", i+1)
+		b.onLure(`{"t":"2026-12-09T10:00:00Z","trap":"` + r.trap + `","ip":"` + ip + `","action":"` + r.action + `","detail":"` + r.detail + `"}`)
+	}
+	time.Sleep(80 * time.Millisecond)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.wk.Bans != 0 {
+		t.Fatalf("reads banned someone: %d bans", b.wk.Bans)
+	}
+	if tw := b.wk.Traps["es"]; tw == nil || tw.Hits != 3 {
+		t.Fatalf("es hits not counted: %+v", tw)
+	}
+}
+
 func TestMCPBanAttributed(t *testing.T) {
 	b := testBrain(t)
 	b.cfg.LureBan = true
