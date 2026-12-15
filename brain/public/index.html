@@ -562,6 +562,41 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--yl);outline-
 .dacts button{margin:0;min-height:40px;padding:6px 14px;font-size:14px;clip-path:none}
 .dacts button.sec{background:#0b0912;color:var(--ink);border:1px solid var(--line)}
 .dacts button:disabled{opacity:.5;cursor:not-allowed}
+/* fields in the theme: square, dark, cyan chevron and glow (dossier ban row, settings, log filters) */
+.dacts select,.dacts input,.sets select,.logbar select,.logbar input{appearance:none;-webkit-appearance:none;border-radius:0;font:13px "JetBrains Mono",monospace;background-color:#030207;color:var(--ink);border:1px solid var(--line);padding:8px 10px;min-height:40px;box-sizing:border-box;transition:border-color .15s,box-shadow .15s}
+.dacts select,.sets select,.logbar select{cursor:pointer;padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%2318f0ff'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;background-size:9px 6px}
+.dacts input{flex:1 1 180px;min-width:0}
+.dacts input::placeholder,.logbar input::placeholder{color:var(--dim);opacity:.8}
+.dacts select:hover,.dacts input:hover,.sets select:hover,.logbar select:hover,.logbar input:hover{border-color:color-mix(in srgb,var(--cy) 45%,var(--line))}
+.dacts select:focus-visible,.dacts input:focus-visible,.sets select:focus-visible,.logbar select:focus-visible,.logbar input:focus-visible,.sets input:focus-visible{outline:0;border-color:var(--cy);box-shadow:0 0 0 1px var(--cy),0 0 14px #18f0ff44}
+option{background:#0b0912;color:var(--ink)}
+/* Chrome 135+: the open list is ours too, not the system menu */
+@supports (appearance:base-select){
+  .dacts select,.sets select,.logbar select{appearance:base-select;background-image:none;padding-right:10px;display:inline-flex;align-items:center;gap:10px}
+  .dacts select::picker-icon,.sets select::picker-icon,.logbar select::picker-icon{color:var(--cy);font-size:11px;transition:rotate .15s}
+  .dacts select:open::picker-icon,.sets select:open::picker-icon,.logbar select:open::picker-icon{rotate:180deg}
+  .dacts select::picker(select),.sets select::picker(select),.logbar select::picker(select){appearance:base-select;background:#0b0912;border:1px solid var(--cy);box-shadow:0 0 28px #18f0ff33;padding:4px 0;margin-top:4px;border-radius:0}
+  .dacts option,.sets option,.logbar option{font:13px "JetBrains Mono",monospace;padding:8px 12px;gap:10px;color:var(--ink);background:none;cursor:pointer}
+  .dacts option:hover,.dacts option:focus-visible,.sets option:hover,.sets option:focus-visible,.logbar option:hover,.logbar option:focus-visible{background:#18f0ff1a;color:var(--cy);outline:0}
+  .dacts option:checked,.sets option:checked,.logbar option:checked{color:var(--cy)}
+  .dacts option::checkmark,.sets option::checkmark,.logbar option::checkmark{color:var(--cy)}
+}
+/* the confirm window, in place of the browser's */
+.ask{max-width:min(440px,calc(100vw - 32px));padding:0;border:1px solid var(--c,var(--cy));background:var(--panel);color:var(--ink);box-shadow:0 0 44px color-mix(in srgb,var(--c,var(--cy)) 30%,#0000);clip-path:polygon(0 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%)}
+.ask::backdrop{background:#07060bcc;backdrop-filter:blur(3px)}
+.ask[open]{animation:askIn .16s ease-out}
+@keyframes askIn{from{opacity:0;transform:translateY(6px) scale(.98)}}
+.ask form{padding:20px 22px 18px}
+.ask .tag{font:12px/1 "JetBrains Mono",monospace;letter-spacing:.12em;color:var(--c,var(--cy));margin:0 0 10px}
+.ask h4{margin:0 0 8px;font-size:20px;line-height:1.2}
+.ask p{margin:0;color:var(--dim);font-size:15px;overflow-wrap:anywhere}
+.ask p b{color:var(--ink);font:600 14px "JetBrains Mono",monospace}
+.ask .btns{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+.ask button{margin:0;min-height:40px;padding:6px 16px;font-size:14px}
+.ask button.sec{background:#0b0912;color:var(--ink);border:1px solid var(--line);clip-path:none}
+.ask button.sec:hover{border-color:var(--dim)}
+.ask.danger{--c:var(--rd)}
+.ask.danger button.ok{background:var(--rd);color:#fff}
 #dosMsg{font-size:13px;color:var(--dim);margin-top:8px;min-height:1.2em}
 @media print{
   body>*:not(#dos){display:none!important}body::after{display:none}
@@ -574,6 +609,10 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--yl);outline-
 }
 </style>
 <div class="dos" id="dos" hidden role="dialog" aria-modal="true" aria-labelledby="dosName"><div class="dosIn" id="dosIn"></div></div>
+<dialog class="ask" id="ask" aria-labelledby="askT" aria-describedby="askP"><form method="dialog">
+  <p class="tag" aria-hidden="true">// CONFIRM</p><h4 id="askT"></h4><p id="askP"></p>
+  <div class="btns"><button type="submit" class="sec" value="no" id="askNo">Cancel</button><button type="submit" class="ok" value="ok" id="askOk"></button></div>
+</form></dialog>
 <div class="dos" id="setv" hidden role="dialog" aria-modal="true" aria-labelledby="setTitle"><div class="dosIn sets">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h3 id="setTitle" style="margin:0">Settings</h3><button type="button" class="x" id="setX">Close</button></div>
   <p class="help" style="margin:0 0 14px">Keys are never shown again once saved: you can replace or remove them. Saving restarts the services, which takes about a minute.</p>
@@ -1540,12 +1579,22 @@ $('logLink').addEventListener('click',e=>{e.preventDefault();history.replaceStat
 const dosPost=async(url,body)=>{
   const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json','X-Atlas':'1'},body:JSON.stringify(body)});
   const j=await r.json();if(!r.ok)throw new Error(j.error||'failed')};
+const DURS={'4h':'4 hours','24h':'24 hours','168h':'7 days','8760h':'a year'};
+// ask: the theme's confirm window. Resolves true only on the confirm button;
+// Esc, Cancel and a click outside resolve false.
+const ask=(title,html,ok,danger)=>new Promise(res=>{
+  const d=$('ask');$('askT').textContent=title;$('askP').innerHTML=html;$('askOk').textContent=ok;
+  d.classList.toggle('danger',!!danger);d.returnValue='';
+  d.addEventListener('close',()=>res(d.returnValue==='ok'),{once:true});
+  d.showModal();$('askNo').focus();
+});
+$('ask').addEventListener('click',e=>{if(e.target===e.currentTarget)e.currentTarget.close()});
 const dosBanDo=async also=>{
   const d=DOS;if(!d)return;
   const dur=($('dosDur')||{}).value||'',reason=(($('dosReason')||{}).value||'').trim();
   const m=$('dosBanMsg');
   if(!LIVE){m.textContent='Demo mode: nothing was sent.';return}
-  if(!confirm(`Ban ${d.ip} for ${dur||'the configured duration'}${also?' and report it to AbuseIPDB':''}?`))return;
+  if(!await ask(also?'Report and ban?':'Ban this IP?',`<b>${esc(d.ip)}</b> will be blocked on every port for ${esc(DURS[dur]||'the configured duration')}${also?', and reported to AbuseIPDB':''}.${reason?` Reason: “${esc(reason)}”.`:''}`,also?'Report + ban':'Ban now',true))return;
   m.textContent='Sending…';
   try{
     if(also){try{await dosPost('api/report',{ip:d.ip})}catch(err){m.textContent='Report failed: '+err.message+' — banning anyway…'}}
@@ -1557,7 +1606,7 @@ const dosUnbanDo=async()=>{
   const d=DOS;if(!d)return;
   const m=$('dosBanMsg');
   if(!LIVE){m.textContent='Demo mode: nothing was sent.';return}
-  if(!confirm(`Lift the ban on ${d.ip}?`))return;
+  if(!await ask('Lift the ban?',`<b>${esc(d.ip)}</b> will be able to reach this server again.`,'Lift the ban'))return;
   m.textContent='Sending…';
   try{await dosPost('api/unban',{ip:d.ip});m.textContent='Ban lifted.';openDossier(d.ip)}
   catch(err){m.textContent='Not sent: '+err.message}
@@ -1588,7 +1637,7 @@ document.addEventListener('click',async e=>{
   const t=e.target.closest('[data-ip]');if(t&&!e.target.closest('a'))openDossier(t.dataset.ip);
 });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){if(!$('dos').hidden)closeDossier();else if(setOpen())closeSet();else if(logOpen())closeLog()}
+  if(e.key==='Escape'){if($('ask').open)return;if(!$('dos').hidden)closeDossier();else if(setOpen())closeSet();else if(logOpen())closeLog()}
   if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('article[data-ip]')){e.preventDefault();openDossier(e.target.dataset.ip)}
 });
 
