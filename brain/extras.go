@@ -54,6 +54,7 @@ type Profile struct {
 	AbuseScore   int      `json:"abuseScore,omitempty"`
 	DockerProbe  int      `json:"dockerProbe,omitempty"`
 	HealthProbe  int      `json:"healthProbe,omitempty"`
+	BTCProbe     int      `json:"btcProbe,omitempty"`
 	Intents      []string `json:"intents,omitempty"` // what it was after (intent.go)
 	HumanWhy     []string `json:"humanWhy,omitempty"`
 }

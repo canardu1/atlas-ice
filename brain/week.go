@@ -281,6 +281,8 @@ func (b *brain) weekLure(ev, d string) {
 		b.wk.sample("pulsar", d)
 	case "weblogic/exploit":
 		b.wk.sample("weblogic", d)
+	case "btc/heist":
+		b.wk.sample("btc", d)
 	}
 }
 

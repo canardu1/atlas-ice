@@ -10,7 +10,7 @@
 #
 # Settings can also be passed as environment variables (sudo -E or VAR=x before bash):
 #   TARPIT_PORT SHELL_PORT SHELL_ADMIT_AFTER ALLOWLIST DASH_DOMAIN NODE_NAME AUTO_UPDATE QUICKSAND TARPIT_BAN
-#   LURES (comma list of maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker,weblogic,pulsar or none) BAIT_DOMAINS LURE_BAN
+#   LURES (comma list of maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker,weblogic,pulsar,btc or none) BAIT_DOMAINS LURE_BAN
 #   HUMAN_BAN (true|false: ban humans on sight instead of letting them play) SESSION_IDLE_MIN (idle shell timeout)
 #   ABUSEIPDB_KEY (optional) ABUSEIPDB_AUTO (true|false)
 #   AI_PROVIDER (deepseek|openai|ollama|none) AI_MODEL OPEN_AI_SECRET_KEY (API key) OLLAMA_INSTALL (yes|no)
@@ -23,7 +23,7 @@ LOGDIR=/var/log/atlas-ice
 STATE=/var/lib/atlas-ice
 SVC_USER=atlas-ice
 UNITS=(atlas-ice-tarpit atlas-ice-shell atlas-ice-brain)
-ALL_LURES="maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker,weblogic,pulsar"
+ALL_LURES="maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker,weblogic,pulsar,btc"
 
 YES=0; UPGRADE=0; WANT_VERSION=""
 while [ $# -gt 0 ]; do
@@ -206,18 +206,18 @@ if [ "$AI_PROVIDER" = ollama ] && ! command -v ollama >/dev/null; then
 fi
 # ----- decoys
 D_LURES="${LURES:-$(getv LURES "$CONF")}"; D_LURES="${D_LURES:-$ALL_LURES}"
-ask LURES "Decoys to run: maze, wp, bait, es, eth, redis, telnet, mcp, ollama, vector, agentbait, docker, weblogic, pulsar (comma separated, or none)" "$D_LURES"
+ask LURES "Decoys to run: maze, wp, bait, es, eth, redis, telnet, mcp, ollama, vector, agentbait, docker, weblogic, pulsar, btc (comma separated, or none)" "$D_LURES"
 LURES="$(echo "$LURES" | tr -d ' ' | tr '[:upper:]' '[:lower:]')"; [ "$LURES" = none ] && LURES=""
 lure_port() { local v; v="$(getv "$1" "$CONF")"; printf -v "$1" '%s' "${!1:-${v:-$2}}"; }
 lure_port LURE_HTTP_PORT 8088; lure_port LURE_ES_PORT 9200; lure_port LURE_ETH_PORT 8545
 lure_port LURE_REDIS_PORT 6379; lure_port TELNET_PORT 23; lure_port MCP_PORT 8000
 lure_port LURE_OLLAMA_PORT 11434; lure_port LURE_VECTOR_PORT 6333; lure_port LURE_DOCKER_PORT 2375
-lure_port LURE_WEBLOGIC_PORT 7001; lure_port LURE_PULSAR_PORT 8080
+lure_port LURE_WEBLOGIC_PORT 7001; lure_port LURE_PULSAR_PORT 8080; lure_port LURE_BTC_PORT 8332
 # a decoy whose port is taken by a real service is left out
 KEPT=""
 for l in ${LURES//,/ }; do
   case "$l" in maze|wp|bait|agentbait) p=$LURE_HTTP_PORT ;; ollama) p=$LURE_OLLAMA_PORT ;; vector) p=$LURE_VECTOR_PORT ;; docker) p=$LURE_DOCKER_PORT ;; es) p=$LURE_ES_PORT ;; eth) p=$LURE_ETH_PORT ;;
-    redis) p=$LURE_REDIS_PORT ;; telnet) p=$TELNET_PORT ;; mcp) p=$MCP_PORT ;; weblogic) p=$LURE_WEBLOGIC_PORT ;; pulsar) p=$LURE_PULSAR_PORT ;; *) warn "Unknown decoy: $l"; continue ;; esac
+    redis) p=$LURE_REDIS_PORT ;; telnet) p=$TELNET_PORT ;; mcp) p=$MCP_PORT ;; weblogic) p=$LURE_WEBLOGIC_PORT ;; pulsar) p=$LURE_PULSAR_PORT ;; btc) p=$LURE_BTC_PORT ;; *) warn "Unknown decoy: $l"; continue ;; esac
   if port_busy "$p" && ! ss -Hltnp "sport = :$p" 2>/dev/null | grep -qE 'atlas-ice|beelzebub'; then
     warn "Port $p is used by another service: leaving out the '$l' decoy."; continue
   fi
@@ -443,6 +443,7 @@ LURE_VECTOR_PORT=$LURE_VECTOR_PORT
 LURE_DOCKER_PORT=$LURE_DOCKER_PORT
 LURE_WEBLOGIC_PORT=$LURE_WEBLOGIC_PORT
 LURE_PULSAR_PORT=$LURE_PULSAR_PORT
+LURE_BTC_PORT=$LURE_BTC_PORT
 ABUSEIPDB_AUTO=$ABUSEIPDB_AUTO
 ABUSEIPDB_DAILY=$ABUSEIPDB_DAILY
 URLHAUS_SUBMIT=$URLHAUS_SUBMIT
@@ -593,6 +594,7 @@ if [ "$PLESK" -eq 1 ]; then
   lure_on docker && FW_PORTS+=",$LURE_DOCKER_PORT/tcp"
   lure_on weblogic && FW_PORTS+=",$LURE_WEBLOGIC_PORT/tcp"
   lure_on pulsar && FW_PORTS+=",$LURE_PULSAR_PORT/tcp"
+  lure_on btc && FW_PORTS+=",$LURE_BTC_PORT/tcp"
   bash "$REL/scripts/plesk-firewall.sh" open "$FW_PORTS" || warn "Open the trap ports ($FW_PORTS) in Tools & Settings > Firewall."
 fi
 

@@ -94,6 +94,8 @@ func TestLureWriteBans(t *testing.T) {
 		{"pulsar", "upload", "PUT /admin/v2/functions/public/default/fn"},
 		{"pulsar", "delete", "/admin/v2/namespaces/public/default"},
 		{"pulsar", "write", "POST /admin/v2/clusters/x"},
+		{"btc", "heist", "sendtoaddress [bc1qthief9 4.7]"},
+		{"btc", "wallet", "dumpprivkey [bc1qmine]"},
 	}
 	for i, w := range writes {
 		b := testBrain(t)
@@ -119,6 +121,9 @@ func TestLureReadsDoNotBan(t *testing.T) {
 		{"pulsar", "probe", "/admin"},
 		{"pulsar", "list", "clusters "},
 		{"web", "health", "/healthz"},
+		{"btc", "probe", "GET /"},
+		{"btc", "rpc", "getbalance"},
+		{"btc", "unlock", "walletpassphrase [x]"},
 	}
 	b := testBrain(t)
 	b.cfg.LureBan = true

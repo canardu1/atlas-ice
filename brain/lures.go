@@ -371,6 +371,58 @@ func (b *brain) onLure(line string) {
 			b.event(2, ip, "checked the health endpoint ("+cut(d, 30)+")")
 		}
 		p.HealthProbe++
+	case "btc/probe":
+		b.event(2, ip, "probed the Bitcoin node RPC")
+	case "btc/login":
+		p.Logins++
+		parts := strings.SplitN(d, " (try ", 2)
+		if parts[0] != "(no credentials)" {
+			p.Passwords = addUnique(p.Passwords, cut(parts[0], 60), 6)
+			p.trackPass(parts[0])
+		}
+		if up := strings.SplitN(parts[0], ":", 2); len(up) == 2 {
+			b.wallPassword(up[1])
+		}
+		tries := 0
+		if len(parts) == 2 {
+			tries, _ = strconv.Atoi(strings.TrimSuffix(parts[1], ")"))
+		}
+		if tries >= 3 {
+			p.Tags["hammer"] = true
+		}
+		b.addXP("lures", 2)
+		if parts[0] == "(no credentials)" {
+			b.event(2, ip, "probed the Bitcoin RPC without credentials")
+		} else {
+			b.event(2, ip, "Bitcoin RPC credentials "+cut(parts[0], 50))
+		}
+		if tries >= 10 {
+			b.lureBan(e.Trap, ip, "Bitcoin RPC brute force")
+		}
+	case "btc/rpc":
+		if p.BTCProbe == 0 {
+			b.event(2, ip, "is talking to the fake Bitcoin Core ("+cut(d, 30)+")")
+		}
+		p.BTCProbe++
+	case "btc/heist":
+		p.Tags["heist"] = true
+		g.Heists++
+		if a := strings.Fields(d); len(a) > 1 {
+			b.wallHeist(a[1])
+		}
+		p.Sample = addUnique(p.Sample, "btc "+cut(d, 90), 6)
+		b.addXP("lures", 100)
+		b.toast("heist", "Heist foiled", "Tried to drain the fake Bitcoin wallet: "+cut(d, 30), 100)
+		b.event(2, ip, "tried to drain the Bitcoin wallet ("+cut(d, 50)+")")
+		b.lureBan(e.Trap, ip, "wallet heist")
+	case "btc/wallet":
+		p.Tags["secrets"] = true
+		p.Sample = addUnique(p.Sample, "btc "+cut(d, 90), 6)
+		b.addXP("lures", 30)
+		b.event(2, ip, "went for the wallet keys ("+cut(d, 50)+")")
+		b.lureBan(e.Trap, ip, "Bitcoin wallet keys")
+	case "btc/unlock":
+		b.event(2, ip, "tried "+cut(d, 40)+" on the fake Bitcoin wallet")
 	case "mcp/probe": // the fake MCP on the web lure port
 		b.event(2, ip, "looked for an MCP server ("+cut(d, 30)+")")
 	case "mcp/call":
@@ -383,7 +435,8 @@ func (b *brain) onLure(line string) {
 		"agentbait/endpoint": true, "burner/step": true, "docker/pull": true, "docker/create": true, "docker/exec": true}[e.Trap+"/"+e.Action] || map[string]bool{"wp/login": true, "bait/file": true, "es/ransom": true, "redis/ransom": true, "redis/config": true,
 		"redis/payload": true, "redis/module": true, "eth/heist": true, "eth/unlock": true, "es/delete": true,
 		"es/write": true, "redis/set": true, "redis/write": true, "redis/del": true, "redis/flush": true,
-		"weblogic/login": true, "weblogic/exploit": true, "pulsar/upload": true, "pulsar/delete": true, "pulsar/write": true}[e.Trap+"/"+e.Action]
+		"weblogic/login": true, "weblogic/exploit": true, "pulsar/upload": true, "pulsar/delete": true, "pulsar/write": true,
+		"btc/login": true, "btc/heist": true, "btc/wallet": true, "btc/unlock": true}[e.Trap+"/"+e.Action]
 	extra := 0
 	tile := e.Trap
 	switch e.Trap {
