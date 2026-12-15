@@ -43,6 +43,8 @@ FIELDS = {
     "PUBLIC_PAGE": ("conf", BOOL),
     "ABUSEIPDB_AUTO": ("conf", BOOL),
     "ABUSEIPDB_DAILY": ("conf", (1, 1000)),
+    "URLHAUS_SUBMIT": ("conf", BOOL),
+    "URLHAUS_DAILY": ("conf", (1, 1000)),
     # secrets: write-only, "" removes
     "OPEN_AI_SECRET_KEY": ("secrets", r"^[A-Za-z0-9._-]{8,200}$"),
     "ABUSEIPDB_KEY": ("secrets", r"^[A-Za-z0-9]{20,200}$"),
@@ -52,7 +54,8 @@ FIELDS = {
 }
 DEFAULTS = {"AI_PROVIDER": "deepseek", "BAN_AFTER_CMDS": "6", "SHELL_ADMIT_AFTER": "3", "BAN_ON_SESSION_END": "true",
             "HUMAN_BAN": "false", "SESSION_IDLE_MIN": "15", "OUT_MAX": "131072", "SESSION_OUT_MAX": "524288",
-            "LURE_BAN": "true", "TARPIT_BAN": "false", "PUBLIC_PAGE": "false", "ABUSEIPDB_AUTO": "false", "ABUSEIPDB_DAILY": "200"}
+            "LURE_BAN": "true", "TARPIT_BAN": "false", "PUBLIC_PAGE": "false", "ABUSEIPDB_AUTO": "false", "ABUSEIPDB_DAILY": "200",
+            "URLHAUS_SUBMIT": "false", "URLHAUS_DAILY": "100"}
 
 
 @dataclass

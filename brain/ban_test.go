@@ -98,8 +98,7 @@ func banBrain(t *testing.T, f *fakeLAPI) *brain {
 func TestManualBanPostsDecision(t *testing.T) {
 	f := newFakeLAPI(t)
 	b := banBrain(t, f)
-	defer func() { verifyDelay = 3 * time.Second }()
-	verifyDelay = time.Hour // no async verify in this test
+	b.verifyDelay = time.Hour // no async verify in this test
 
 	if err := b.manualBan("198.51.100.7", "4h", "tested by hand"); err != nil {
 		t.Fatalf("manualBan: %v", err)
@@ -186,12 +185,9 @@ func TestBanStateReadsCrowdSec(t *testing.T) {
 func TestVerifyBanReportsMissingDecision(t *testing.T) {
 	f := newFakeLAPI(t) // the LAPI answers but lists no decision: the ban did not take
 	b := banBrain(t, f)
-	verifyDelay = 10 * time.Millisecond
-	defer func() { verifyDelay = 3 * time.Second }()
-
 	b.pushed["198.51.100.7"] = true
 	b.wk.Bans++
-	b.verifyBan("198.51.100.7", "ssh")
+	b.verifyBan("198.51.100.7", "ssh", 10*time.Millisecond)
 
 	if b.pushed["198.51.100.7"] {
 		t.Fatal("a failed ban must free the IP for a new ban")
@@ -326,8 +322,7 @@ func TestBanClosesSessionsAndKicks(t *testing.T) {
 	f := newFakeLAPI(t)
 	b := banBrain(t, f)
 	b.cfg.KickFile = filepath.Join(b.cfg.DataDir, "kick-request.json")
-	verifyDelay = time.Hour
-	defer func() { verifyDelay = 3 * time.Second }()
+	b.verifyDelay = time.Hour
 
 	b.mu.Lock()
 	b.sessions["s1"] = &session{ip: "198.51.100.7", start: time.Now(), cmds: []Cmd{{Cmd: "w"}}, proto: "ssh"}
@@ -377,8 +372,7 @@ func TestHumanBanSetting(t *testing.T) {
 	f := newFakeLAPI(t)
 	b := banBrain(t, f)
 	b.cfg.HumanBan = true
-	defer func() { verifyDelay = 3 * time.Second }()
-	verifyDelay = time.Hour
+	b.verifyDelay = time.Hour
 
 	b.onShell(`{"event":{"Protocol":"SSH","SourceIp":"198.51.100.7","Status":"Start","ID":"s1","Client":"SSH-2.0-PuTTY_Release_0.81"}}`)
 	deadline := time.Now().Add(3 * time.Second)
@@ -413,8 +407,7 @@ func TestBanUnbanRoutes(t *testing.T) {
 	f := newFakeLAPI(t)
 	b := banBrain(t, f)
 	b.cfg.DashPass = "pw"
-	verifyDelay = time.Hour
-	defer func() { verifyDelay = 3 * time.Second }()
+	b.verifyDelay = time.Hour
 	h := b.routes()
 
 	post := func(path, body string, atlas bool) *httptest.ResponseRecorder {

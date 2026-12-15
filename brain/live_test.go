@@ -148,14 +148,14 @@ func TestDossierTranscript(t *testing.T) {
 	b.onShell(shellJSON("SSH", "Interaction", "s1", "uname -a", "Linux x"))
 	b.onShell(shellJSON("SSH", "Interaction", "s1", "id", "uid=0"))
 	b.profile("5.5.5.5") // the dossier of a live, unprofiled IP is feed-only; give it one
-	d := b.dossier("5.5.5.5")
+	d := lockedDossier(b, "5.5.5.5")
 	tr, _ := d["transcript"].([]Cmd)
 	if len(tr) != 2 || tr[0].Cmd != "uname -a" || tr[1].Out != "uid=0" {
 		t.Fatalf("transcript: %+v", d["transcript"])
 	}
 	// after the session ends, its replay keeps the transcript available
 	b.onShell(shellJSON("SSH", "End", "s1", "", ""))
-	d = b.dossier("5.5.5.5")
+	d = lockedDossier(b, "5.5.5.5")
 	tr, _ = d["transcript"].([]Cmd)
 	if len(tr) != 2 {
 		t.Fatalf("the finished session left the transcript: %+v", d["transcript"])
