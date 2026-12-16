@@ -1,0 +1,271 @@
+ATLAS//ICE: the fake shell passes the honeypot check bots run
+
+Bots look for honeypot install dirs before doing anything:
+
+  for d in /usr/share/cowrie /opt/cowrie /opt/kippo; do [ -d "$d" ] && echo "$d"; done 2>/dev/null
+
+A real box prints nothing. The fake shell printed all three dirs and sent
+`done 2>/dev/null` to the model, whose answer read like a chat assistant
+("Nothing to terminate ... What would you like to run next?").
+
+- a loop ends on `done` with redirections too; `done > /dev/null`
+  silences it
+- && and || inside a loop body follow the previous command's status
+- test -d/-e/-f know the directories every Ubuntu box has (/etc, /usr,
+  /var/log ...), and cd into them works; honeypot install paths (cowrie,
+  kippo, dionaea ... and Cowrie's default /home/richard) never exist
+- model text that reads like a chat assistant ("what would you like",
+  "I'm sorry", "as an AI" ...) never reaches the terminal: bash's
+  "command not found" (or a syntax error for a stray `done`) instead
+
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index 26db08d..9b24659 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -358,6 +358,27 @@ func (fs *fakeFS) fsZone(p string) bool {
+ 	return false
+ }
+ 
++// sysDirs are the directories every Ubuntu server has. The fake fs only
++// tracks the bait areas, but `[ -d /etc ]` or `cd /usr/share` must still
++// succeed; anything else untracked (a honeypot's install dir) does not exist.
++var sysDirs = map[string]bool{}
++
++func init() {
++	for _, d := range strings.Fields(`/ /bin /boot /dev /etc /home /lib /lib32 /lib64 /libx32 /media /mnt /opt /proc /root /run /sbin /snap /srv /sys /tmp /usr /var
++		/etc/cron.d /etc/cron.daily /etc/cron.hourly /etc/default /etc/init.d /etc/network /etc/nginx /etc/pam.d /etc/profile.d /etc/security /etc/ssh /etc/ssl /etc/sudoers.d /etc/systemd /etc/systemd/system /etc/apt
++		/usr/bin /usr/sbin /usr/lib /usr/lib64 /usr/include /usr/libexec /usr/local /usr/local/bin /usr/local/sbin /usr/local/lib /usr/local/share /usr/share /usr/share/doc /usr/share/man /usr/src
++		/var/backups /var/cache /var/lib /var/local /var/lock /var/log /var/mail /var/opt /var/run /var/spool /var/spool/cron /var/tmp /var/www
++		/run/user /dev/shm /dev/pts /proc/self /sys/class /sys/devices /lib/systemd /lib/modules /usr/lib/systemd`) {
++		sysDirs[d] = true
++	}
++}
++
++func sysDir(p string) bool { return sysDirs[path.Clean(p)] }
++
++// reHoneypotPath: where honeypots install themselves. Bots probe these to
++// spot a honeypot; here, as on any real server, they never exist.
++var reHoneypotPath = regexp.MustCompile(`(?i)(?:^|/)(?:cowrie|kippo|dionaea|honeypots?|honeyd|honeytrap|beelzebub|sshesame|opencanary|glastopf|conpot|heralding|kojoney|tpotce)(?:[/._-]|$)|^/home/(?:richard|phil)(?:/|$)`)
++
+ func (fs *fakeFS) get(p string) *fakeEnt {
+ 	if e, ok := fs.ents[fs.resolve(p)]; ok {
+ 		return e
+@@ -941,6 +962,9 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ 	if !owned {
+ 		out, name = answer(cmdline)
+ 		ok = true
++		if modelChatter(out) { // a chat assistant's sentence would give the box away
++			out, ok, name = notFound(cmdline), false, "atlas-fakefs"
++		}
+ 		// answer-table and AI text rarely carries its last newline; real
+ 		// output does, and the filters after it (and the prompt) rely on it
+ 		if out != "" && !strings.HasSuffix(out, "\n") {
+@@ -1231,7 +1255,7 @@ func (fs *fakeFS) cdCmd(args []string) (string, bool, string, bool) {
+ 	}
+ 	p := fs.resolve(dst)
+ 	e := fs.ents[p]
+-	if e == nil || !e.dir {
++	if (e == nil || !e.dir) && !(e == nil && sysDir(p)) {
+ 		return "bash: cd: " + dst + ": No such file or directory", false, "atlas-fakefs", true
+ 	}
+ 	fs.cwd = p
+@@ -1702,10 +1726,16 @@ func (fs *fakeFS) testCmd(args []string) (string, bool, string, bool) {
+ 		flag, p := args[0], args[len(args)-1]
+ 		rp := fs.resolve(p)
+ 		e := fs.ents[rp]
++		if e == nil && sysDir(rp) {
++			e = &fakeEnt{dir: true, exec: true, size: 4096}
++		}
+ 		switch flag {
+ 		case "-f", "-e":
+-			if fs.fsZone(rp) {
+-				return "", e != nil, "atlas-fakefs", true
++			if e != nil && (flag == "-e" || !e.dir) {
++				return "", true, "atlas-fakefs", true
++			}
++			if fs.fsZone(rp) || reHoneypotPath.MatchString(rp) || e != nil {
++				return "", false, "atlas-fakefs", true // missing, or -f on a directory
+ 			}
+ 			return "", true, "", false
+ 		case "-d":
+@@ -3191,7 +3221,7 @@ func (fs *fakeFS) execFor(steps []step, i *int, answer func(string) (string, str
+ 	var body []step
+ 	j := *i + 1
+ 	for j < len(steps) {
+-		if steps[j].text == "done" {
++		if isDone(steps[j].text) {
+ 			break
+ 		}
+ 		body = append(body, steps[j])
+@@ -3212,10 +3242,18 @@ func (fs *fakeFS) execFor(steps []step, i *int, answer func(string) (string, str
+ 	}
+ 	items := fs.expandList(tokensVars(m[2], fs.vars))
+ 	ok := true
++	quiet := *i < len(steps) && reDoneQuiet.MatchString(steps[*i].text) // `done > /dev/null`
+ 	for _, it := range items {
+ 		fs.vars[m[1]] = it
+-		for _, bst := range body {
++		for k, bst := range body {
++			// && and || inside the body follow the previous command's status
++			if k > 0 && (bst.op == "&&" && !ok || bst.op == "||" && ok) {
++				continue
++			}
+ 			o, ok2, n2, ex := fs.execPipe(bst.text, answer)
++			if quiet {
++				o = ""
++			}
+ 			ok = ok2
+ 			if n2 != "" {
+ 				*name = n2
+@@ -3232,6 +3270,16 @@ func (fs *fakeFS) execFor(steps []step, i *int, answer func(string) (string, str
+ 	return true, "", ok
+ }
+ 
++// reDone matches the step that closes a loop, redirections allowed
++// (`done 2>/dev/null`, `done > log`); reDoneQuiet one that sends the loop's
++// output to /dev/null.
++var (
++	reDone      = regexp.MustCompile(`^done(?:\s+(?:[0-9&]?>>?|<)\s*\S+)*\s*$`)
++	reDoneQuiet = regexp.MustCompile(`^done\b.*(?:^|\s)(?:1|&)?>>?\s*/dev/null\b`)
++)
++
++func isDone(s string) bool { return reDone.MatchString(strings.TrimSpace(s)) }
++
+ // expandList grows a `for` word list: vars already expanded, globs resolved
+ // against the fake fs (sorted, like bash).
+ func (fs *fakeFS) expandList(words []string) []string {
+@@ -3447,3 +3495,32 @@ func wrapB64(enc string, wrap int) string {
+ 	b.WriteString(enc)
+ 	return b.String()
+ }
++
++// ---------------- model chatter ----------------
++
++// reChatter spots text a chat assistant writes and no command prints:
++// apologies, offers, "as an AI", "what would you like to run next?".
++var reChatter = regexp.MustCompile(`(?i)\b(?:what would you like|would you like (?:me )?to|let me know|i'?m sorry|i apologi[sz]e|as an ai\b|language model|i (?:cannot|can'?t|am unable to|'m unable to) (?:help|assist|execute|run|do)|here (?:is|are) the (?:output|result)|^(?:sure|certainly|of course)[!,.]|it (?:looks|seems) like you|feel free to|nothing to terminate|no loop or block|happy to help|how can i help|i'?m an? (?:ai|assistant))`)
++
++func modelChatter(out string) bool {
++	for _, l := range strings.Split(out, "\n") {
++		if reChatter.MatchString(strings.TrimSpace(l)) {
++			return true
++		}
++	}
++	return false
++}
++
++// notFound is what bash says for a command it does not have; a stray shell
++// keyword (`done`, `fi`) is a syntax error instead.
++func notFound(cmdline string) string {
++	w := strings.Fields(cmdline)
++	if len(w) == 0 {
++		return ""
++	}
++	switch w[0] {
++	case "do", "done", "then", "fi", "else", "elif", "esac", "}":
++		return "-bash: syntax error near unexpected token `" + w[0] + "'\n"
++	}
++	return "-bash: " + w[0] + ": command not found\n"
++}
+diff --git a/internal/protocols/strategies/SSH/fakefs_loop_test.go b/internal/protocols/strategies/SSH/fakefs_loop_test.go
+new file mode 100644
+index 0000000..417418c
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_loop_test.go
+@@ -0,0 +1,96 @@
++// ATLAS//ICE addition (2026-12-16), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"strings"
++	"testing"
++)
++
++// A bot checks for honeypot install dirs before doing anything. On a real
++// box none exists and the loop prints nothing; the fake shell used to
++// print all three and hand `done 2>/dev/null` to the model.
++func TestForLoopHoneypotCheckPrintsNothing(t *testing.T) {
++	fs := newFakeFS("root", "1.2.3.4")
++	asked := []string{}
++	answer := func(s string) (string, string) {
++		asked = append(asked, s)
++		return "Nothing to terminate — there's no loop or block open. What would you like to run next?", "LLMHoneypot"
++	}
++	out, _ := fs.exec(`for d in /usr/share/cowrie /opt/cowrie /opt/kippo; do [ -d "$d" ] && echo "$d"; done 2>/dev/null`, answer)
++	if out != "" {
++		t.Fatalf("want no output, got %q", out)
++	}
++	if len(asked) != 0 {
++		t.Fatalf("the model was asked: %q", asked)
++	}
++}
++
++// && and || inside a loop body follow the previous command's status, and a
++// dir that does exist is still printed.
++func TestForLoopBodyHonoursAndOr(t *testing.T) {
++	fs := newFakeFS("root", "1.2.3.4")
++	none := func(s string) (string, string) { t.Fatalf("model asked %q", s); return "", "" }
++	out, _ := fs.exec(`for d in /etc /opt/cowrie /tmp; do [ -d $d ] && echo yes $d || echo no $d; done`, none)
++	if out != "yes /etc\nno /opt/cowrie\nyes /tmp\n" {
++		t.Fatalf("got %q", out)
++	}
++	out, _ = fs.exec(`for f in /root/.bashrc /opt/kippo/kippo.cfg /etc/cowrie/cowrie.cfg; do test -e $f && echo $f; done > /dev/null; echo end`, none)
++	if out != "end\n" {
++		t.Fatalf("redirected done: got %q", out)
++	}
++}
++
++// Whatever the model says that reads like a chat assistant never reaches
++// the attacker's terminal.
++func TestModelChatterIsNotShown(t *testing.T) {
++	for _, chat := range []string{
++		"Nothing to terminate — there's no loop or block open. What would you like to run next?",
++		"I'm sorry, but I can't help with that.",
++		"As an AI language model, I cannot execute commands.",
++		"Sure! Here is the output of the command:",
++		"It looks like you're trying to run a loop. Let me know what you'd like to do next.",
++	} {
++		fs := newFakeFS("root", "1.2.3.4")
++		out, _ := fs.exec("frobnicate --all", func(string) (string, string) { return chat, "LLMHoneypot" })
++		if strings.Contains(out, chat) || strings.Contains(strings.ToLower(out), "would you like") || strings.Contains(out, "AI") {
++			t.Errorf("chatter shown: %q", out)
++		}
++		if !strings.Contains(out, "frobnicate: command not found") {
++			t.Errorf("want bash's not-found for %q, got %q", chat, out)
++		}
++	}
++	// a real-looking answer passes untouched
++	fs := newFakeFS("root", "1.2.3.4")
++	out, _ := fs.exec("frobnicate --all", func(string) (string, string) { return "frobnicate: 3 items processed", "LLMHoneypot" })
++	if !strings.Contains(out, "frobnicate: 3 items processed") {
++		t.Fatalf("normal answer lost: %q", out)
++	}
++}
++
++// The system dirs every Linux box has exist for test and cd, even though
++// the fake fs only tracks the bait areas; honeypot dirs never do.
++func TestSystemDirsExist(t *testing.T) {
++	fs := newFakeFS("root", "1.2.3.4")
++	none := func(s string) (string, string) { return "<model " + s + ">", "LLMHoneypot" }
++	for _, d := range []string{"/", "/etc", "/usr", "/usr/share", "/usr/local/bin", "/var/log", "/opt", "/proc", "/bin"} {
++		if out, _ := fs.exec("[ -d "+d+" ] && echo y || echo n", none); out != "y\n" {
++			t.Errorf("%s: got %q", d, out)
++		}
++		if out, _ := fs.exec("test -e "+d+" && echo y || echo n", none); out != "y\n" {
++			t.Errorf("-e %s: got %q", d, out)
++		}
++	}
++	for _, d := range []string{"/usr/share/cowrie", "/opt/kippo", "/home/cowrie", "/etc/cowrie", "/opt/dionaea", "/etc/cowrie/cowrie.cfg", "/home/richard"} {
++		for _, f := range []string{"-d", "-e", "-f"} {
++			if out, _ := fs.exec("[ "+f+" "+d+" ] && echo y || echo n", none); out != "n\n" {
++				t.Errorf("%s %s: got %q", f, d, out)
++			}
++		}
++	}
++	if out, _ := fs.exec("cd /etc && pwd", none); out != "/etc\n" {
++		t.Fatalf("cd /etc: got %q", out)
++	}
++	if out, _ := fs.exec("cd /opt/cowrie", none); !strings.Contains(out, "No such file or directory") {
++		t.Fatalf("cd /opt/cowrie: got %q", out)
++	}
++}
