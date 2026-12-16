@@ -258,11 +258,7 @@ func (b *brain) bestCommand(ip, cmd string, injection bool) {
 	p := b.profile(ip)
 	p.Cmds++
 	p.Sample = addUnique(p.Sample, cut(cmd, 120), 6)
-	before := len(p.URLs)
 	p.trackCmd(cmd)
-	for _, u := range p.URLs[before:] {
-		b.queueURLhaus(ip, u)
-	}
 	if ids := intentsIn(cmd); len(ids) > 0 {
 		p.Intents = addIntents(p.Intents, ids...)
 		for _, id := range ids {

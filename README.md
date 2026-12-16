@@ -359,7 +359,7 @@ To report every banned attacker automatically, answer `true` to the installer's 
 
 The brain collects indicators of compromise per attacker: full download URLs, planted SSH keys (as `SHA256:` fingerprints), dropped and launched file paths, and contact emails — all shown in the dossier and included in the copy-as-text report.
 
-- **URLhaus** (`URLHAUS_SUBMIT=true`, the installer asks): every new `http(s)` URL a bot tries to download is submitted anonymously to [URLhaus](https://urlhaus.abuse.ch), at most `URLHAUS_DAILY` a day (100 by default) and each URL only once. A green `[Report]` event marks each submission.
+- **URLhaus**: the dossier's *Report URLs to URLhaus* button submits that attacker's download URLs to [URLhaus](https://urlhaus.abuse.ch) (abuse.ch), only on a click, never automatically: each URL once, at most `URLHAUS_DAILY` a day. `URLHAUS_KEY` (optional, free at auth.abuse.ch, asked by the installer, kept in the secrets file) signs the submissions; without it they are anonymous. Nothing ever connects to the malware URLs themselves.
 - **Abuse contact**: when a dossier opens, the brain asks RDAP for the network's abuse mailbox — once per IP, cached — and shows it next to the report buttons, for providers AbuseIPDB does not reach.
 
 ## Weekly report
@@ -485,7 +485,7 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `ABUSEIPDB_KEY` | none | AbuseIPDB API key, in `secrets.env`: turns on the report button |
 | `REPORT_TOKEN` | none | read-only token for the weekly reports, in `secrets.env`; create it with `sudo atlas-ice report-token` |
 | `ABUSEIPDB_AUTO` / `ABUSEIPDB_DAILY` | `false` / `200` | report every banned attacker automatically, at most this many a day |
-| `URLHAUS_SUBMIT` / `URLHAUS_DAILY` | `false` / `100` | submit the dropper URLs bots try to URLhaus, anonymously, at most this many a day |
+| `URLHAUS_KEY` / `URLHAUS_DAILY` | empty / `100` | optional URLhaus Auth-Key (secrets file); at most this many URLs submitted a day from the dossier button |
 | `QUICKSAND` | `true` | slower tarpit for returning bots |
 | `SHELL_ADMIT_AFTER` | `3` | the fake shell lets in, whatever the password, the n-th attempt of the same IP or the n-th time the same password is tried from any IP (botnets spread one list over many IPs); `0`: only the passwords in its list |
 | `SHELL_PASSWORD_REALISM` | `true` | after an attacker changes a user's password, that password opens the shell and its older ones are refused; the addresses that changed it get nothing else in. Other bots keep the `SHELL_ADMIT_AFTER` rules. `false`: changed passwords never decide a login. Trade-off: on, a crew sees its takeover stick and comes back with its own password (best for linking); off, it may notice its old password still works |

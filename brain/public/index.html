@@ -660,8 +660,8 @@ option{background:#0b0912;color:var(--ink)}
     <label for="s_ABUSEIPDB_DAILY">At most this many a day</label><input type="number" min="1" max="1000" id="s_ABUSEIPDB_DAILY" data-k="ABUSEIPDB_DAILY"></div>
   </fieldset>
   <fieldset><legend>URLhaus</legend>
-    <p class="help" style="margin-top:0">Share the malware URLs attackers try to download with <a href="https://urlhaus.abuse.ch" target="_blank" rel="noopener noreferrer">URLhaus</a> (abuse.ch), anonymously. The dossier also shows the network's abuse mailbox from RDAP, for a direct report.</p>
-    <div class="row2"><label for="s_URLHAUS_SUBMIT">Submit dropper URLs</label><input type="checkbox" id="s_URLHAUS_SUBMIT" data-k="URLHAUS_SUBMIT">
+    <p class="help" style="margin-top:0">The dossier's <b>Report URLs to URLhaus</b> button shares an attacker's malware download URLs with <a href="https://urlhaus.abuse.ch" target="_blank" rel="noopener noreferrer">URLhaus</a> (abuse.ch), only when you click it. With an Auth-Key (free at auth.abuse.ch) the submissions carry your account; without one they are anonymous.</p>
+    <div class="row2"><label for="s_URLHAUS_KEY">Auth-Key</label><div class="sec" data-sec="URLHAUS_KEY"></div>
     <label for="s_URLHAUS_DAILY">At most this many a day</label><input type="number" min="1" max="1000" id="s_URLHAUS_DAILY" data-k="URLHAUS_DAILY"></div>
   </fieldset>
   <fieldset><legend>Canary tokens in the bait files</legend>
@@ -1499,6 +1499,7 @@ const drawDossier=d=>{
       <p class="cm">${esc(ab.comment||'')}</p>
       <div class="dacts"><button type="button" id="dosRep" ${!ab.enabled||d.reported&&Date.now()-Date.parse(d.reported)<16*60000?'disabled':''}>${d.reported?'Report again':'Report to AbuseIPDB'}</button>
       <button type="button" id="dosRepBan" ${!ab.enabled||d.ban&&d.ban.active?'disabled':''}>Report + ban</button>
+      ${(d.urls||[]).length?`<button type="button" id="dosUrlhaus">Report URLs to URLhaus</button>`:''}
       <button type="button" class="sec" id="dosCopy">Copy as text</button><button type="button" class="sec" id="dosPrint">Print / save as PDF</button></div>
       <div id="dosMsg" role="status">${ab.enabled?'The comment names no host of yours and quotes nothing the attacker typed.':'Set ABUSEIPDB_KEY (sudo atlas-ice reconfigure) to report from here.'}</div></div>
     <div class="dabuse"><h4 style="margin:14px 0 4px;font-size:14px;color:var(--dim)">Ban</h4>
@@ -1661,6 +1662,14 @@ document.addEventListener('click',async e=>{
     if(DOS.abuse&&DOS.abuse.demo){$('dosMsg').textContent='Demo mode: nothing was sent.';return}
     try{const r=await fetch('api/report',{method:'POST',headers:{'content-type':'application/json','X-Atlas':'1'},body:JSON.stringify({ip:DOS.ip})}),j=await r.json();
       if(!r.ok)throw new Error(j.error||'failed');$('dosMsg').textContent=`Reported. AbuseIPDB confidence for this address: ${j.score}%.`}
+    catch(err){$('dosMsg').textContent='Not sent: '+err.message;b.disabled=false}
+    return}
+  if(e.target.id==='dosUrlhaus'&&DOS){
+    const b=e.target;
+    if(!confirm(`Send the ${(DOS.urls||[]).length} download URL(s) of ${DOS.ip} to URLhaus (abuse.ch)?`))return;
+    b.disabled=true;$('dosMsg').textContent='Sending to URLhaus…';
+    if(DOS.abuse&&DOS.abuse.demo){$('dosMsg').textContent='Demo mode: nothing was sent.';return}
+    try{const j=await dosPost('api/urlhaus',{ip:DOS.ip});$('dosMsg').textContent=`URLhaus accepted ${j.sent.length} URL(s).`}
     catch(err){$('dosMsg').textContent='Not sent: '+err.message;b.disabled=false}
     return}
   if(e.target.id==='dosBan'&&DOS)return dosBanDo(false);

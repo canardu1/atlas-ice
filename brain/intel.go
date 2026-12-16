@@ -928,6 +928,22 @@ func (b *brain) intelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http
 		}
 		json.NewEncoder(w).Encode(map[string]any{"ok": true, "score": score})
 	}))
+	mux.HandleFunc("/api/urlhaus", auth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("X-Atlas") != "1" {
+			http.Error(w, "use POST from the dashboard", http.StatusMethodNotAllowed)
+			return
+		}
+		var q struct{ IP string }
+		json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q)
+		sent, err := b.reportURLhaus(strings.TrimSpace(q.IP))
+		w.Header().Set("content-type", "application/json")
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]any{"error": err.Error()})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "sent": sent})
+	}))
 	b.banRoutes(mux, auth)
 }
 
