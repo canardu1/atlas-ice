@@ -279,6 +279,10 @@ BAIT_ANTHROPIC_KEY="${BAIT_ANTHROPIC_KEY:-$(getv BAIT_ANTHROPIC_KEY "$SECRETS")}
 BAIT_DEEPSEEK_KEY="${BAIT_DEEPSEEK_KEY:-$(getv BAIT_DEEPSEEK_KEY "$SECRETS")}"; BAIT_DEEPSEEK_KEY="${BAIT_DEEPSEEK_KEY:-sk-$(rand 32)}"
 BAIT_HF_TOKEN="${BAIT_HF_TOKEN:-$(getv BAIT_HF_TOKEN "$SECRETS")}"; BAIT_HF_TOKEN="${BAIT_HF_TOKEN:-hf_$(rand 34)}"
 BAIT_GH_TOKEN="${BAIT_GH_TOKEN:-$(getv BAIT_GH_TOKEN "$SECRETS")}"; BAIT_GH_TOKEN="${BAIT_GH_TOKEN:-ghp_$(rand 36)}"
+# the bitcoin decoy's wallet: passphrases (current, old) and a BIP39 seed, per install
+BTC_WALLET_PASS="${BTC_WALLET_PASS:-$(getv BTC_WALLET_PASS "$SECRETS")}"; BTC_WALLET_PASS="${BTC_WALLET_PASS:-Bk0ff1ce-$(rand 8),Bk0ff1ce-$(rand 6)}"
+BTC_SEED_WORDS="${BTC_SEED_WORDS:-$(getv BTC_SEED_WORDS "$SECRETS")}"
+[ -n "$BTC_SEED_WORDS" ] || BTC_SEED_WORDS="$(python3 -I "$SRC/scripts/bip39.py" "$SRC/scripts/bip39-english.txt" 2>/dev/null || true)"
 # ----- tracking addresses in the stolen client lists (optional, off by default)
 D_TRACK="${TRACK_DOMAIN:-$(getv TRACK_DOMAIN "$CONF")}"
 if lure_on bait; then
@@ -585,6 +589,8 @@ BAIT_ANTHROPIC_KEY=$BAIT_ANTHROPIC_KEY
 BAIT_DEEPSEEK_KEY=$BAIT_DEEPSEEK_KEY
 BAIT_HF_TOKEN=$BAIT_HF_TOKEN
 BAIT_GH_TOKEN=$BAIT_GH_TOKEN
+BTC_WALLET_PASS=$BTC_WALLET_PASS
+BTC_SEED_WORDS=$BTC_SEED_WORDS
 ABUSEIPDB_KEY=$ABUSEIPDB_KEY
 REPORT_TOKEN=$REPORT_TOKEN
 EOF
@@ -604,6 +610,7 @@ fi
 # per-install keys the web bait files hand out
 BAIT_AI_KEY="$BAIT_AI_KEY" BAIT_ANTHROPIC_KEY="$BAIT_ANTHROPIC_KEY" BAIT_DEEPSEEK_KEY="$BAIT_DEEPSEEK_KEY" BAIT_HF_TOKEN="$BAIT_HF_TOKEN" \
   BAIT_AWS_KEY_ID="$BAIT_AWS_KEY_ID" BAIT_AWS_SECRET="$BAIT_AWS_SECRET" \
+  BTC_WALLET_PASS="$BTC_WALLET_PASS" BTC_SEED_WORDS="$BTC_SEED_WORDS" \
   python3 -I "$SRC/scripts/fakefs_seed.py" "$ETC/fakefs-seed.json" && chgrp "$SVC_USER" "$ETC/fakefs-seed.json" \
   || warn "Could not write the fake shell's key files: it keeps its built-in layout."
 

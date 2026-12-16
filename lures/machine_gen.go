@@ -32,6 +32,6 @@ const (
 	MachineBTCRpcUser = "backup"
 	MachineBTCRpcPass = "Bk0ff1ce!Bitco1n"
 	MachineBTCBalance = 4.73102885
-	MachineBTCAddress = "bc1qx4t3s0ff1c3m4rs0v3r4tl4s1c3k3yd4t4"
+	MachineBTCAddress = "bc1qvlaq0hwftphf8jxhaa37skc0yny5nx3km8038c"
 	MachineBTCBlocks  = 874213
 )

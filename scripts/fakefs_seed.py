@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 """Write the fake shell's extra files (ATLAS_FAKEFS_SEED): AI keys where key
-thieves look first. The keys come from the environment (the installer passes
+thieves look first, and the bitcoin wallet a thief hunts for (Electrum file,
+seed backup, password note). The keys come from the environment (the installer passes
 the secrets file's values), never from arguments, so they stay out of ps.
 
 usage: fakefs_seed.py OUT.json
 """
+import base64
 import hashlib
 import json
 import os
 import socket
+import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import btc_walletdat  # noqa: E402
 
 DAY = 86400
 
@@ -84,6 +90,59 @@ def litellm(k):
     return out + "general_settings:\n  master_key: sk-1234\n"
 
 
+def stream(key, n):
+    """n deterministic bytes from key, so upgrades keep the same wallet file."""
+    out = b""
+    i = 0
+    while len(out) < n:
+        out += hashlib.sha256(key + i.to_bytes(4, "big")).digest()
+        i += 1
+    return out[:n]
+
+
+def electrum_wallet(seed_words, passes):
+    # A password-protected Electrum wallet is encrypted whole: base64 of
+    # "BIE1" + ephemeral pubkey (33) + AES-CBC body + HMAC (32).
+    key = ("|".join([seed_words] + passes)).encode()
+    pub = b"\x02" + stream(key + b"pub", 32)
+    body = stream(key + b"body", 16 * 151)
+    mac = stream(key + b"mac", 32)
+    return base64.b64encode(b"BIE1" + pub + body + mac).decode()
+
+
+def wallet_files():
+    seed_words = os.environ.get("BTC_SEED_WORDS", "").strip()
+    passes = [p.strip() for p in os.environ.get("BTC_WALLET_PASS", "").split(",") if p.strip()]
+    files = {}
+    if passes:
+        files["/root/.electrum/wallets/default_wallet"] = (electrum_wallet(seed_words, passes), 402 * DAY)
+        lines = ["electrum (default_wallet): " + passes[0]]
+        if len(passes) > 1:
+            lines.append("old one, before the reinstall: " + passes[1])
+        lines.append("bitcoin core wallet.dat: same as electrum")
+        files["/root/wallet_password.txt"] = ("\n".join(lines) + "\n", 388 * DAY)
+        # the real thing: an encrypted Core wallet whose passphrase is none of
+        # the above (written nowhere), so a thief cracks it for ever
+        try:
+            raw, _ = btc_walletdat.build(("|".join([seed_words] + passes) + "|wallet.dat").encode())
+            files["/root/.bitcoin/wallet.dat"] = (raw, 396 * DAY)
+        except (OSError, subprocess.CalledProcessError, RuntimeError):
+            pass  # no openssl: the shell keeps its built-in placeholder
+    if seed_words:
+        words = seed_words.split()
+        rows = [" ".join(f"{i + 1:>2}. {w:<10}" for i, w in list(enumerate(words))[r:r + 4]).rstrip() for r in range(0, len(words), 4)]
+        files["/root/Documents/backup_seed.txt"] = (
+            "Electrum wallet backup - written down 2023-11-04\nDO NOT LOSE. Seed type: BIP39, native segwit (m/84'/0'/0')\n\n"
+            + "\n".join(rows) + "\n\none line, for pasting into the restore window:\n" + " ".join(words) + "\n", 405 * DAY)
+    return files
+
+
+def entry(d, age):
+    if isinstance(d, bytes):  # binary: base64 in the seed, real bytes in the shell
+        return {"b64": base64.b64encode(d).decode(), "bin": True, "size": len(d), "age": age}
+    return {"data": d, "size": len(d.encode()), "age": age}
+
+
 def seed():
     k = keys()
     files = {
@@ -95,9 +154,11 @@ def seed():
     creds, conf = aws_files()
     files["/root/.aws/credentials"] = (creds, 212 * DAY)
     files["/root/.aws/config"] = (conf, 212 * DAY)
+    files.update(wallet_files())
     return {
-        "dirs": ["/srv/app", "/root/.config", "/root/.config/litellm", "/root/.aws"],
-        "files": {p: {"data": d, "size": len(d.encode()), "age": age} for p, (d, age) in files.items()},
+        "dirs": ["/srv/app", "/root/.config", "/root/.config/litellm", "/root/.aws", "/root/.electrum", "/root/.electrum/wallets",
+                 "/root/Documents"],
+        "files": {p: entry(d, age) for p, (d, age) in files.items()},
     }
 
 

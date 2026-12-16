@@ -384,9 +384,11 @@ func (b *brain) onLure(line string) {
 		if up := strings.SplitN(parts[0], ":", 2); len(up) == 2 {
 			b.wallPassword(up[1])
 		}
-		tries := 0
+		tries, accepted := 0, false
 		if len(parts) == 2 {
-			tries, _ = strconv.Atoi(strings.TrimSuffix(parts[1], ")"))
+			n, rest, _ := strings.Cut(strings.TrimSuffix(parts[1], ")"), ",")
+			tries, _ = strconv.Atoi(n)
+			accepted = !strings.Contains(rest, "refused")
 		}
 		if tries >= 3 {
 			p.Tags["hammer"] = true
@@ -394,6 +396,8 @@ func (b *brain) onLure(line string) {
 		b.addXP("lures", 2)
 		if parts[0] == "(no credentials)" {
 			b.event(2, ip, "probed the Bitcoin RPC without credentials")
+		} else if accepted {
+			b.event(2, ip, "got into the Bitcoin RPC with the password from bitcoin.conf")
 		} else {
 			b.event(2, ip, "Bitcoin RPC credentials "+cut(parts[0], 50))
 		}

@@ -1,4 +1,4 @@
-import hashlib, json, os, re, subprocess, sys, tempfile, unittest
+import base64, hashlib, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -28,6 +28,45 @@ class FakeFSSeedTest(unittest.TestCase):
     def test_missing_keys_leave_no_empty_values(self):
         s = self.run_seed({"BAIT_AI_KEY": "sk-proj-AAAA1111", "BAIT_ANTHROPIC_KEY": "", "BAIT_DEEPSEEK_KEY": ""})
         self.assertNotIn("ANTHROPIC_API_KEY=\n", s["files"]["/srv/app/.env"]["data"])
+
+
+class WalletFilesTest(FakeFSSeedTest):
+    SEED = " ".join(["abandon"] * 23 + ["art"])
+
+    def test_wallet_files_are_where_thieves_look(self):
+        s = self.run_seed({"BAIT_AI_KEY": "sk-proj-AAAA1111", "BTC_SEED_WORDS": self.SEED, "BTC_WALLET_PASS": "Bk0ff1ce-x1y2z3w4,Summer2023!"})
+        f = s["files"]
+        for d in ("/root/.electrum", "/root/.electrum/wallets", "/root/Documents"):
+            self.assertIn(d, s["dirs"])
+        w = f["/root/.electrum/wallets/default_wallet"]["data"]
+        self.assertTrue(w.startswith("QklFMQ"), "Electrum encrypts the whole file: base64 of BIE1")
+        self.assertGreater(len(w), 1500)
+        self.assertIn(self.SEED, f["/root/Documents/backup_seed.txt"]["data"])
+        pw = f["/root/wallet_password.txt"]["data"]
+        self.assertIn("Bk0ff1ce-x1y2z3w4", pw)
+        self.assertIn("Summer2023!", pw)
+
+    def test_same_wallet_file_on_every_upgrade(self):
+        env = {"BAIT_AI_KEY": "k", "BTC_SEED_WORDS": self.SEED, "BTC_WALLET_PASS": "p1"}
+        a = self.run_seed(env)["files"]["/root/.electrum/wallets/default_wallet"]["data"]
+        b = self.run_seed(env)["files"]["/root/.electrum/wallets/default_wallet"]["data"]
+        self.assertEqual(a, b)
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_wallet_dat_is_a_real_encrypted_core_wallet(self):
+        env = {"BAIT_AI_KEY": "k", "BTC_SEED_WORDS": self.SEED, "BTC_WALLET_PASS": "Bk0ff1ce-x1y2z3w4,Summer2023!"}
+        w = self.run_seed(env)["files"]["/root/.bitcoin/wallet.dat"]
+        raw = base64.b64decode(w["b64"])
+        self.assertTrue(raw.startswith(b"SQLite format 3\x00"))
+        self.assertTrue(w["bin"])
+        self.assertEqual(w["size"], len(raw))
+        self.assertNotIn("data", w)
+        self.assertNotIn(b"Bk0ff1ce", raw)
+        self.assertEqual(self.run_seed(env)["files"]["/root/.bitcoin/wallet.dat"]["b64"], w["b64"], "same file on every upgrade")
+
+    def test_no_seed_no_seed_file(self):
+        f = self.run_seed({"BAIT_AI_KEY": "k", "BTC_SEED_WORDS": "", "BTC_WALLET_PASS": "p1"})["files"]
+        self.assertNotIn("/root/Documents/backup_seed.txt", f)
 
 
 if __name__ == "__main__":

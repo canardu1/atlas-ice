@@ -10,6 +10,7 @@ MIT-licensed. It works together with these projects, which keep their own licens
 | [CrowdSec firewall bouncer](https://github.com/crowdsecurity/cs-firewall-bouncer) | applies bans with iptables | MIT | installed from the official CrowdSec apt repository |
 | [Ollama](https://github.com/ollama/ollama) | optional local model for the fake shell | MIT | installed with Ollama's own script, only if you choose it |
 | [three.js](https://threejs.org) | 3D globe in the dashboard | MIT | loaded from cdnjs |
+| [BIP-0039 English wordlist](https://github.com/bitcoin/bips/blob/master/bip-0039/english.txt) | the 2048 words the installer draws each bait wallet's fresh seed from (`scripts/bip39-english.txt`, unchanged, SHA-256 `2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda`) | no license stated in BIP-0039; the same list ships under MIT in [trezor/python-mnemonic](https://github.com/trezor/python-mnemonic) | bitcoin/bips repository |
 | [Natural Earth](https://www.naturalearthdata.com) | land outlines on the globe (110m), packed as a bitmap in the dashboard | public domain | via the world-atlas package |
 
 The tarpit is original code. Its idea and its log format come from
