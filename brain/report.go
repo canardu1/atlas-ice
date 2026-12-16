@@ -65,6 +65,8 @@ func (s Seen) absorb(w *Week, n int) {
 type reportMeta struct {
 	Node, Version string
 	From, To      time.Time
+	Providers     []ProviderRow // the week's attackers grouped by network owner
+	NoLookup      int           // addresses no RDAP lookup covered yet
 }
 
 // mdCell makes attacker text inert for one Markdown table cell: one line, pipes
@@ -303,6 +305,25 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 	}
 	if n == 0 {
 		p("Nothing new.")
+	}
+
+	p("\n## Abuse contacts by provider\n")
+	if len(m.Providers) == 0 {
+		p("No network lookups yet.")
+	} else {
+		p("One report per provider covers all its addresses (the dossier's *Prepare report to provider* writes it).\n")
+		p("| Provider | Country | Type | IPs | Abuse email |")
+		p("|---|---|---|---:|---|")
+		for i, r := range m.Providers {
+			if i == 30 {
+				p("\n%d more providers not shown.", len(m.Providers)-30)
+				break
+			}
+			p("| %s | %s | %s | %d | %s |", mdCell(r.Org), mdCell(r.Country), mdCell(r.Kind), r.IPs, mdCell(r.Abuse))
+		}
+	}
+	if m.NoLookup > 0 {
+		p("\n%d addresses still waiting for a lookup.", m.NoLookup)
 	}
 
 	p("\n## All commands\n")

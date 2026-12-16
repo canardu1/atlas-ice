@@ -195,6 +195,7 @@ type State struct {
 	Reports      int                     `json:"reports,omitempty"`
 	ReportDay    string                  `json:"reportDay,omitempty"`
 	ReportsToday int                     `json:"reportsToday,omitempty"`
+	Nets         map[string]*NetInfo     `json:"nets,omitempty"` // RDAP cache, per network
 }
 
 type Geo struct {
@@ -224,6 +225,9 @@ type pending struct {
 }
 
 type brain struct {
+	rdapNext    time.Time // earliest next RDAP query
+	rdapQueue   []string
+	rdapQueued  map[string]bool
 	verifyDelay time.Duration // 0: defaultVerifyDelay
 	cfg         config
 	hist        *history // the full event log (history.go)
@@ -1218,6 +1222,7 @@ func main() {
 	every(4500*time.Millisecond, b.geoTick)
 	go b.pollDecisions()
 	every(10*time.Second, b.pollDecisions)
+	every(5*time.Second, b.rdapTick)
 	every(30*time.Second, b.save)
 	every(10*time.Second, b.shellAccountsTick)
 	b.hist.prune(time.Now())

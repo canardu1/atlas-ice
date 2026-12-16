@@ -150,6 +150,7 @@ func (b *brain) profile(ip string) *Profile {
 		now := time.Now().UTC().Format(time.RFC3339)
 		p = &Profile{IP: ip, First: now, Last: now, Tags: map[string]bool{}}
 		b.S.Profiles[ip] = p
+		b.queueNet(ip)               // who owns its network, for the dossier and the weekly report
 		if len(b.S.Profiles) > 400 { // keep the most recent 300 cards
 			all := make([]*Profile, 0, len(b.S.Profiles))
 			for _, q := range b.S.Profiles {

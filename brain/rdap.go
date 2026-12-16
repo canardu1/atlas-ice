@@ -1,13 +1,19 @@
 package main
 
-// The abuse contact of a network, asked to RDAP once per IP and cached on the
-// profile: the dossier can then offer an email report, not only AbuseIPDB.
+// Who owns an attacker's network and where its abuse desk is: RDAP (bootstrap
+// through rdap.org), the Abusix DNS zone as fallback, cached per network for a
+// week, looked up in the background and when a dossier opens.
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -102,38 +108,319 @@ func parseAbuse(body []byte) (contact, netName string) {
 	return anyEmail, netName
 }
 
-// abuseContact fetches (once, then cached on the profile) the abuse email for
-// an IP. Runs outside b.mu: it may take seconds on a slow RIR.
-func (b *brain) abuseContact(ip string) (contact, netName string) {
-	if p := b.findProfile(ip); p != nil {
-		if p.AbuseContact != "" || p.RDAPAt != "" && time.Since(mustRFC(p.RDAPAt)) < 24*time.Hour {
-			return p.AbuseContact, p.NetName
+// NetInfo is what RDAP (or the Abusix DNS zone) says about the network an
+// attacker comes from, cached per network for rdapTTL.
+type NetInfo struct {
+	Start   string `json:"start"` // first and last address of the network
+	End     string `json:"end"`
+	Name    string `json:"name,omitempty"`
+	Org     string `json:"org,omitempty"`
+	Country string `json:"country,omitempty"`
+	Abuse   string `json:"abuse,omitempty"`
+	Kind    string `json:"kind,omitempty"` // "hosting", "access" (home/mobile ISP) or ""
+	Source  string `json:"source,omitempty"`
+	At      string `json:"at"`
+}
+
+const (
+	rdapTTL      = 7 * 24 * time.Hour
+	netsMax      = 4000
+	rdapQueueMax = 300
+)
+
+// rdapGap spaces two RDAP queries, whoever asks (a var for tests).
+var rdapGap = 4 * time.Second
+
+var (
+	reHosting = regexp.MustCompile(`(?i)host|cloud|server|data ?cent|datacamp|vps|colo|dedicated|hetzner|ovh|digitalocean|amazon|aws|google|microsoft|azure|linode|akamai|vultr|contabo|alibaba|tencent|m247|leaseweb|choopa|frantech|ponynet|scaleway|oracle|ionos|hostinger|serverion|stark|pfcloud`)
+	reAccess  = regexp.MustCompile(`(?i)telecom|telekom|broadband|cable|dsl|mobile|cellular|wireless|fib(er|re)|residential|internet service|isp\b|vodafone|orange|comcast|verizon|telefonica|chinanet|unicom|airtel|jio`)
+)
+
+func netKind(name, org string) string {
+	s := name + " " + org
+	switch {
+	case reHosting.MatchString(s):
+		return "hosting"
+	case reAccess.MatchString(s):
+		return "access"
+	}
+	return ""
+}
+
+// parseNet reads the network fields of an RDAP ip-network answer.
+func parseNet(body []byte) NetInfo {
+	var doc struct {
+		Start    string `json:"startAddress"`
+		End      string `json:"endAddress"`
+		Country  string `json:"country"`
+		Entities []struct {
+			Roles []string        `json:"roles"`
+			Vcard json.RawMessage `json:"vcardArray"`
+		} `json:"entities"`
+	}
+	json.Unmarshal(body, &doc)
+	abuse, name := parseAbuse(body)
+	ni := NetInfo{Start: doc.Start, End: doc.End, Country: cut(doc.Country, 2), Name: cut(name, 60), Abuse: cut(abuse, 80)}
+	for _, e := range doc.Entities {
+		for _, r := range e.Roles {
+			if r == "registrant" && ni.Org == "" {
+				ni.Org = cut(vcardFN(e.Vcard), 80)
+			}
 		}
 	}
-	if parsed := net.ParseIP(ip); parsed == nil || parsed.IsPrivate() || parsed.IsLoopback() || parsed.IsUnspecified() {
-		return "", ""
+	ni.Kind = netKind(ni.Name, ni.Org)
+	return ni
+}
+
+func vcardFN(vcard json.RawMessage) string {
+	var v []any
+	if json.Unmarshal(vcard, &v) != nil || len(v) < 2 {
+		return ""
 	}
-	resp, err := rdapClient.Get(rdapBase() + ip)
-	if err != nil {
-		return "", ""
+	props, _ := v[1].([]any)
+	for _, pr := range props {
+		if row, _ := pr.([]any); len(row) >= 4 {
+			if n, _ := row[0].(string); n == "fn" {
+				f, _ := row[3].(string)
+				return strings.TrimSpace(f)
+			}
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return "", ""
+	return ""
+}
+
+// abusixLookup asks the Abusix abuse-contacts DNS zone (a TXT record per
+// reversed address). Reassignable for tests.
+var abusixLookup = func(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil || !a.Is4() {
+		return ""
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
-	if err != nil {
-		return "", ""
+	o := a.As4()
+	name := fmt.Sprintf("%d.%d.%d.%d.abuse-contacts.abusix.zone", o[3], o[2], o[1], o[0])
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	txt, err := net.DefaultResolver.LookupTXT(ctx, name)
+	if err != nil || len(txt) == 0 {
+		return ""
 	}
-	contact, netName = parseAbuse(body)
-	contact = cut(strings.TrimSpace(contact), 80)
-	netName = cut(strings.TrimSpace(netName), 60)
+	return strings.TrimSpace(strings.Split(txt[0], ",")[0])
+}
+
+var docNets = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8::/32")}
+
+func publicAddr(ip string) (netip.Addr, bool) {
+	a, err := netip.ParseAddr(ip)
+	if err != nil || a.IsPrivate() || a.IsLoopback() || a.IsUnspecified() || a.IsLinkLocalUnicast() || a.IsMulticast() {
+		return netip.Addr{}, false
+	}
+	a = a.Unmap()
+	for _, doc := range docNets {
+		if doc.Contains(a) {
+			return netip.Addr{}, false // documentation ranges: no registry to ask
+		}
+	}
+	return a, true
+}
+
+// cachedNet answers the fresh cached network holding ip. Caller holds b.mu.
+func (b *brain) cachedNet(a netip.Addr) *NetInfo {
+	for _, n := range b.S.Nets {
+		s, err1 := netip.ParseAddr(n.Start)
+		e, err2 := netip.ParseAddr(n.End)
+		if err1 != nil || err2 != nil || s.Is4() != a.Is4() {
+			continue
+		}
+		if s.Compare(a) <= 0 && a.Compare(e) <= 0 && time.Since(mustRFC(n.At)) < rdapTTL {
+			return n
+		}
+	}
+	return nil
+}
+
+// lookupNet answers the network of ip: from the cache, else one RDAP query
+// (spaced by rdapGap) with the Abusix zone when RDAP names no mailbox. Runs
+// outside b.mu: a slow registry may take seconds. nil for private addresses
+// or when nothing answered.
+func (b *brain) lookupNet(ip string) *NetInfo {
+	a, ok := publicAddr(ip)
+	if !ok {
+		return nil
+	}
 	b.mu.Lock()
+	if n := b.cachedNet(a); n != nil {
+		cp := *n
+		b.mu.Unlock()
+		return &cp
+	}
+	wait := time.Until(b.rdapNext)
+	b.rdapNext = time.Now().Add(max(wait, 0) + rdapGap)
+	b.mu.Unlock()
+	if wait > 0 {
+		time.Sleep(wait)
+	}
+	var ni NetInfo
+	if resp, err := rdapClient.Get(rdapBase() + a.String()); err == nil {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
+		resp.Body.Close()
+		if resp.StatusCode == 200 {
+			ni = parseNet(body)
+			ni.Source = "rdap"
+		}
+	}
+	if ni.Abuse == "" {
+		if e := abusixLookup(a.String()); e != "" {
+			ni.Abuse, ni.Source = cut(e, 80), "abusix"
+		}
+	}
+	if ni.Abuse == "" && ni.Name == "" {
+		return nil
+	}
+	if ni.Start == "" || ni.End == "" { // no range: cache this address alone
+		ni.Start, ni.End = a.String(), a.String()
+	}
+	ni.At = time.Now().UTC().Format(time.RFC3339)
+	b.mu.Lock()
+	if b.S.Nets == nil {
+		b.S.Nets = map[string]*NetInfo{}
+	}
+	b.S.Nets[ni.Start+"-"+ni.End] = &ni
+	if len(b.S.Nets) > netsMax {
+		oldest, ot := "", time.Now()
+		for k, n := range b.S.Nets {
+			if t := mustRFC(n.At); t.Before(ot) {
+				oldest, ot = k, t
+			}
+		}
+		delete(b.S.Nets, oldest)
+	}
 	if p := b.S.Profiles[ip]; p != nil {
-		p.AbuseContact, p.NetName, p.RDAPAt = contact, netName, time.Now().UTC().Format(time.RFC3339)
+		p.AbuseContact, p.NetName, p.RDAPAt = ni.Abuse, ni.Name, ni.At
 	}
 	b.mu.Unlock()
-	return contact, netName
+	cp := ni
+	return &cp
+}
+
+// queueNet asks for ip's network in the background. Caller holds b.mu.
+func (b *brain) queueNet(ip string) {
+	a, ok := publicAddr(ip)
+	if !ok || b.cachedNet(a) != nil || b.rdapQueued[ip] || len(b.rdapQueue) >= rdapQueueMax {
+		return
+	}
+	if b.rdapQueued == nil {
+		b.rdapQueued = map[string]bool{}
+	}
+	b.rdapQueued[ip] = true
+	b.rdapQueue = append(b.rdapQueue, ip)
+}
+
+// rdapTick looks up one queued address: the weekly report groups attackers by
+// provider from what these lookups cached.
+func (b *brain) rdapTick() {
+	b.mu.Lock()
+	if len(b.rdapQueue) == 0 {
+		b.mu.Unlock()
+		return
+	}
+	ip := b.rdapQueue[0]
+	b.rdapQueue = b.rdapQueue[1:]
+	delete(b.rdapQueued, ip)
+	b.mu.Unlock()
+	b.lookupNet(ip)
+}
+
+// ProviderRow is one provider of the weekly report: one email for all its IPs.
+type ProviderRow struct {
+	Org, Abuse, Country, Kind string
+	IPs                       int
+}
+
+// providers groups ips by the cached network owner, most IPs first; missing
+// counts the addresses no lookup covered yet. Caller holds b.mu.
+func (b *brain) providers(ips map[string]bool) ([]ProviderRow, int) {
+	by := map[string]*ProviderRow{}
+	missing := 0
+	for ip := range ips {
+		a, ok := publicAddr(ip)
+		if !ok {
+			continue
+		}
+		n := b.cachedNet(a)
+		if n == nil {
+			missing++
+			continue
+		}
+		org := n.Org
+		if org == "" {
+			org = n.Name
+		}
+		k := org + "|" + n.Abuse
+		r := by[k]
+		if r == nil {
+			r = &ProviderRow{Org: org, Abuse: n.Abuse, Country: n.Country, Kind: n.Kind}
+			by[k] = r
+		}
+		r.IPs++
+	}
+	rows := make([]ProviderRow, 0, len(by))
+	for _, r := range by {
+		rows = append(rows, *r)
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].IPs != rows[j].IPs {
+			return rows[i].IPs > rows[j].IPs
+		}
+		return rows[i].Org < rows[j].Org
+	})
+	return rows, missing
+}
+
+// providerReport is the email to the network's abuse desk: neutral, factual,
+// UTC times, what the address did and a short excerpt; nothing about our host.
+// Caller holds b.mu.
+func (b *brain) providerReport(ip string) (subject, body string) {
+	p := b.findProfile(ip)
+	subject = "Abuse report: attacks from " + ip
+	var w strings.Builder
+	fmt.Fprintf(&w, "Hello,\n\nthe address %s, which belongs to your network, attacked a server we run.\n\n", ip)
+	if p != nil {
+		fmt.Fprintf(&w, "First seen: %s UTC\nLast seen:  %s UTC\n", strings.TrimSuffix(strings.Replace(p.First, "T", " ", 1), "Z"), strings.TrimSuffix(strings.Replace(p.Last, "T", " ", 1), "Z"))
+		var did []string
+		if len(p.Passwords) > 0 || p.Logins > 0 {
+			did = append(did, "tried passwords on SSH/Telnet logins")
+		}
+		if p.Cmds > 0 {
+			did = append(did, fmt.Sprintf("ran %d commands in a shell", p.Cmds))
+		}
+		if len(p.URLs) > 0 {
+			did = append(did, "tried to download malware")
+		}
+		if len(p.Keys) > 0 {
+			did = append(did, "planted an SSH key for persistent access")
+		}
+		if len(did) > 0 {
+			fmt.Fprintf(&w, "What it did: %s.\n", strings.Join(did, ", "))
+		}
+		if len(p.Sample) > 0 {
+			w.WriteString("\nExcerpt of what it typed (UTC times above):\n")
+			for _, c := range p.Sample {
+				w.WriteString("  " + c + "\n")
+			}
+		}
+		if len(p.URLs) > 0 {
+			w.WriteString("\nMalware URLs it tried to fetch:\n")
+			for i, u := range p.URLs {
+				if i == 5 {
+					break
+				}
+				w.WriteString("  " + strings.NewReplacer("http", "hxxp").Replace(u) + "\n")
+			}
+		}
+	}
+	w.WriteString("\nPlease look into it. We can share more logs if needed.\n")
+	return subject, w.String()
 }
 
 func mustRFC(s string) time.Time {
