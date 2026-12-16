@@ -48,6 +48,7 @@ type Profile struct {
 	Markers      []string `json:"markers,omitempty"`      // __TOKEN__ banners it echoed
 	Payloads     []string `json:"payloads,omitempty"`     // files it dropped or ran
 	Downloaders  []string `json:"downloaders,omitempty"`  // curl/wget renamed to dodge rules (cd1, wd1)
+	HPCheckAt    int      `json:"hpCheckAt,omitempty"`    // commands typed when it first looked for a honeypot
 	URLs         []string `json:"urls,omitempty"`         // full download URLs it tried
 	Emails       []string `json:"emails,omitempty"`       // contact emails it left behind
 	AbuseContact string   `json:"abuseContact,omitempty"` // RDAP abuse mailbox for its network
@@ -259,6 +260,13 @@ func (b *brain) bestLogin(ip, user, pass, client string) {
 func (b *brain) bestCommand(ip, cmd string, injection bool) {
 	p := b.profile(ip)
 	p.Cmds++
+	g := b.game()
+	if p.HPCheckAt > 0 && p.Cmds == p.HPCheckAt+5 {
+		g.SeenThrough++ // looked for a honeypot, found none, kept going
+	}
+	if p.Cmds > g.MaxCmdsIP {
+		g.MaxCmdsIP = p.Cmds
+	}
 	p.Sample = addUnique(p.Sample, cut(cmd, 120), 6)
 	p.trackCmd(cmd)
 	b.keysIn(ip, cmd)
@@ -268,6 +276,10 @@ func (b *brain) bestCommand(ip, cmd string, injection bool) {
 		for _, id := range ids {
 			b.wk.intent(id, ip)
 			if id == "hpcheck" {
+				g.HPChecks++
+				if p.HPCheckAt == 0 {
+					p.HPCheckAt = p.Cmds
+				}
 				p.beat(time.Now().UTC().Format(time.RFC3339), "checked whether it is in a honeypot ("+cut(cmd, 60)+")")
 			}
 		}
@@ -281,6 +293,8 @@ func (b *brain) bestCommand(ip, cmd string, injection bool) {
 		p.Tags["prompt"] = true
 	}
 	b.reclassify(p)
+	b.gameDirty = true
+	b.checkAchievements()
 	b.wallCommand(cmd)
 	b.bestiaryDirty = true
 }

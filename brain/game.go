@@ -336,7 +336,17 @@ func (b *brain) weekly(id string, delta float64) {
 func (b *brain) checkAchievements() {
 	g := b.game()
 	g.speciesFound = len(b.S.Species)
-	g.speciesFound = len(b.S.Species)
+	if time.Since(g.gapAt) >= 10*time.Minute {
+		ips := make(map[string]bool, len(b.geo))
+		for ip := range b.geo {
+			ips[ip] = true
+		}
+		g.gapIPs = 0
+		for _, c := range b.countryGaps(ips) {
+			g.gapIPs += c.IPs
+		}
+		g.gapAt = time.Now()
+	}
 	for _, a := range achievements {
 		if g.Unlocked[a.ID] != "" || a.Prog(g) < a.Target {
 			continue

@@ -93,11 +93,19 @@ func (w *Week) key(k plantedKey, ip string, now time.Time) {
 // (a shell command, a lure write).
 func (b *brain) keysIn(ip, text string) {
 	now := time.Now().UTC()
-	for _, k := range plantedKeys(text) {
+	keys, aliases := plantedKeys(text), renamedDownloaders(text)
+	for _, k := range keys {
 		b.wk.key(k, ip, now)
 	}
-	for _, a := range renamedDownloaders(text) {
+	for _, a := range aliases {
 		b.wk.sample("dlalias", a.String())
+	}
+	if len(keys)+len(aliases) > 0 {
+		g := b.game()
+		g.Keys += len(keys)
+		g.Aliases += len(aliases)
+		b.gameDirty = true
+		b.checkAchievements()
 	}
 }
 

@@ -38,5 +38,7 @@ func (b *brain) aiProbe(ip, trap, action, d string) {
 		return
 	}
 	bumpCap(b.wk.AIProbes, key, capMisses)
+	b.game().AIProbes++
+	b.gameDirty = true
 	addCap(b.wk.AIProbeIPs, ip, capIPs)
 }
