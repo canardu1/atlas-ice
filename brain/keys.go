@@ -89,11 +89,15 @@ func (w *Week) key(k plantedKey, ip string, now time.Time) {
 	addCap(kw.IPs, ip, capWeekKeyIPs)
 }
 
-// keysIn counts every key planted in text (a shell command, a lure write).
+// keysIn counts every key planted and every renamed downloader in text
+// (a shell command, a lure write).
 func (b *brain) keysIn(ip, text string) {
 	now := time.Now().UTC()
 	for _, k := range plantedKeys(text) {
 		b.wk.key(k, ip, now)
+	}
+	for _, a := range renamedDownloaders(text) {
+		b.wk.sample("dlalias", a.String())
 	}
 }
 
