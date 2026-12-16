@@ -169,7 +169,7 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 <section class="wrap row" id="nowRow">
 
   <div class="box">
-    <h2>Event <em>feed</em> <a href="#log" class="flink" id="logLink" hidden>Full log →</a></h2>
+    <h2>Event <em>feed</em> <a href="#log" class="flink" id="logLink" hidden>Full log <i aria-hidden="true">→</i></a></h2>
     <div class="feed mono" id="feed"></div>
   </div>
 
@@ -311,7 +311,11 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .feed{height:300px;overflow:hidden;font-size:13px;display:flex;flex-direction:column;gap:3px}
 .feed div{flex:none;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:in .4s}
 @keyframes in{from{opacity:0;transform:translateX(-8px)}}
-.flink{font-size:13px;font-weight:500;color:var(--cy);margin-left:10px;vertical-align:middle}
+.flink{display:inline-flex;align-items:center;gap:8px;margin-left:12px;vertical-align:middle;font:600 12px/1 "JetBrains Mono",monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--cy);text-decoration:none;text-shadow:none;padding:7px 10px 7px 12px;background:#0b0912;border:1px solid color-mix(in srgb,var(--cy) 35%,var(--line));transition:background .15s,border-color .15s,box-shadow .15s}
+.flink i{font-style:normal;transition:translate .15s}
+.flink:hover{background:#18f0ff14;border-color:var(--cy);box-shadow:0 0 14px #18f0ff33}
+.flink:hover i{translate:3px 0}
+.flink:focus-visible{outline:2px solid var(--yl);outline-offset:2px}
 #logv{z-index:19}
 .setb{margin:0;min-height:36px;padding:6px 12px;font-size:14px;background:#0b0912;color:var(--ink);border:1px solid var(--line);clip-path:none}
 .setb:hover{border-color:var(--cy)}
@@ -592,7 +596,7 @@ option{background:#0b0912;color:var(--ink)}
    clipped buttons). */
 :root{--cut-s:8px;--cut-m:14px;--cut-l:22px}
 @supports (corner-shape:bevel){
-  button,.dl,.tchip,.dflag,.livebadge,.chip,textarea,
+  button,.dl,.flink,.tchip,.dflag,.livebadge,.chip,textarea,
   .dacts select,.dacts input,.sets select,.sets input[type=text],.sets input[type=password],.sets input[type=number],
   .logbar select,.logbar input{clip-path:none;border-radius:0 0 var(--cut-s) 0;corner-shape:bevel}
   .k,.a,.next,.dc,.sp,.card,.slot,.fam,.wall .w,.dstats div,.dgrid section,.dabuse,.sets fieldset,
