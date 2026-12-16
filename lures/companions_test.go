@@ -136,3 +136,84 @@ func TestGalahCacheMatchesTheUnit(t *testing.T) {
 		t.Fatalf("Galah's unit must cache for as long as the gate assumes: %q missing", want)
 	}
 }
+
+func TestSecretPaths(t *testing.T) {
+	for _, p := range []string{"/.env.backup", "/app/.env", "/config.json", "/.aws/config", "/.git/HEAD",
+		"/backup.zip", "/site.tar.gz", "/db.sqlite", "/.ssh/id_rsa", "/config/database.yml", "/.npmrc",
+		"/.htpasswd", "/secrets.yaml", "/wp-config.php.old", "/credentials.json", "/docker-compose.yml"} {
+		if !secretPath(p) {
+			t.Errorf("%s is what secret thieves fetch", p)
+		}
+	}
+	for _, p := range []string{"/", "/index.php", "/actuator/env", "/admin/login", "/favicon.ico", "/robots.txt", "/api/v1/users", "/sitemap.xml"} {
+		if secretPath(p) {
+			t.Errorf("%s is not a secrets file: Galah's job", p)
+		}
+	}
+}
+
+func TestSecretPathsGoToGoPot(t *testing.T) {
+	gs, galahGot := fakeCompanion(t)
+	ps, potGot := fakeCompanion(t)
+	t.Setenv("GALAH_URL", gs.URL)
+	t.Setenv("GOPOT_URL", ps.URL)
+	h := webLures(map[string]bool{"bait": true})
+	req := httptest.NewRequest("GET", "/.env.backup", nil)
+	req.RemoteAddr = "203.0.113.7:4444"
+	req.Header.Set("X-Forwarded-For", "6.6.6.6") // from the internet: never believed
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	select {
+	case r := <-potGot:
+		if r.Header.Get("X-Forwarded-For") != "203.0.113.7" {
+			t.Fatalf("go-pot must get the real client only: %q", r.Header.Get("X-Forwarded-For"))
+		}
+	default:
+		t.Fatal("a secrets path did not reach go-pot")
+	}
+	select {
+	case <-galahGot:
+		t.Fatal("a secrets path cost an LLM call")
+	default:
+	}
+	// our own bait files, with the canary keys, are never handed over
+	req = httptest.NewRequest("GET", "/.aws/credentials", nil)
+	req.RemoteAddr = "203.0.113.7:4444"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "aws_access_key_id") {
+		t.Fatal("the canary bait file must stay ours")
+	}
+	select {
+	case <-potGot:
+		t.Fatal("the canary bait file went to go-pot")
+	default:
+	}
+}
+
+func TestNoGoPotSecretsGoToGalah(t *testing.T) {
+	gs, galahGot := fakeCompanion(t)
+	t.Setenv("GALAH_URL", gs.URL)
+	t.Setenv("GOPOT_URL", "")
+	h := webLures(map[string]bool{})
+	req := httptest.NewRequest("GET", "/config.json", nil)
+	req.RemoteAddr = "203.0.113.7:4444"
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	select {
+	case <-galahGot:
+	default:
+		t.Fatal("without go-pot, Galah answers secrets paths too")
+	}
+}
+
+// go-pot must never face the internet, nor believe X-Forwarded-For from it.
+func TestGoPotConfigIsLocal(t *testing.T) {
+	c, err := os.ReadFile("../config/gopot.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"  host: 127.0.0.1\n  network: \"tcp4\"\n  trusted_proxies: \"127.0.0.1\"\n", "ftp_server:\n  enabled: false\n"} {
+		if !strings.Contains(string(c), want) {
+			t.Fatalf("config/gopot.yml lacks %q", want)
+		}
+	}
+}

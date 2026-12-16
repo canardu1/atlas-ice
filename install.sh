@@ -259,20 +259,19 @@ case "$GALAH" in true|yes|on|1) GALAH=true ;; *) GALAH=false ;; esac
 GALAH_PORT="${GALAH_PORT:-$(getv GALAH_PORT "$CONF")}"; GALAH_PORT="${GALAH_PORT:-8888}"
 GALAH_DAILY="${GALAH_DAILY:-$(getv GALAH_DAILY "$CONF")}"; GALAH_DAILY="${GALAH_DAILY:-200}"
 GALAH_IP_DAILY="${GALAH_IP_DAILY:-$(getv GALAH_IP_DAILY "$CONF")}"; GALAH_IP_DAILY="${GALAH_IP_DAILY:-20}"
-# GOPOT: HTTP/FTP tarpit streaming fake secrets (ryanolee/go-pot; release binaries exist)
+# GOPOT: tarpit streaming endless fake secrets (ryanolee/go-pot, built by the
+# release workflow). It listens on 127.0.0.1 only: the bait web server hands it
+# the secrets files its own bait files (with the canary keys) don't cover.
 D_GOPOT="${GOPOT:-$(getv GOPOT "$CONF")}"
-ask GOPOT "go-pot HTTP/FTP tarpit: path to the go-pot binary, empty to skip" "$D_GOPOT"
+case "$D_GOPOT" in false|no|off|0) D_GOPOT=false ;; *) D_GOPOT=true ;; esac  # on by default; older installs stored a binary path
+ask GOPOT "Hold secret thieves in the go-pot tarpit? true/false" "$D_GOPOT"
+case "$GOPOT" in true|yes|on|1) GOPOT=true ;; *) GOPOT=false ;; esac
 GOPOT_PORT="${GOPOT_PORT:-$(getv GOPOT_PORT "$CONF")}"; GOPOT_PORT="${GOPOT_PORT:-8089}"
-GOPOT_FTP_PORT="${GOPOT_FTP_PORT:-$(getv GOPOT_FTP_PORT "$CONF")}"; GOPOT_FTP_PORT="${GOPOT_FTP_PORT:-2121}"
-if [ -n "$GOPOT" ] && [ ! -x "$GOPOT" ]; then
-  warn "go-pot binary not found at $GOPOT: skipping."; GOPOT=""
-fi
 if [ "$GALAH" = true ]; then
   port_busy "$GALAH_PORT" && warn "Port $GALAH_PORT is in use: the Galah companion may fail to start."
 fi
-if [ -n "$GOPOT" ]; then
+if [ "$GOPOT" = true ] && ! systemctl is-active --quiet atlas-ice-gopot 2>/dev/null; then
   port_busy "$GOPOT_PORT" && warn "Port $GOPOT_PORT is in use: the go-pot companion may fail to start."
-  port_busy "$GOPOT_FTP_PORT" && warn "Port $GOPOT_FTP_PORT is in use: the go-pot FTP tarpit may fail to start."
 fi
 BAIT_AWS_KEY_ID="${BAIT_AWS_KEY_ID:-$(getv BAIT_AWS_KEY_ID "$SECRETS")}"
 BAIT_AWS_SECRET="${BAIT_AWS_SECRET:-$(getv BAIT_AWS_SECRET "$SECRETS")}"
@@ -487,10 +486,16 @@ if [ "$GALAH_ON" = true ]; then
   printf '%s\n' "LLM_PROVIDER=$G_PROV" "LLM_MODEL=$AI_MODEL" "LLM_API_KEY=$OPEN_AI_SECRET_KEY" "LLM_SERVER_URL=$G_URL" > "$ETC/galah.env"
   chmod 640 "$ETC/galah.env"; chgrp "$SVC_USER" "$ETC/galah.env"
 fi
-if [ -n "$GOPOT" ]; then
-  install -m 755 "$GOPOT" /usr/local/bin/atlas-ice-gopot
+GOPOT_ON=false
+if [ "$GOPOT" = true ] && [ -x "$REL/bin/atlas-ice-gopot" ] && lure_on bait; then
+  GOPOT_ON=true
+elif [ "$GOPOT" = true ]; then
+  warn "go-pot needs the bait lure and a release with its binary: it stays off."
+fi
+rm -f /usr/local/bin/atlas-ice-gopot  # installs before 1.14 copied a user-built binary there
+if [ "$GOPOT_ON" = true ]; then
   install -d -m 750 -o "$SVC_USER" -g "$SVC_USER" /var/log/atlas-ice/gopot
-  sed -E "s|__GOPOT_PORT__|$GOPOT_PORT|g; s|__GOPOT_FTP_PORT__|$GOPOT_FTP_PORT|g" "$SRC/config/gopot.yml" > "$ETC/gopot.yml"
+  sed -E "s|__GOPOT_PORT__|$GOPOT_PORT|g" "$SRC/config/gopot.yml" > "$ETC/gopot.yml"
   chmod 640 "$ETC/gopot.yml"; chgrp "$SVC_USER" "$ETC/gopot.yml"
 fi
 
@@ -558,7 +563,7 @@ GALAH_IP_DAILY=$GALAH_IP_DAILY
 GALAH_URL=$([ "$GALAH_ON" = true ] && echo "http://127.0.0.1:$GALAH_PORT")
 GOPOT=$GOPOT
 GOPOT_PORT=$GOPOT_PORT
-GOPOT_FTP_PORT=$GOPOT_FTP_PORT
+GOPOT_URL=$([ "$GOPOT_ON" = true ] && echo "http://127.0.0.1:$GOPOT_PORT")
 ABUSEIPDB_AUTO=$ABUSEIPDB_AUTO
 ABUSEIPDB_DAILY=$ABUSEIPDB_DAILY
 URLHAUS_DAILY=$URLHAUS_DAILY
@@ -660,15 +665,12 @@ if [ "$GALAH_ON" = true ]; then
 else
   systemctl disable --now atlas-ice-galah >/dev/null 2>&1 || true
 fi
-for c in gopot; do
-  BIN="/usr/local/bin/atlas-ice-$c"
-  if [ -x "$BIN" ]; then
-    systemctl enable "atlas-ice-$c" >/dev/null 2>&1; systemctl restart "atlas-ice-$c"
-    UNITS+=("atlas-ice-$c")
-  else
-    systemctl disable --now "atlas-ice-$c" >/dev/null 2>&1 || true
-  fi
-done
+if [ "$GOPOT_ON" = true ]; then
+  systemctl enable atlas-ice-gopot >/dev/null 2>&1; systemctl restart atlas-ice-gopot
+  UNITS+=(atlas-ice-gopot)
+else
+  systemctl disable --now atlas-ice-gopot >/dev/null 2>&1 || true
+fi
 systemctl enable --now atlas-ice-sync.timer >/dev/null 2>&1
 # Settings from the dashboard: the brain asks, a root helper validates and applies
 if command -v python3 >/dev/null; then
@@ -753,7 +755,6 @@ if [ "$PLESK" -eq 1 ]; then
   lure_on imap && FW_PORTS+=",143/tcp"
   lure_on ftp && FW_PORTS+=",21/tcp"
   lure_on adb && FW_PORTS+=",$LURE_ADB_PORT/tcp"
-  [ -n "$GOPOT" ] && FW_PORTS+=",$GOPOT_PORT/tcp,$GOPOT_FTP_PORT/tcp"
   bash "$REL/scripts/plesk-firewall.sh" open "$FW_PORTS" || warn "Open the trap ports ($FW_PORTS) in Tools & Settings > Firewall."
 fi
 

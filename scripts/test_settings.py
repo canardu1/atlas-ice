@@ -102,6 +102,14 @@ class Env(unittest.TestCase):
         settings.apply(self.paths)
         self.assertEqual(self.status()["result"], "error")
 
+    def test_gopot_is_a_switch(self):
+        self.request({"GOPOT": "/usr/local/bin/go-pot"})
+        settings.apply(self.paths)
+        self.assertEqual(self.status()["result"], "error")
+        self.request({"GOPOT": "false"})
+        settings.apply(self.paths)
+        self.assertEqual(self.env(self.conf)["GOPOT"], "false")
+
     def test_aws_bait_needs_both_halves(self):
         self.request({"BAIT_AWS_KEY_ID": AWS_ID})
         settings.apply(self.paths)

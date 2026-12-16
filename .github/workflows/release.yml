@@ -60,6 +60,11 @@ jobs:
             git -C upstream/galah apply --whitespace=nowarn "$PWD/$p"
           done
 
+          # go-pot, pinned the same way
+          git clone --quiet "$GOPOT_REPO" upstream/gopot
+          git -C upstream/gopot checkout --quiet "$GOPOT_REF"
+          test "$(git -C upstream/gopot rev-parse HEAD)" = "$GOPOT_COMMIT" || { echo "go-pot $GOPOT_REF is not $GOPOT_COMMIT"; exit 1; }
+
       - name: C cross-compiler for Galah (SQLite needs cgo)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu
 
@@ -87,11 +92,15 @@ jobs:
               -tags "netgo osusergo sqlite_omit_load_extension" \
               -ldflags="-s -w -linkmode external -extldflags -static" \
               -o "$GITHUB_WORKSPACE/$OUT/bin/atlas-ice-galah" ./cmd/galah)
+            # go-pot's repo is a Go workspace that also holds its AWS CDK app: build the server alone
+            (cd upstream/gopot && GOWORK=off GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w" \
+              -o "$GITHUB_WORKSPACE/$OUT/bin/atlas-ice-gopot" .)
             (cd brain && GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w -X main.version=$TAG" -o "$GITHUB_WORKSPACE/$OUT/bin/atlas-ice-brain" .)
             cp -r install.sh uninstall.sh versions.env config systemd scripts README.md LICENSE THIRD_PARTY_NOTICES.md "$OUT/"
             mkdir -p "$OUT/licenses"
             cp upstream/beelzebub/LICENSE "$OUT/licenses/beelzebub-LICENSE"
             cp upstream/galah/LICENSE "$OUT/licenses/galah-LICENSE"
+            cp upstream/gopot/LICENCE "$OUT/licenses/go-pot-LICENSE"
             echo "$TAG" > "$OUT/VERSION"
             tar -C build -czf "dist/$PKG.tar.gz" "$PKG"
           done
@@ -104,6 +113,8 @@ jobs:
           G="build/atlas-ice-$TAG-linux-amd64/bin/atlas-ice-galah"
           file "$G" | grep -q "statically linked"
           "$G" --help >/dev/null
+          P="build/atlas-ice-$TAG-linux-amd64/bin/atlas-ice-gopot"
+          "$P" --help >/dev/null
 
       - name: Publish release
         if: github.event_name != 'pull_request'

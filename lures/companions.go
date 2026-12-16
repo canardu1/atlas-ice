@@ -7,13 +7,21 @@ package main
 // knows. Every new path costs one LLM call, so the gate below caps new paths per
 // day and per IP; a path already sent is free, because Galah answers it from its
 // own cache (keyed on the URL) for galahCacheTTL.
+//
+// go-pot (ryanolee/go-pot) takes the secrets files our bait files don't cover
+// (.env variants, configs, archives, keys) and streams fake secrets at a few
+// bytes a second, for as long as the bot keeps reading. Our own bait files, with
+// the canary keys, are served before any of this.
 
 import (
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"path"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -69,7 +77,7 @@ func (g *galahGate) allow(ip, key string, now time.Time) bool {
 // companionProxy forwards to a local companion. The real client goes in header
 // (Galah: X-Atlas-Client, read by patches/galah; go-pot: X-Forwarded-For, trusted
 // from 127.0.0.1 only). Any error looks like the plain 404 the bait server gives.
-func companionProxy(target, header string, timeout time.Duration) http.Handler {
+func companionProxy(target, header string, timeout time.Duration, flush time.Duration) http.Handler {
 	u, err := url.Parse(target)
 	if err != nil || u.Host == "" {
 		return nil
@@ -90,7 +98,8 @@ func companionProxy(target, header string, timeout time.Duration) http.Handler {
 			resp.Header.Del("Server") // the bait server already wears Apache's
 			return nil
 		},
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, _ error) { http.NotFound(w, r) },
+		ErrorHandler:  func(w http.ResponseWriter, r *http.Request, _ error) { http.NotFound(w, r) },
+		FlushInterval: flush,
 	}
 }
 
@@ -104,23 +113,51 @@ func envInt(k string, d int) int {
 type companions struct {
 	galah     http.Handler
 	galahGate *galahGate
+	gopot     http.Handler
 }
 
 // GALAH_URL empty: no Galah, unknown paths stay a 404.
 func loadCompanions() companions {
 	var c companions
-	if g := companionProxy(env("GALAH_URL", ""), "X-Atlas-Client", 60*time.Second); g != nil {
+	if g := companionProxy(env("GALAH_URL", ""), "X-Atlas-Client", 60*time.Second, 0); g != nil {
 		c.galah = g
 		c.galahGate = newGalahGate(envInt("GALAH_DAILY", 200), envInt("GALAH_IP_DAILY", 20))
+	}
+	// go-pot trusts X-Forwarded-For from 127.0.0.1 only (config/gopot.yml);
+	// flush at once, or the drip would pile up in our buffer
+	if g := companionProxy(env("GOPOT_URL", ""), "X-Forwarded-For", 30*time.Second, -1); g != nil {
+		c.gopot = g
 	}
 	return c
 }
 
 // miss serves a path no decoy answered. It reports whether a companion took it.
 func (c companions) miss(w http.ResponseWriter, r *http.Request, ip string) bool {
+	if c.gopot != nil && secretPath(r.URL.Path) {
+		c.gopot.ServeHTTP(w, r)
+		return true
+	}
 	if c.galah != nil && c.galahGate.allow(ip, r.URL.RequestURI(), time.Now()) {
 		c.galah.ServeHTTP(w, r)
 		return true
 	}
 	return false
+}
+
+var (
+	reSecretExt  = regexp.MustCompile(`(?i)\.(env|sql|bak|old|orig|save|swp|backup|dump|zip|tar|tgz|gz|bz2|xz|7z|rar|sqlite3?|db|mdb|pem|key|p12|pfx|jks|kdbx|ppk|json|ya?ml|ini|conf|cfg|properties|toml|npmrc|pypirc|netrc|htpasswd)$`)
+	reSecretName = regexp.MustCompile(`(?i)^(\.env.*|id_(rsa|dsa|ecdsa|ed25519)|credentials|secrets?|\.htpasswd|\.git-credentials|\.dockercfg|config)$`)
+	reSecretDir  = regexp.MustCompile(`(?i)/\.(git|svn|hg|aws|ssh|docker|kube|gcloud|azure)/`)
+)
+
+// secretPath says whether a path looks like a secrets file a thief fetches.
+func secretPath(p string) bool {
+	if reSecretDir.MatchString(p + "/") {
+		return true
+	}
+	base := path.Base(p)
+	if base == "/" || base == "." || strings.HasSuffix(p, "/") {
+		return false
+	}
+	return reSecretName.MatchString(base) || reSecretExt.MatchString(base)
 }
