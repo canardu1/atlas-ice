@@ -22,6 +22,12 @@ const (
 // baitChars derives n characters from charset for one key family.
 func baitChars(family, charset string, n int) string {
 	host, _ := os.Hostname()
+	return baitCharsFor(host, family, charset, n)
+}
+
+// baitCharsFor is baitChars for a given host name. scripts/fakefs_seed.py
+// derives the fake shell's copies the same way (see TestAWSKeyVector).
+func baitCharsFor(host, family, charset string, n int) string {
 	var b strings.Builder
 	for i := 0; b.Len() < n; i++ {
 		sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%d", host, family, i)))

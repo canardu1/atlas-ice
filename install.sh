@@ -603,6 +603,7 @@ fi
 # AI keys in the fake shell (/srv/app/.env, ~/.config/ai_keys.txt...), the same
 # per-install keys the web bait files hand out
 BAIT_AI_KEY="$BAIT_AI_KEY" BAIT_ANTHROPIC_KEY="$BAIT_ANTHROPIC_KEY" BAIT_DEEPSEEK_KEY="$BAIT_DEEPSEEK_KEY" BAIT_HF_TOKEN="$BAIT_HF_TOKEN" \
+  BAIT_AWS_KEY_ID="$BAIT_AWS_KEY_ID" BAIT_AWS_SECRET="$BAIT_AWS_SECRET" \
   python3 -I "$SRC/scripts/fakefs_seed.py" "$ETC/fakefs-seed.json" && chgrp "$SVC_USER" "$ETC/fakefs-seed.json" \
   || warn "Could not write the fake shell's key files: it keeps its built-in layout."
 

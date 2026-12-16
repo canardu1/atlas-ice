@@ -1,4 +1,4 @@
-import json, os, subprocess, sys, tempfile, unittest
+import hashlib, json, os, re, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -32,3 +32,27 @@ class FakeFSSeedTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AWSKeysTest(FakeFSSeedTest):
+    def test_canary_keys_from_the_settings_land_in_aws_credentials(self):
+        s = self.run_seed({"BAIT_AI_KEY": "sk-proj-AAAA1111", "BAIT_AWS_KEY_ID": FAKE_ID,
+                           "BAIT_AWS_SECRET": "a" * 36 + "/+Bc"})
+        creds = s["files"]["/root/.aws/credentials"]["data"]
+        self.assertIn("[default]\naws_access_key_id = " + FAKE_ID + "\naws_secret_access_key = " + "a" * 36 + "/+Bc\n", creds)
+        self.assertIn("region = eu-central-1", s["files"]["/root/.aws/config"]["data"])
+        self.assertIn("AWS_ACCESS_KEY_ID=" + FAKE_ID, s["files"]["/srv/app/.env"]["data"])
+        self.assertIn("/root/.aws", s["dirs"])
+
+    def test_without_canary_keys_the_shell_shows_the_web_baits_keys(self):
+        # the same derivation as lures/baitkeys.go, pinned by a shared vector
+        s = self.run_seed({"BAIT_AWS_KEY_ID": "", "BAIT_AWS_SECRET": "", "ATLAS_BAIT_HOST": "backup-office"})
+        creds = s["files"]["/root/.aws/credentials"]["data"]
+        kid = re.search(r"aws_access_key_id = (\S+)", creds).group(1)
+        sec = re.search(r"aws_secret_access_key = (\S+)", creds).group(1)
+        self.assertEqual(hashlib.sha256(f"{kid}|{sec}".encode()).hexdigest(), AWS_VECTOR_DIGEST)
+
+
+# SHA-256 of "id|secret" for host backup-office; lures/baitkeys_vector_test.go pins the same
+AWS_VECTOR_DIGEST = "76abe690121d29856cf4e990c6ebc4d17ab01df99d3872d139db891513713bfa"
+FAKE_ID = "AKIA" + "Z" * 16  # built, so no key-shaped literal sits in the repo
