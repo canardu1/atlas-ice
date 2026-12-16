@@ -8,7 +8,9 @@ Wants=network-online.target
 User=atlas-ice
 Group=atlas-ice
 EnvironmentFile=/etc/atlas-ice/galah.env
-ExecStart=/usr/local/bin/atlas-ice-galah --config-file /etc/atlas-ice/galah.yaml --event-log-file /var/log/atlas-ice/galah/events.jsonl --cache-db-file /var/log/atlas-ice/galah/cache.db
+# -i lo: 127.0.0.1 only, the bait web server proxies to it. The 720 h cache must
+# match galahCacheTTL in lures/companions.go: a cached path costs no LLM call.
+ExecStart=/opt/atlas-ice/current/bin/atlas-ice-galah -i lo --cache-duration 720 --config-file /etc/atlas-ice/galah.yaml --event-log-file /var/log/atlas-ice/galah/events.jsonl --cache-db-file /var/log/atlas-ice/galah/cache.db
 Restart=always
 RestartSec=5
 CapabilityBoundingSet=

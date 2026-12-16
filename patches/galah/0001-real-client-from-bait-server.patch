@@ -1,0 +1,67 @@
+diff --git a/internal/server/atlas_client_test.go b/internal/server/atlas_client_test.go
+new file mode 100644
+index 0000000..183fc6f
+--- /dev/null
++++ b/internal/server/atlas_client_test.go
+@@ -0,0 +1,30 @@
++package server
++
++import (
++	"net/http/httptest"
++	"testing"
++)
++
++func TestAtlasClient(t *testing.T) {
++	r := httptest.NewRequest("GET", "/x", nil)
++	r.RemoteAddr = "127.0.0.1:5555"
++	r.Header.Set("X-Atlas-Client", "203.0.113.7")
++	atlasClient(r)
++	if r.RemoteAddr != "203.0.113.7:0" || r.Header.Get("X-Atlas-Client") != "" {
++		t.Fatalf("loopback proxy not believed: %q", r.RemoteAddr)
++	}
++	r = httptest.NewRequest("GET", "/x", nil)
++	r.RemoteAddr = "198.51.100.9:5555"
++	r.Header.Set("X-Atlas-Client", "203.0.113.7")
++	atlasClient(r)
++	if r.RemoteAddr != "198.51.100.9:5555" || r.Header.Get("X-Atlas-Client") != "" {
++		t.Fatalf("a remote client's claim was believed or kept: %q", r.RemoteAddr)
++	}
++	r = httptest.NewRequest("GET", "/x", nil)
++	r.RemoteAddr = "[::1]:5555"
++	r.Header.Set("X-Atlas-Client", "not-an-ip")
++	atlasClient(r)
++	if r.RemoteAddr != "[::1]:5555" {
++		t.Fatalf("garbage accepted: %q", r.RemoteAddr)
++	}
++}
+diff --git a/internal/server/server.go b/internal/server/server.go
+index e66b85c..20364e8 100644
+--- a/internal/server/server.go
++++ b/internal/server/server.go
+@@ -156,6 +156,7 @@ func (s *Server) StartHTTPServer(server *http.Server, pc config.PortConfig) erro
+ }
+ 
+ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, serverAddr string, rules []config.Rule) {
++	atlasClient(r)
+ 	var response []byte
+ 	var respSource string
+ 	var err error
+@@ -329,3 +330,18 @@ func getInterfaceIP(ifaceName string) (string, error) {
+ 
+ 	return "", fmt.Errorf("no non-loopback addresses found for interface: %s", ifaceName)
+ }
++
++// atlasClient: ATLAS//ICE runs Galah on 127.0.0.1 behind its bait web server,
++// which names the real client in X-Atlas-Client. The header is believed only on a
++// loopback connection, and removed so it never reaches the LLM prompt or the logs.
++func atlasClient(r *http.Request) {
++	c := r.Header.Get("X-Atlas-Client")
++	if c == "" {
++		return
++	}
++	r.Header.Del("X-Atlas-Client")
++	host, _, err := net.SplitHostPort(r.RemoteAddr)
++	if ip := net.ParseIP(c); err == nil && ip != nil && net.ParseIP(host).IsLoopback() {
++		r.RemoteAddr = net.JoinHostPort(ip.String(), "0")
++	}
++}
