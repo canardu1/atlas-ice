@@ -1,9 +1,9 @@
 diff --git a/internal/protocols/strategies/SSH/accounts.go b/internal/protocols/strategies/SSH/accounts.go
 new file mode 100644
-index 0000000..4487bc6
+index 0000000..f637d62
 --- /dev/null
 +++ b/internal/protocols/strategies/SSH/accounts.go
-@@ -0,0 +1,589 @@
+@@ -0,0 +1,620 @@
 +// ATLAS//ICE addition (2026-12-15), not part of upstream Beelzebub.
 +//
 +// Fake account state for the shell: per honeypot user, the password an
@@ -24,6 +24,7 @@ index 0000000..4487bc6
 +	"os"
 +	"path"
 +	"path/filepath"
++	"slices"
 +	"sort"
 +	"strings"
 +	"sync"
@@ -32,12 +33,14 @@ index 0000000..4487bc6
 +
 +// acctUser is one honeypot user's attacker-visible state.
 +type acctUser struct {
-+	PW      string `json:"pw,omitempty"`   // sha256 hex of the last-set password
-+	PWHash  string `json:"ph,omitempty"`   // literal hash when set via usermod -p
-+	SetBy   string `json:"by,omitempty"`   // IP that changed it (for our own tracing)
-+	SetAt   int64  `json:"at,omitempty"`   // unix seconds
-+	Keys    string `json:"keys,omitempty"` // ~/.ssh/authorized_keys content
-+	KeysDel bool   `json:"kd,omitempty"`   // .ssh was deleted, not just emptied
++	PW      string   `json:"pw,omitempty"`   // sha256 hex of the last-set password
++	PWHash  string   `json:"ph,omitempty"`   // literal hash when set via usermod -p
++	SetBy   string   `json:"by,omitempty"`   // IP that changed it (for our own tracing)
++	SetAt   int64    `json:"at,omitempty"`   // unix seconds
++	Keys    string   `json:"keys,omitempty"` // ~/.ssh/authorized_keys content
++	KeysDel bool     `json:"kd,omitempty"`   // .ssh was deleted, not just emptied
++	Old     []string `json:"old,omitempty"`  // digests of the passwords it set before
++	Setters []string `json:"bys,omitempty"`  // every IP that changed it
 +}
 +
 +type acctFile struct {
@@ -145,8 +148,21 @@ index 0000000..4487bc6
 +		a.PWHash = pw
 +		a.PW = ""
 +	} else {
-+		a.PW = pwDigest(pw)
++		d := pwDigest(pw)
++		if a.PW != "" && a.PW != d && !slices.Contains(a.Old, a.PW) {
++			a.Old = append(a.Old, a.PW)
++			if len(a.Old) > 8 {
++				a.Old = a.Old[len(a.Old)-8:]
++			}
++		}
++		a.PW = d
 +		a.PWHash = ""
++	}
++	if by != "" && !slices.Contains(a.Setters, by) {
++		a.Setters = append(a.Setters, by)
++		if len(a.Setters) > 32 {
++			a.Setters = a.Setters[len(a.Setters)-32:]
++		}
 +	}
 +	a.SetBy = by
 +	a.SetAt = time.Now().Unix()
@@ -211,22 +227,37 @@ index 0000000..4487bc6
 +	return true
 +}
 +
-+// acctAdmit decides whether `password` may log `user` in under the realism
-+// rules. decided=false means "no attacker-set password on record — use the
-+// normal rules". When decided, ok means the password is the attacker-set
-+// one (or its usermod hash), otherwise reject like a real sshd.
-+func acctAdmit(user, password string) (ok, decided bool) {
++// acctAdmit decides whether `password` from `ip` may log `user` in under the
++// realism rules; decided=false means "use the normal rules".
++//
++// Realism binds the crew that took the user over, not everyone: the
++// last-set password opens the box from any address (the strongest family
++// link there is), the passwords it set before are refused, and so is
++// anything else from an address that changed the password. Other bots keep
++// the normal rules: one takeover does not lock out every later brute-forcer
++// of root. A password set as a hash (usermod -p) cannot be checked against
++// what is typed, so it decides nothing.
++func acctAdmit(user, password, ip string) (ok, decided bool) {
 +	if !pwRealismOn() {
 +		return false, false
 +	}
-+	digest, rawHash, changed := acctCurrent(user)
-+	if !changed {
++	accounts.Lock()
++	defer accounts.Unlock()
++	acctLoadLocked()
++	a := accounts.u[user]
++	if a == nil || a.PW == "" {
 +		return false, false
 +	}
-+	if rawHash != "" {
-+		return password == rawHash, true
++	d := pwDigest(password)
++	switch {
++	case d == a.PW:
++		return true, true
++	case slices.Contains(a.Old, d):
++		return false, true
++	case ip != "" && (slices.Contains(a.Setters, ip) || a.SetBy == ip):
++		return false, true
 +	}
-+	return pwDigest(password) == digest, true
++	return false, false
 +}
 +
 +// ---------------- commands ----------------
@@ -595,10 +626,10 @@ index 0000000..4487bc6
 +}
 diff --git a/internal/protocols/strategies/SSH/aicache.go b/internal/protocols/strategies/SSH/aicache.go
 new file mode 100644
-index 0000000..8339e2f
+index 0000000..e615309
 --- /dev/null
 +++ b/internal/protocols/strategies/SSH/aicache.go
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,225 @@
 +// ATLAS//ICE addition (2026-12-15), not part of upstream Beelzebub.
 +//
 +// Cache for AI answers, keyed by the normalized command line and the machine
@@ -795,8 +826,37 @@ index 0000000..8339e2f
 +	}
 +	return true
 +}
++
++// realismRejectDelay is how long a refused login waits, like sshd does.
++var realismRejectDelay = 2 * time.Second
++
++// askAI answers one command through the shared cache. A miss asks the AI:
++// a failure answers like failure.go says and is never cached (one outage
++// must not freeze an error for everyone), and an answer that contradicts
++// the machine profile is replaced by the fixed answer, never shown.
++func askAI(cmd string, call func() (string, error), fixed string) string {
++	if hit, ok := aiCached(cmd); ok {
++		return hit
++	}
++	out, err := call()
++	if err != nil {
++		return pluginFailureOutput(err)
++	}
++	if !consistentWithMachine(cmd, out) {
++		return fixed
++	}
++	aiStore(cmd, out)
++	return out
++}
++
++// resetAICache forgets the in-memory cache (tests).
++func resetAICache() {
++	aiCache.Lock()
++	aiCache.m, aiCache.loaded = map[string]*aiCacheEnt{}, true
++	aiCache.Unlock()
++}
 diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
-index 9546ae8..dc60320 100644
+index 9546ae8..1698a57 100644
 --- a/internal/protocols/strategies/SSH/fakefs.go
 +++ b/internal/protocols/strategies/SSH/fakefs.go
 @@ -19,7 +19,6 @@ package SSH
@@ -1163,7 +1223,7 @@ index 9546ae8..dc60320 100644
  }
  
  func downloaderKind(arg0 string) string {
-@@ -725,38 +856,92 @@ func downloaderKind(arg0 string) string {
+@@ -725,38 +856,98 @@ func downloaderKind(arg0 string) string {
  	return ""
  }
  
@@ -1245,6 +1305,12 @@ index 9546ae8..dc60320 100644
  	if !owned {
  		out, name = answer(cmdline)
  		ok = true
++		// answer-table and AI text rarely carries its last newline; real
++		// output does, and the filters after it (and the prompt) rely on it
++		if out != "" && !strings.HasSuffix(out, "\n") {
++			out += "\n"
++		}
++		exact = true
 +	} else {
 +		exact = fs.exact
  	}
@@ -1264,7 +1330,7 @@ index 9546ae8..dc60320 100644
  			e.data += out
  		} else {
  			e.data = out
-@@ -765,18 +950,16 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string)) (str
+@@ -765,18 +956,16 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string)) (str
  		e.dir = false
  		e.mt = time.Now().Unix()
  		fs.putFile(p, e)
@@ -1288,7 +1354,7 @@ index 9546ae8..dc60320 100644
  	if len(args) == 0 {
  		return "", true, "", false
  	}
-@@ -819,6 +1002,16 @@ unwrapped:
+@@ -819,6 +1008,16 @@ unwrapped:
  	argv0 := args[0]
  	base := path.Base(argv0)
  
@@ -1305,7 +1371,7 @@ index 9546ae8..dc60320 100644
  	// direct or interpreted execution of a tracked file
  	if strings.Contains(argv0, "/") || nohup {
  		target := argv0
-@@ -887,12 +1080,19 @@ unwrapped:
+@@ -887,12 +1086,19 @@ unwrapped:
  		return fs.touchCmd(base, args[1:])
  	case "chmod":
  		return fs.chmodCmd(args[1:])
@@ -1327,7 +1393,7 @@ index 9546ae8..dc60320 100644
  	case "tar", "unzip", "gunzip", "gzip", "bzip2", "xz", "zip", "rar", "7z":
  		return fs.archiveCmd(base, args[1:])
  	case "stat":
-@@ -933,8 +1133,22 @@ unwrapped:
+@@ -933,8 +1139,22 @@ unwrapped:
  		return "", true, "atlas-fakefs", true
  	case "false":
  		return "", false, "atlas-fakefs", true
@@ -1351,7 +1417,7 @@ index 9546ae8..dc60320 100644
  	case "base64", "openssl", "xxd", "od":
  		// base64 -d without args: stdin decode; with a file arg print contents
  		return "", true, "", false
-@@ -979,7 +1193,7 @@ func permOf(name string, e *fakeEnt) string {
+@@ -979,7 +1199,7 @@ func permOf(name string, e *fakeEnt) string {
  }
  
  func (fs *fakeFS) cdCmd(args []string) (string, bool, string, bool) {
@@ -1360,7 +1426,7 @@ index 9546ae8..dc60320 100644
  	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
  		dst = args[0]
  	}
-@@ -1126,6 +1340,7 @@ func (fs *fakeFS) catOne(p string) (string, bool) {
+@@ -1126,6 +1346,7 @@ func (fs *fakeFS) catOne(p string) (string, bool) {
  
  func (fs *fakeFS) readCmd(cmd string, args []string) (string, bool, string, bool) {
  	n := 10
@@ -1368,7 +1434,7 @@ index 9546ae8..dc60320 100644
  	var files []string
  	for i, a := range args {
  		if strings.HasPrefix(a, "-n") && len(a) > 2 {
-@@ -1134,6 +1349,12 @@ func (fs *fakeFS) readCmd(cmd string, args []string) (string, bool, string, bool
+@@ -1134,6 +1355,12 @@ func (fs *fakeFS) readCmd(cmd string, args []string) (string, bool, string, bool
  			}
  			continue
  		}
@@ -1381,7 +1447,7 @@ index 9546ae8..dc60320 100644
  		if strings.HasPrefix(a, "-") && len(a) > 1 {
  			if a == "-n" && i+1 < len(args) {
  				continue
-@@ -1170,6 +1391,20 @@ func (fs *fakeFS) readCmd(cmd string, args []string) (string, bool, string, bool
+@@ -1170,6 +1397,20 @@ func (fs *fakeFS) readCmd(cmd string, args []string) (string, bool, string, bool
  		if len(files) > 1 && c != "" {
  			b.WriteString("==> " + f + " <==\n")
  		}
@@ -1402,7 +1468,7 @@ index 9546ae8..dc60320 100644
  		lines := strings.Split(c, "\n")
  		switch cmd {
  		case "head":
-@@ -1195,7 +1430,11 @@ func (fs *fakeFS) readCmd(cmd string, args []string) (string, bool, string, bool
+@@ -1195,7 +1436,11 @@ func (fs *fakeFS) readCmd(cmd string, args []string) (string, bool, string, bool
  	if delegate {
  		return "", true, "", false
  	}
@@ -1415,7 +1481,7 @@ index 9546ae8..dc60320 100644
  }
  
  var reGrepWord = regexp.MustCompile(`^-[a-zA-Z]+$`)
-@@ -1270,6 +1509,14 @@ func (fs *fakeFS) grepCmd(args []string) (string, bool, string, bool) {
+@@ -1270,6 +1515,14 @@ func (fs *fakeFS) grepCmd(args []string) (string, bool, string, bool) {
  
  func (fs *fakeFS) echoCmd(cmd string, args []string) (string, bool, string, bool) {
  	var noNL, interp bool
@@ -1430,7 +1496,7 @@ index 9546ae8..dc60320 100644
  	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
  		switch args[0] {
  		case "-n":
-@@ -1287,6 +1534,7 @@ func (fs *fakeFS) echoCmd(cmd string, args []string) (string, bool, string, bool
+@@ -1287,6 +1540,7 @@ func (fs *fakeFS) echoCmd(cmd string, args []string) (string, bool, string, bool
  		s = strings.ReplaceAll(s, `\t`, "\t")
  	}
  	if noNL {
@@ -1438,7 +1504,7 @@ index 9546ae8..dc60320 100644
  		return s, true, "atlas-fakefs", true
  	}
  	return s + "\n", true, "atlas-fakefs", true
-@@ -2132,6 +2380,12 @@ func (fs *fakeFS) shellBuiltin(cmd string, args []string) (string, bool, string,
+@@ -2132,10 +2386,20 @@ func (fs *fakeFS) shellBuiltin(cmd string, args []string) (string, bool, string,
  				return "", true, "", false // bare export lists vars; let YAML env answer
  			}
  		}
@@ -1450,8 +1516,18 @@ index 9546ae8..dc60320 100644
 +		}
  		return "", true, "atlas-fakefs", true
  	case "set", "shopt":
- 		for _, a := range args {
-@@ -2149,7 +2403,15 @@ func (fs *fakeFS) shellBuiltin(cmd string, args []string) (string, bool, string,
+-		for _, a := range args {
+-			if !strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "+") {
++		// options only (`set +o history`, `set -e`, `shopt -s histappend`):
++		// the name after -o/+o (and shopt's names) is an option, not a value
++		for i, a := range args {
++			isOpt := strings.HasPrefix(a, "-") || strings.HasPrefix(a, "+")
++			named := i > 0 && (args[i-1] == "-o" || args[i-1] == "+o" || cmd == "shopt")
++			if !isOpt && !named {
+ 				return "", true, "", false
+ 			}
+ 		}
+@@ -2149,7 +2413,15 @@ func (fs *fakeFS) shellBuiltin(cmd string, args []string) (string, bool, string,
  	case "source", ".":
  		// sourcing a script: runs silently (can't tell its commands anyway)
  		return "", true, "atlas-fakefs", true
@@ -1468,7 +1544,7 @@ index 9546ae8..dc60320 100644
  		if cmd == "compgen" || cmd == "type" || cmd == "command" {
  			return "", true, "", false
  		}
-@@ -2452,187 +2714,6 @@ func (fs *fakeFS) launch(file string, rest []string, bg, interp bool) (string, b
+@@ -2452,187 +2724,6 @@ func (fs *fakeFS) launch(file string, rest []string, bg, interp bool) (string, b
  	return "", true, "atlas-fakefs", true
  }
  
@@ -1656,7 +1732,7 @@ index 9546ae8..dc60320 100644
  func (fs *fakeFS) procRows() []string {
  	var out []string
  	for _, p := range fs.procs {
-@@ -2690,3 +2771,449 @@ func elapsed(at time.Time) string {
+@@ -2690,3 +2781,449 @@ func elapsed(at time.Time) string {
  	el := time.Since(at)
  	return fmt.Sprintf("   %02d:%02d:%02d", int(el.Hours()), int(el.Minutes())%60, int(el.Seconds())%60)
  }
@@ -4795,11 +4871,198 @@ index 0000000..be2f275
 +	accounts.u = map[string]*acctUser{}
 +	accounts.loaded = true
 +}
+diff --git a/internal/protocols/strategies/SSH/review_test.go b/internal/protocols/strategies/SSH/review_test.go
+new file mode 100644
+index 0000000..9ce9f59
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/review_test.go
+@@ -0,0 +1,127 @@
++// ATLAS//ICE addition (2026-12-16), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"errors"
++	"strings"
++	"testing"
++	"time"
++)
++
++// Realism binds only the crew that changed the password: the last-set
++// password opens the box for anyone (and links them), the older ones are
++// refused, and so is anything else from an address that changed it. Other
++// bots keep the normal rules, so one takeover does not lock out every
++// later brute-forcer of the same user.
++func TestRealismOnlyBindsTheActor(t *testing.T) {
++	wipeAccounts(t)
++	t.Setenv("SHELL_PASSWORD_REALISM", "true")
++	acctSetPassword("superset", "Fresh-Pw-2026", "203.0.113.50", false)
++	acctSetPassword("superset", "Newer-Pw-77", "203.0.113.50", false)
++	cases := []struct {
++		pw, ip      string
++		ok, decided bool
++	}{
++		{"Newer-Pw-77", "198.51.100.7", true, true},
++		{"Fresh-Pw-2026", "198.51.100.7", false, true},
++		{"123456", "203.0.113.50", false, true},
++		{"123456", "192.0.2.1", false, false},
++	}
++	for _, c := range cases {
++		ok, dec := acctAdmit("superset", c.pw, c.ip)
++		if ok != c.ok || dec != c.decided {
++			t.Fatalf("%s from %s: ok=%v decided=%v, want %v %v", c.pw, c.ip, ok, dec, c.ok, c.decided)
++		}
++	}
++	if _, dec := acctAdmit("root", "123456", "203.0.113.50"); dec {
++		t.Fatal("another user is not touched")
++	}
++	t.Setenv("SHELL_PASSWORD_REALISM", "false")
++	if _, dec := acctAdmit("superset", "Fresh-Pw-2026", "203.0.113.50"); dec {
++		t.Fatal("realism off decides nothing")
++	}
++}
++
++// usermod -p stores a hash we cannot check a typed password against: it must
++// not lock anyone out (nobody types the hash itself).
++func TestUsermodHashLocksNobodyOut(t *testing.T) {
++	wipeAccounts(t)
++	t.Setenv("SHELL_PASSWORD_REALISM", "true")
++	acctSetPassword("superset", "$6$salt$abcdefghijkl", "203.0.113.50", true)
++	if _, dec := acctAdmit("superset", "anything", "203.0.113.50"); dec {
++		t.Fatal("a hash-set password decided a login")
++	}
++}
++
++// Output that comes from the answer table or the AI usually lacks its last
++// newline; through a filter it must still end like real output, or the
++// prompt lands on the same line.
++func TestPipelineFromAnswerEndsWithNewline(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.1")
++	ans := func(c string) (string, string) {
++		if c == "cat /etc/os-release" {
++			return "PRETTY_NAME=\"Ubuntu 22.04.3 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"22.04\"", "yaml"
++		}
++		if c == "uname -m" {
++			return "x86_64", "yaml"
++		}
++		return "", ""
++	}
++	if got, _ := fs.exec("cat /etc/os-release | head -2", ans); got != "PRETTY_NAME=\"Ubuntu 22.04.3 LTS\"\nNAME=\"Ubuntu\"\n" {
++		t.Fatalf("head -2: %q", got)
++	}
++	if got, _ := fs.exec("uname -m | awk '{printf $1}'", ans); got != "x86_64" {
++		t.Fatalf("printf keeps no newline: %q", got)
++	}
++}
++
++// `set +o history` and friends are bash builtins: silent, never the AI.
++func TestSetBuiltinIsSilent(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.1")
++	for _, c := range []string{"set +o history", "set -o vi", "set +H", "HISTFILE=/dev/null HISTSIZE=0; set +o history"} {
++		got, _ := fs.exec(c, func(s string) (string, string) { return "<AI:" + s + ">", "ai" })
++		if got != "" {
++			t.Fatalf("%s: %q", c, got)
++		}
++	}
++}
++
++// A failed AI call answers the failure once and is never cached; an answer
++// that contradicts the profile is replaced by the fixed fallback.
++func TestAIAnswerCachePolicy(t *testing.T) {
++	t.Setenv("ATLAS_STATE_DIR", t.TempDir())
++	resetAICache()
++	calls := 0
++	fail := func() (string, error) { calls++; return "", errors.New("429 rate limited") }
++	askAI("cat /opt/notes.txt", fail, "fallback")
++	okCall := func() (string, error) { calls++; return "notes v2", nil }
++	if out := askAI("cat /opt/notes.txt", okCall, "fallback"); out != "notes v2" {
++		t.Fatalf("after a failure the AI is asked again: %q (calls %d)", out, calls)
++	}
++	if out := askAI("cat /opt/notes.txt", fail, "fallback"); out != "notes v2" {
++		t.Fatalf("a good answer is cached: %q", out)
++	}
++	liar := func() (string, error) { return "model name : AMD Ryzen 9 5950X 16-Core Processor", nil }
++	if out := askAI("cat /proc/cpuinfo | grep -m1 name", liar, "model name\t: "+machine.CPUModel); strings.Contains(out, "Ryzen") {
++		t.Fatalf("a contradicting answer reached the attacker: %q", out)
++	}
++}
++
++// The machine booted once: two sessions an hour apart see the same uptime,
++// not each one starting from the same age.
++func TestUptimeFromAFixedBoot(t *testing.T) {
++	t.Setenv("ATLAS_STATE_DIR", t.TempDir())
++	resetBootEpoch()
++	early := &sessionVars{login: time.Now().Add(-time.Hour)}
++	late := &sessionVars{login: time.Now()}
++	if d := early.upSeconds() - late.upSeconds(); d < -1 || d > 1 {
++		t.Fatalf("uptime depends on the session: %d vs %d", early.upSeconds(), late.upSeconds())
++	}
++	if late.upSeconds() < bootAgeSeconds-1 {
++		t.Fatalf("uptime %d below the profile's boot age %d", late.upSeconds(), bootAgeSeconds)
++	}
++	resetBootEpoch() // a restart reads the same boot back
++	if d := (&sessionVars{}).upSeconds() - late.upSeconds(); d < -1 || d > 1 {
++		t.Fatal("the boot time must survive a restart")
++	}
++}
 diff --git a/internal/protocols/strategies/SSH/sessionvars.go b/internal/protocols/strategies/SSH/sessionvars.go
-index 6ab45ac..00b3052 100644
+index 6ab45ac..6cca18b 100644
 --- a/internal/protocols/strategies/SSH/sessionvars.go
 +++ b/internal/protocols/strategies/SSH/sessionvars.go
-@@ -115,11 +115,11 @@ func (v *sessionVars) render(out string, groups []string) string {
+@@ -13,6 +13,7 @@ import (
+ 	"net"
+ 	"os"
+ 	"path"
++	"path/filepath"
+ 	"regexp"
+ 	"strconv"
+ 	"strings"
+@@ -66,8 +67,44 @@ func newSessionVars(sess ssh.Session) *sessionVars {
+ 	}
+ }
+ 
++// upSeconds is the fake machine's uptime: from one boot time, fixed when
++// the shell first ran (bootAgeSeconds before that) and kept in the state
++// dir, so every session and every restart sees the same, growing uptime.
+ func (v *sessionVars) upSeconds() int64 {
+-	return bootAgeSeconds + int64(time.Since(v.login).Seconds())
++	return time.Now().Unix() - bootEpoch()
++}
++
++var boot struct {
++	sync.Mutex
++	at int64
++}
++
++func bootEpoch() int64 {
++	boot.Lock()
++	defer boot.Unlock()
++	if boot.at != 0 {
++		return boot.at
++	}
++	p := filepath.Join(stateDir(), "boot-epoch")
++	if b, err := os.ReadFile(p); err == nil {
++		if n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64); err == nil && n > 0 && n < time.Now().Unix() {
++			boot.at = n
++			return n
++		}
++	}
++	boot.at = time.Now().Unix() - bootAgeSeconds
++	if os.MkdirAll(filepath.Dir(p), 0o755) == nil {
++		_ = os.WriteFile(p, []byte(strconv.FormatInt(boot.at, 10)+"\n"), 0o600)
++	}
++	return boot.at
++}
++
++// resetBootEpoch forgets the cached boot time (tests).
++func resetBootEpoch() {
++	boot.Lock()
++	boot.at = 0
++	boot.Unlock()
++	accounts.dir = ""
+ }
+ 
+ func upDaysHours(sec int64) string {
+@@ -115,11 +152,11 @@ func (v *sessionVars) render(out string, groups []string) string {
  		case "up_dh":
  			return upDaysHours(v.upSeconds())
  		case "load1":
@@ -4814,7 +5077,7 @@ index 6ab45ac..00b3052 100644
  		case "sleep":
  			if n, err := strconv.Atoi(arg); err == nil && n > 0 && n <= 30 {
  				time.Sleep(time.Duration(n) * time.Second)
-@@ -168,3 +168,24 @@ func (v *sessionVars) render(out string, groups []string) string {
+@@ -168,3 +205,24 @@ func (v *sessionVars) render(out string, groups []string) string {
  		return slot
  	})
  }
@@ -4839,8 +5102,30 @@ index 6ab45ac..00b3052 100644
 +	}
 +	return fmt.Sprintf("%.2f", 0.05+sum/float64(windowMin))
 +}
+diff --git a/internal/protocols/strategies/SSH/sessionvars_test.go b/internal/protocols/strategies/SSH/sessionvars_test.go
+index d1402af..d5c5985 100644
+--- a/internal/protocols/strategies/SSH/sessionvars_test.go
++++ b/internal/protocols/strategies/SSH/sessionvars_test.go
+@@ -43,11 +43,14 @@ func TestRenderMatchGroups(t *testing.T) {
+ }
+ 
+ func TestRenderUptimeTicks(t *testing.T) {
++	t.Setenv("ATLAS_STATE_DIR", t.TempDir())
++	resetBootEpoch()
+ 	v := testVars()
+ 	sec := v.render("{{up_sec}}", nil)
+-	if !strings.HasSuffix(sec, "10") && !strings.HasSuffix(sec, "9") {
+-		// about bootAgeSeconds + 10
+-		t.Fatalf("uptime not ticking: %q", sec)
++	// one boot for the whole machine: at least the profile's boot age, the
++	// same whatever the session's own login time
++	if n, _ := strconv.ParseInt(sec, 10, 64); n < bootAgeSeconds || sec != strconv.FormatInt(v.upSeconds(), 10) {
++		t.Fatalf("uptime %q, boot age %d", sec, bootAgeSeconds)
+ 	}
+ 	dh := v.render("{{up_dh}}", nil)
+ 	if !strings.HasPrefix(dh, "47 days") {
 diff --git a/internal/protocols/strategies/SSH/ssh.go b/internal/protocols/strategies/SSH/ssh.go
-index d57c248..3932495 100644
+index d57c248..e33b4dd 100644
 --- a/internal/protocols/strategies/SSH/ssh.go
 +++ b/internal/protocols/strategies/SSH/ssh.go
 @@ -41,7 +41,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
@@ -4852,11 +5137,11 @@ index d57c248..3932495 100644
  
  				var histories []plugins.Message
  				if sshStrategy.Sessions.HasKey(sessionKey) {
-@@ -50,12 +50,19 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+@@ -49,26 +49,29 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 				}
  
  				// answerOne runs the YAML command table (+ optional LLM plugin)
- 				// on one simple command, like the old inner loop did.
-+				// answerOne runs the YAML command table (+ optional LLM plugin)
+-				// on one simple command, like the old inner loop did.
 +				// on one simple command, like the old inner loop did. Plugin
 +				// answers go through the shared cache so repeated identical
 +				// commands answer byte-identically across sessions.
@@ -4866,21 +5151,37 @@ index d57c248..3932495 100644
  							commandOutput := sessVars.render(command.Handler, command.Regex.FindStringSubmatch(input))
  							if command.Plugin != "" {
  								if cp, ok := plugin.GetCommand(command.Plugin); ok {
-+									if hit, ok := aiCached(input); ok {
-+										return hit, command.Name
-+									}
- 									output, err := cp.Execute(context.Background(), plugin.CommandRequest{
- 										Command:  input,
- 										ClientIP: host,
-@@ -69,6 +76,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
- 									} else {
- 										commandOutput = output
- 									}
-+									aiStore(input, commandOutput)
+-									output, err := cp.Execute(context.Background(), plugin.CommandRequest{
+-										Command:  input,
+-										ClientIP: host,
+-										Protocol: "ssh",
+-										History:  plugins.MessagesToPlugin(histories),
+-										Config:   plugins.ConfigFromServiceConf(servConf),
+-									})
+-									if err != nil {
+-										log.Errorf("plugin %q execute error: %s", command.Plugin, err.Error())
+-										commandOutput = pluginFailureOutput(err) // ATLAS//ICE: see failure.go
+-									} else {
+-										commandOutput = output
+-									}
++									fixed := commandOutput
++									commandOutput = askAI(input, func() (string, error) {
++										out, err := cp.Execute(context.Background(), plugin.CommandRequest{
++											Command:  input,
++											ClientIP: host,
++											Protocol: "ssh",
++											History:  plugins.MessagesToPlugin(histories),
++											Config:   plugins.ConfigFromServiceConf(servConf),
++										})
++										if err != nil {
++											log.Errorf("plugin %q execute error: %s", command.Plugin, err.Error())
++										}
++										return out, err
++									}, fixed)
  								} else {
  									log.Warnf("unknown plugin %q, skipping", command.Plugin)
  								}
-@@ -87,7 +95,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+@@ -87,7 +90,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
  					newEntries = append(newEntries, plugins.Message{Role: plugins.ASSISTANT.String(), Content: commandOutput})
  					// Append the new entries to the store.
  					sshStrategy.Sessions.Append(sessionKey, newEntries...)
@@ -4889,7 +5190,7 @@ index d57c248..3932495 100644
  					tr.TraceEvent(tracer.Event{
  						Msg:           "SSH Raw Command",
  						Protocol:      tracer.SSH.String(),
-@@ -136,7 +144,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+@@ -136,7 +139,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
  					sshStrategy.Sessions.Append(sessionKey, newEntries...)
  					histories = append(histories, newEntries...)
  
@@ -4898,14 +5199,17 @@ index d57c248..3932495 100644
  
  					tr.TraceEvent(tracer.Event{
  						Msg:           "SSH Terminal Session Interaction",
-@@ -183,6 +191,12 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+@@ -183,6 +186,15 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
  				}
  				// ATLAS//ICE: also let in an IP, or a password, that keeps trying (see persistence.go)
  				persistent := admitPersistent.admit(host, password, time.Now())
 +				// ATLAS//ICE: SHELL_PASSWORD_REALISM (default on) — once the
 +				// attacker changes a password only the last-set one admits,
 +				// like a real sshd
-+				if ok, decided := acctAdmit(ctx.User(), password); decided {
++				if ok, decided := acctAdmit(ctx.User(), password, host); decided {
++					if !ok {
++						time.Sleep(realismRejectDelay) // sshd's pause after a wrong password
++					}
 +					return ok
 +				}
  				return matched || persistent
