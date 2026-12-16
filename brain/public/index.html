@@ -1488,7 +1488,7 @@ const demoDossier=ip=>{
     banned:true,ban:{active:true,left:'22h41m',scenario:'atlas-ice/honeypot-ban',known:true},reported:'',abuseScore:0,node:'Demo',family:fm?{name:fm.name,size:fm.size,peers:fm.members.map(m=>m.ip).filter(x=>x!==ip).slice(0,12)}:null,transcript:DEMO_REPLAY,
     abuse:{enabled:true,demo:true,categories:cats,contact:'abuse@example-isp.net',net:'EXAMPLE-ISP',org:'Example Hosting Ltd',country:'NL',kind:'hosting',mailSubject:'Abuse report: attacks from '+ip,mailBody:`Hello,\n\nthe address ${ip}, which belongs to your network, attacked a server we run.\n\nPlease look into it. We can share more logs if needed.\n`,comment:`Honeypot (ATLAS//ICE): ${base.logins?`SSH brute force (${base.logins} login attempts); `:''}${base.cmds?`${base.cmds} commands in a honeypot; `:''}${esc(base.species).toLowerCase()} behaviour.`}};
 };
-const reportText=d=>[`ATLAS//ICE dossier · ${d.name}`,`IP: ${d.ip} · ${d.country||'Unknown'}`,`Species: ${d.species} (${d.rarity})`,`First seen: ${d.first} · last seen: ${d.last}`,
+const reportText=d=>[`ATLAS//ICE dossier · ${d.name}`,`IP: ${d.ip} · ${d.country||'Unknown'}${d.regcc?` (registered in ${d.regcc})`:''}`,`Species: ${d.species} (${d.rarity})`,`First seen: ${d.first} · last seen: ${d.last}`,
   d.seenOnly?'Never touched a trap: seen only in the feed.':`Tarpit: ${d.tarpitSec?dur(d.tarpitSec):'–'} · logins: ${d.logins} · commands: ${d.cmds}`,d.family?`Family: ${d.family.name} (${d.family.size} attackers)`:'',
   (d.passwords||[]).length?`Credentials tried:\n  ${d.passwords.join('\n  ')}`:'',
   (d.transcript||[]).length?`Transcript:\n${d.transcript.map(c=>`$ ${c.cmd}\n${c.out||''}${c.trunc?'[output cut — rest not kept]':''}`).join('\n')}`:((d.commands||[]).length?`Commands:\n  ${d.commands.join('\n  ')}`:''),
@@ -1509,7 +1509,7 @@ const drawDossier=d=>{
   const ab=d.abuse||{};
   el.innerHTML=`<div class="hd">${sp?`<pre class="ascii" aria-hidden="true">${esc(sp.join('\n'))}</pre>`:'<span></span>'}
     <div><p class="kind">Attacker dossier · ${esc(d.node||'')}</p><h3 id="dosName">${esc(d.name)}</h3>
-    <div class="meta" style="color:var(--dim);font-size:14px">${esc(d.species)} · <span style="color:${r}">${esc(d.rarity)}</span> · ${esc(d.country||'Unknown')} · <span class="mono">${esc(d.ip)}</span></div></div>
+    <div class="meta" style="color:var(--dim);font-size:14px">${esc(d.species)} · <span style="color:${r}">${esc(d.rarity)}</span> · ${esc(d.country||'Unknown')}${d.regcc?` <span title="GeoIP places it here; its network is registered elsewhere">(registered in ${esc(d.regcc)})</span>`:''} · <span class="mono">${esc(d.ip)}</span></div></div>
     <button type="button" class="x" id="dosX">Close</button></div>
     ${d.seenOnly?`<p class="cm" style="margin:10px 0">${(d.timeline||[]).length?'This IP never touched a trap: it only shows up in the feed, for example banned by CrowdSec on your real SSH. There is no trap data to show or to report.':'No data for this IP on this node.'}</p>`:''}
     <div class="dstats"${d.seenOnly?' hidden':''}><div><strong>${d.tarpitSec?dur(d.tarpitSec):'–'}</strong>in the tarpit</div><div><strong>${it(d.logins)}</strong>login attempts</div><div><strong>${it(d.cmds)}</strong>commands</div>
