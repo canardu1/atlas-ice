@@ -1,12 +1,16 @@
 # go-pot config for the atlas-ice companion honeypot.
-# Ports and log paths are rewritten by install.sh (GOPOT_PORT, GOPOT_FTP_PORT).
+# The port is rewritten by install.sh (GOPOT_PORT). go-pot listens on 127.0.0.1
+# only: the bait web server proxies the secrets paths its own bait files don't
+# cover, and names the real client in X-Forwarded-For, believed from 127.0.0.1 only.
 # Full reference: https://github.com/ryanolee/go-pot/blob/main/examples/config/reference.yml
 
 server:
   enabled: true
   port: __GOPOT_PORT__
-  host: 0.0.0.0
+  host: 127.0.0.1
   network: "tcp4"
+  trusted_proxies: "127.0.0.1"
+  proxy_header: "X-Forwarded-For"
   access_log:
     # the brain only cares about the end of a request: the duration is the story
     mode: "end"
@@ -25,10 +29,11 @@ staller:
   maximum_connections: 200
   bytes_per_second: 8
 
+# The FTP side waits for the mail/FTP work on the real ports (brief point 10).
 ftp_server:
-  enabled: true
-  port: __GOPOT_FTP_PORT__
-  host: 0.0.0.0
+  enabled: false
+  port: 2121
+  host: 127.0.0.1
   passive_port_range: 50000-50100
   logging:
     path: "/var/log/atlas-ice/gopot/access.log"

@@ -675,6 +675,10 @@ option{background:#0b0912;color:var(--ink)}
     <label for="s_GALAH_DAILY">At most this many new paths a day</label><input type="number" min="1" max="5000" id="s_GALAH_DAILY" data-k="GALAH_DAILY">
     <label for="s_GALAH_IP_DAILY">At most this many per attacker a day</label><input type="number" min="1" max="500" id="s_GALAH_IP_DAILY" data-k="GALAH_IP_DAILY"></div>
   </fieldset>
+  <fieldset><legend>go-pot: a tarpit for secret thieves</legend>
+    <p class="help" style="margin-top:0">Secrets files the bait files don't cover (<code>.env</code> variants, configs, archives, keys) get endless fake secrets at a few bytes a second, for as long as the bot keeps reading. Costs nothing; the bait files with your canary keys stay as they are.</p>
+    <div class="row2"><label for="s_GOPOT">Hold secret thieves in go-pot</label><input type="checkbox" id="s_GOPOT" data-k="GOPOT"></div>
+  </fieldset>
   <fieldset><legend>Canary tokens in the bait files</legend>
     <p class="help" style="margin-top:0">The fake <code>/.env</code> and <code>/.aws/credentials</code> hand out these keys. On <a href="https://canarytokens.org/nest/" target="_blank" rel="noopener noreferrer">canarytokens.org</a> choose <b>AWS API key</b>, enter your email, and paste the key ID and secret here: you get an email whenever someone tries them, from anywhere. Empty means invented keys.</p>
     <div class="row2"><label for="s_BAIT_AWS_KEY_ID">AWS access key ID</label><div class="sec" data-sec="BAIT_AWS_KEY_ID"></div>
