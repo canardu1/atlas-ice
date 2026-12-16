@@ -375,6 +375,7 @@ ln -sfn "$PREFIX/current/scripts/atlas-ice.sh" /usr/local/bin/atlas-ice
 # Beelzebub config: keep the user's edits to the two shell files, rewrite only the managed lines,
 # then activate the right one (AI or canned answers) as services/ssh.yaml.
 install -m 640 -g "$SVC_USER" "$SRC/config/beelzebub/beelzebub.yaml" "$ETC/beelzebub/beelzebub.yaml"
+install -m 640 -g "$SVC_USER" "$SRC/config/machine.json" "$ETC/machine.json"
 for f in ssh-ai.yaml ssh-static.yaml; do
   [ -f "$ETC/beelzebub/$f" ] || install -m 640 -g "$SVC_USER" "$SRC/config/beelzebub/$f" "$ETC/beelzebub/$f"
 done
@@ -491,6 +492,10 @@ cat > "$CONF" <<EOF
 TARPIT_PORT=$TARPIT_PORT
 SHELL_PORT=$SHELL_PORT
 SHELL_ADMIT_AFTER=$SHELL_ADMIT_AFTER
+SHELL_PASSWORD_REALISM=${SHELL_PASSWORD_REALISM:-true}
+# fake shell machine profile + persisted state (accounts, AI-answer cache)
+ATLAS_MACHINE_JSON=$ETC/machine.json
+ATLAS_STATE_DIR=/var/lib/atlas-ice/shell
 ALLOWLIST=$ALLOWLIST
 DASH_DOMAIN=$DASH_DOMAIN
 NODE_NAME=$NODE_NAME

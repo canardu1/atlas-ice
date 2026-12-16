@@ -28,6 +28,7 @@ M = json.loads((ROOT / "config/machine.json").read_text())
 
 NCPU = M["cpu"]["sockets"] * M["cpu"]["cores_per_socket"] * M["cpu"]["threads_per_core"]
 NCORES = M["cpu"]["sockets"] * M["cpu"]["cores_per_socket"]
+ARCH = M.get("arch", "x86_64")
 
 E = []  # (regex, handler)
 
@@ -43,16 +44,16 @@ def J(s):
 
 # ---------- identity ----------
 
-uname_a = f'Linux {M["hostname"]} {M["kernel"]["release"]} {M["kernel"]["version"]} x86_64 x86_64 x86_64 GNU/Linux'
+uname_a = f'Linux {M["hostname"]} {M["kernel"]["release"]} {M["kernel"]["version"]} {ARCH} {ARCH} {ARCH} GNU/Linux'
 H(r"^uname(\s+2>\s*/dev/null)?\s*$", "Linux")
 H(r"^uname -s(\s+2>\s*/dev/null)?\s*$", "Linux")
 H(r"^uname -a(\s+2>\s*/dev/null)?\s*$", uname_a)
 H(r"^uname -r(\s+2>\s*/dev/null)?\s*$", M["kernel"]["release"])
 H(r"^uname -v(\s+2>\s*/dev/null)?\s*$", M["kernel"]["version"])
-H(r"^(uname -m|arch|uname -p|uname -i)(\s+2>\s*/dev/null)?\s*$", "x86_64")
+H(r"^(uname -m|arch|uname -p|uname -i)(\s+2>\s*/dev/null)?\s*$", ARCH)
 H(r"^uname -o(\s+2>\s*/dev/null)?\s*$", "GNU/Linux")
 H(r"^uname -n(\s+2>\s*/dev/null)?\s*$", M["hostname"])
-H(r"^uname -m\s*\|\s*(awk\s+'\{print \$1\}'|head -n ?1)\s*$", "x86_64")
+H(r"^uname -m\s*\|\s*(awk\s+'\{print \$1\}'|head -n ?1)\s*$", ARCH)
 H(r"^uname -[snrvmo]+$", uname_a)
 H(r"^(hostname|cat /etc/hostname|cat /proc/sys/kernel/hostname|uname -n)(\s+2>\s*/dev/null)?\s*$", M["hostname"])
 H(r"^(hostname -f|hostname --fqdn|dnsdomainname)(\s+2>\s*/dev/null)?\s*$", M["fqdn"])
@@ -81,7 +82,7 @@ H(r"^cat /sys/devices/system/cpu/(online|present)(\s+2>\s*/dev/null)?\s*$", f"0-
 H(r"^ls /sys/devices/system/cpu \| (grep -c 'cpu\[0-9\]'|grep cpu\[0-9\] \| wc -l|wc -l)(\s+2>\s*/dev/null)?\s*$", str(NCPU + 2))
 
 lscpu = (
-    "Architecture:            x86_64\n"
+    f"Architecture:            {ARCH}\n"
     "  CPU op-mode(s):        32-bit, 64-bit\n"
     f'  Address sizes:         {M["cpu"]["address_sizes"]}\n'
     "  Byte Order:            Little Endian\n"
@@ -126,7 +127,7 @@ lscpu = (
     "  Tsx async abort:       Not affected")
 H(r"^lscpu(\s+2>\s*/dev/null)?\s*$", lscpu)
 H(r"^lscpu\s*\|\s*(head -n ?\d+|e?grep.*(model|cpu|socket|core|thread|numa|mhz|arch))\s*$",
-  "Architecture:            x86_64\n"
+  f"Architecture:            {ARCH}\n"
   f"CPU(s):                  {NCPU}\n"
   f"  On-line CPU(s) list:   0-{NCPU - 1}\n"
   f'  Model name:            {M["cpu"]["model_name"]}\n'
@@ -192,6 +193,10 @@ H(r"^free -h(\s+2>\s*/dev/null)?\s*$",
   "               total        used        free      shared  buff/cache   available\n"
   f"Mem:           252Gi        56Gi       189Gi       402Mi        30Gi       237Gi\n"
   "Swap:          8.0Gi          0B       8.0Gi")
+H(r"^free -g(\s+2>\s*/dev/null)?\s*$",
+  "               total        used        free      shared  buff/cache   available\n"
+  f"Mem:           {mi[0] // 1048576}          {58720256 // 1048576}        {mi[1] // 1048576}           0          {(mi[3] + mi[4]) // 1048576}         {mi[2] // 1048576}\n"
+  f"Swap:            {mi[5] // 1048576}           0           {mi[5] // 1048576}")
 H(r"^free(\s+-k)?(\s+2>\s*/dev/null)?\s*$",
   "               total        used        free      shared  buff/cache   available\n"
   f"Mem:       {mi[0]}    58720256   {mi[1]}      412672    {mi[3] + mi[4]}   {mi[2]}\n"
@@ -440,7 +445,7 @@ H(r"^echo \$\?(\s+2>\s*/dev/null)?\s*$", "0")
 H(r"^echo \$(UID|EUID)(\s+2>\s*/dev/null)?\s*$", "0")
 H(r"^echo \$LANG(\s+2>\s*/dev/null)?\s*$", "en_US.UTF-8")
 H(r"^echo \$(DISPLAY|SSH_AUTH_SOCK)(\s+2>\s*/dev/null)?\s*$", "")
-H(r"^echo \$(HOSTTYPE|MACHTYPE)(\s+2>\s*/dev/null)?\s*$", "x86_64")
+H(r"^echo \$(HOSTTYPE|MACHTYPE)(\s+2>\s*/dev/null)?\s*$", ARCH)
 H(r"^echo \$OSTYPE(\s+2>\s*/dev/null)?\s*$", "linux-gnu")
 H(r"^echo -?[neE]{0,2} ?[\"']?([^$\"']*)[\"']?$", "{{m1}}")
 
@@ -563,6 +568,35 @@ H(r"^lspci\s*\|\s*(e?grep -i? ?'?vga|nvidia|3d|display)'?(\s+2>\s*/dev/null)?\s*
   "17:00.0 VGA compatible controller: ASPEED Technology, Inc. ASPEED Graphics Family (rev 52)\n"
   "81:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)\n"
   "c1:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)")
+H(r"^lspci -nn(\s+2>\s*/dev/null)?\s*$",
+  "00:00.0 Host bridge [0600]: Intel Corporation Ice Lake DMI3 Registers [8086:09a4] (rev 01)\n"
+  "00:01.0 PCI bridge [0604]: Intel Corporation Ice Lake PCIe Root Port [8086:09a8] (rev 01)\n"
+  "03:00.0 Ethernet controller [0200]: Intel Corporation Ethernet Controller X710 for 10GbE SFP+ [8086:15ff] (rev 02)\n"
+  "03:00.1 Ethernet controller [0200]: Intel Corporation Ethernet Controller X710 for 10GbE SFP+ [8086:15ff] (rev 02)\n"
+  "04:00.0 RAID bus controller [0104]: Broadcom / LSI MegaRAID 12GSAS/PCIe Secure SAS38xx [1000:0014]\n"
+  "05:00.0 Non-Volatile memory controller [0108]: Micron Technology Inc 7450 PRO NVMe SSD [1344:5410] (rev 01)\n"
+  "17:00.0 VGA compatible controller [0300]: ASPEED Technology, Inc. ASPEED Graphics Family [1a03:2000] (rev 52)\n"
+  "17:00.1 USB controller [0c03]: ASPEED Technology, Inc. AST1150 PCI-to-USB Bridge [1a03:1150] (rev 06)\n"
+  "81:00.0 3D controller [0302]: NVIDIA Corporation GA100 [A100 SXM4 80GB] [10de:20f1] (rev a1)\n"
+  "c1:00.0 3D controller [0302]: NVIDIA Corporation GA100 [A100 SXM4 80GB] [10de:20f1] (rev a1)")
+H(r"^lspci -k(\s+2>\s*/dev/null)?\s*$",
+  "00:00.0 Host bridge: Intel Corporation Ice Lake DMI3 Registers (rev 01)\n"
+  "00:01.0 PCI bridge: Intel Corporation Ice Lake PCIe Root Port (rev 01)\n\tKernel driver in use: pcieport\n"
+  "03:00.0 Ethernet controller: Intel Corporation Ethernet Controller X710 for 10GbE SFP+ (rev 02)\n\tSubsystem: Intel Corporation Ethernet 10G 2P X710 Adapter\n\tKernel driver in use: i40e\n\tKernel modules: i40e\n"
+  "03:00.1 Ethernet controller: Intel Corporation Ethernet Controller X710 for 10GbE SFP+ (rev 02)\n\tSubsystem: Intel Corporation Ethernet 10G 2P X710 Adapter\n\tKernel driver in use: i40e\n\tKernel modules: i40e\n"
+  "04:00.0 RAID bus controller: Broadcom / LSI MegaRAID 12GSAS/PCIe Secure SAS38xx\n\tKernel driver in use: megaraid_sas\n\tKernel modules: megaraid_sas\n"
+  "05:00.0 Non-Volatile memory controller: Micron Technology Inc 7450 PRO NVMe SSD (rev 01)\n\tKernel driver in use: nvme\n\tKernel modules: nvme\n"
+  "17:00.0 VGA compatible controller: ASPEED Technology, Inc. ASPEED Graphics Family (rev 52)\n\tSubsystem: Super Micro Computer Inc ASPEED Graphics Family\n\tKernel driver in use: ast\n\tKernel modules: ast\n"
+  "17:00.1 USB controller: ASPEED Technology, Inc. AST1150 PCI-to-USB Bridge (rev 06)\n\tKernel driver in use: ohci-pci\n\tKernel modules: ohci_pci\n"
+  "81:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)\n\tSubsystem: NVIDIA Corporation GA100 [A100 SXM4 80GB]\n\tKernel driver in use: nvidia\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia\n"
+  "c1:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)\n\tSubsystem: NVIDIA Corporation GA100 [A100 SXM4 80GB]\n\tKernel driver in use: nvidia\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia")
+H(r"^lspci -v(\s+2>\s*/dev/null)?\s*$",
+  "00:00.0 Host bridge: Intel Corporation Ice Lake DMI3 Registers (rev 01)\n\tSubsystem: Super Micro Computer Inc Ice Lake DMI3 Registers\n\tFlags: bus master, fast devsel, latency 0\n\n"
+  "03:00.0 Ethernet controller: Intel Corporation Ethernet Controller X710 for 10GbE SFP+ (rev 02)\n\tSubsystem: Intel Corporation Ethernet 10G 2P X710 Adapter\n\tFlags: bus master, fast devsel, latency 0, IRQ 18, NUMA node 0\n\tMemory at ae000000 (64-bit, prefetchable) [size=16M]\n\tMemory at b0010000 (64-bit, prefetchable) [size=64K]\n\tExpansion ROM at b0800000 [disabled] [size=512K]\n\tCapabilities: [40] Power Management version 3\n\tKernel driver in use: i40e\n\n"
+  "04:00.0 RAID bus controller: Broadcom / LSI MegaRAID 12GSAS/PCIe Secure SAS38xx\n\tFlags: bus master, fast devsel, latency 0, IRQ 24, NUMA node 0\n\tI/O ports at 3000 [size=256]\n\tMemory at b3900000 (64-bit, non-prefetchable) [size=1M]\n\tKernel driver in use: megaraid_sas\n\n"
+  "17:00.0 VGA compatible controller: ASPEED Technology, Inc. ASPEED Graphics Family (rev 52) (prog-if 00 [VGA controller])\n\tSubsystem: Super Micro Computer Inc ASPEED Graphics Family\n\tFlags: bus master, fast devsel, latency 0, IRQ 16\n\tMemory at 9c000000 (32-bit, non-prefetchable) [size=16M]\n\tMemory at 9d000000 (32-bit, non-prefetchable) [size=128K]\n\tI/O ports at 2000 [size=128]\n\tKernel driver in use: ast\n\n"
+  "81:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)\n\tSubsystem: NVIDIA Corporation GA100 [A100 SXM4 80GB]\n\tFlags: bus master, fast devsel, latency 0, IRQ 155, NUMA node 0\n\tMemory at d4000000 (32-bit, non-prefetchable) [size=16M]\n\tMemory at 381fc0000000 (64-bit, prefetchable) [size=64G]\n\tMemory at 382040000000 (64-bit, prefetchable) [size=32M]\n\tKernel driver in use: nvidia\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia\n\n"
+  "c1:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)\n\tSubsystem: NVIDIA Corporation GA100 [A100 SXM4 80GB]\n\tFlags: bus master, fast devsel, latency 0, IRQ 156, NUMA node 1\n\tMemory at dc000000 (32-bit, non-prefetchable) [size=16M]\n\tMemory at 383fc0000000 (64-bit, prefetchable) [size=64G]\n\tMemory at 384040000000 (64-bit, prefetchable) [size=32M]\n\tKernel driver in use: nvidia\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia")
 
 # ---------- network ----------
 
@@ -647,6 +681,13 @@ H(r"^hostnamectl(\s+2>\s*/dev/null)?\s*$",
 H(r"^systemd-detect-virt(\s+2>\s*/dev/null)?\s*$", "none")
 H(r"^cat /etc/machine-id(\s+2>\s*/dev/null)?\s*$", "3c8f2a1d9e4b47c5a812f6d0e9b31a42")
 H(r"^cat /proc/sys/kernel/random/boot_id(\s+2>\s*/dev/null)?\s*$", "8f21c4a0-3d9e-4b72-a5f1-0e63c8d291a4")
+H(r"^cat /proc/sys/kernel/random/uuid(\s+2>\s*/dev/null)?\s*$", "5c9a71f2-6b3e-4d08-92a7-1f4e8b62c735")
+H(r"^cat /proc/sys/kernel/ostype(\s+2>\s*/dev/null)?\s*$", "Linux")
+H(r"^cat /proc/sys/kernel/version(\s+2>\s*/dev/null)?\s*$", M["kernel"]["version"])
+H(r"^cat /proc/sys/kernel/pid_max(\s+2>\s*/dev/null)?\s*$", "4194304")
+H(r"^cat /proc/sys/kernel/threads-max(\s+2>\s*/dev/null)?\s*$", str(mi[0] * 4 // 1024))
+H(r"^cat /proc/sys/kernel/domainname(\s+2>\s*/dev/null)?\s*$", "(none)")
+H(r"^cat /proc/sys/kernel/panic(\s+2>\s*/dev/null)?\s*$", "0")
 H(r"^(ss -tlnp?|ss -lnt|netstat -tlnp?|netstat -lnt)(\s+2>\s*/dev/null)?\s*$",
   "State     Recv-Q    Send-Q      Local Address:Port      Peer Address:Port   Process\n"
   "LISTEN    0         4096        127.0.0.53%lo:53             0.0.0.0:*\n"

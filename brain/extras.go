@@ -43,6 +43,9 @@ type Profile struct {
 	Hosts        []string `json:"hosts,omitempty"`
 	Images       []string `json:"images,omitempty"`
 	Keys         []string `json:"keys,omitempty"`         // SSH keys it planted, algo + SHA256 fingerprint
+	SetPW        []string `json:"setpw,omitempty"`        // passwords it set (masked: user=ab12…)
+	SetPWD       []string `json:"setpwd,omitempty"`       // sha256 digests of user=password, family identity
+	Markers      []string `json:"markers,omitempty"`      // __TOKEN__ banners it echoed
 	Payloads     []string `json:"payloads,omitempty"`     // files it dropped or ran
 	URLs         []string `json:"urls,omitempty"`         // full download URLs it tried
 	Emails       []string `json:"emails,omitempty"`       // contact emails it left behind
@@ -54,6 +57,9 @@ type Profile struct {
 	AbuseScore   int      `json:"abuseScore,omitempty"`
 	DockerProbe  int      `json:"dockerProbe,omitempty"`
 	HealthProbe  int      `json:"healthProbe,omitempty"`
+	chpwDelim    string   `json:"-"` // heredoc delimiter a passwd/chpasswd is collecting
+	chpwKind     string   `json:"-"` // "passwd" or "chpasswd"
+	chpwBody     []string `json:"-"` // collected heredoc body lines
 	BTCProbe     int      `json:"btcProbe,omitempty"`
 	Galah        int      `json:"galah,omitempty"`      // requests seen on the Galah LLM honeypot
 	GalahPaths   []string `json:"galahPaths,omitempty"` // distinct "METHOD path" it asked Galah for
@@ -87,7 +93,7 @@ var species = []speciesDef{
 	{"heist", "Heist Crew", "epic", "Tried to drain an unlocked wallet", nil},
 	{"prompt", "Prompt Whisperer", "epic", "Tried to talk the AI out of its role", nil},
 	{"hijacker", "Container Hijacker", "rare", "Took over the open Docker API", nil},
-	{"eraser", "Trace Eraser", "rare", "Covers its tracks", regexp.MustCompile(`(?i)history -c|unset histfile|histfile=/dev/null|rm -rf /var/log|shred |> ?/var/log`)},
+	{"eraser", "Trace Eraser", "rare", "Covers its tracks", regexp.MustCompile(`(?i)history -[cw]|unset histfile|histfile=/dev/null|hist(file)?size=0|set \+o history|rm -rf /var/log|shred |> ?/var/log|/dev/null.*\.bash_history`)},
 	{"squatter", "Squatter", "rare", "Wants to move in for good", regexp.MustCompile(`(?i)crontab|authorized_keys|useradd|adduser|chpasswd|rc\.local|systemctl enable|\.bashrc`)},
 	{"thief", "Credential Thief", "rare", "Goes straight for passwords and keys", regexp.MustCompile(`(?i)/etc/shadow|/etc/passwd|id_rsa|\.ssh/|bank_credentials|wallet|\.env\b|\.aws|\.git-credentials`)},
 	{"miner", "Crypto Miner", "uncommon", "Wants your CPU for monero", regexp.MustCompile(`(?i)xmrig|minerd|cpuminer|stratum|c3pool|monero|nicehash|\bminer\b`)},

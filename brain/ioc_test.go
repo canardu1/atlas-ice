@@ -64,12 +64,12 @@ func TestIOCFamilyKeyShared(t *testing.T) {
 	two.trackCmd(`echo '` + key + `' >> .ssh/authorized_keys`)
 	var a, b bool
 	for _, k := range familyKeys(one) {
-		if strings.HasPrefix(k, "key:ssh-rsa SHA256:") {
+		if strings.HasPrefix(k, "sshkey:ssh-rsa SHA256:") {
 			a = true
 		}
 	}
 	for _, k := range familyKeys(two) {
-		if strings.HasPrefix(k, "key:ssh-rsa SHA256:") {
+		if strings.HasPrefix(k, "sshkey:ssh-rsa SHA256:") {
 			b = true
 		}
 	}

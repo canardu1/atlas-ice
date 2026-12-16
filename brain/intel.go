@@ -7,6 +7,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
@@ -60,6 +61,31 @@ var reRan = regexp.MustCompile(`(?:^|[;&|]+\s*|\bnohup +|\bsetsid +)((?:\.?/|~[/
 // reInterp catches `perl elox2`: a bare file name handed to an interpreter.
 var reInterp = regexp.MustCompile(`\b(?:env|sh|bash|dash|perl|python[0-9.]*|php|ruby|node) +((?:\.?/|~[/\w.-]*|/tmp/|/var/tmp/|/dev/shm/|/run/|/var/\.|/\.|\.|[\w])[\w.+-][\w.+-]*)`)
 
+// reUserPass finds `user:password` pairs fed to chpasswd — piped or from a
+// here-doc (the body lines arrive as bare commands, see chpwDelim below).
+var reUserPass = regexp.MustCompile(`\b([a-z_][a-z0-9_.-]{0,31}):([^\s:'"\\]{1,64})\b`)
+
+// reEchoBlob catches `echo -e "old\nnew\nnew" | passwd` and
+// `echo 'u:p' | chpasswd`: the quoted blob carrying the new password.
+var reEchoBlob = regexp.MustCompile(`\becho\s+(?:-[a-zA-Z]+\s+)*['"]([^'"]{2,200})['"]`)
+
+// reUsermodP catches `usermod -p 'HASH' user` — the hash is still theirs.
+var reUsermodP = regexp.MustCompile(`\busermod\b[^;|&]*?-p\s+'?([^'\s]+)'?\s+([a-z_][\w.-]*)`)
+
+// reMarker catches script progress beacons: `echo __RP_A__`,
+// `printf "___GSCAN_END___"`. Only an echo/printf argument counts — the same
+// token used as a here-doc delimiter is syntax, not a marker.
+var reMarker = regexp.MustCompile(`\b(?:echo|printf)\s+(?:-[a-zA-Z]+\s+)*["']?(_{2,3}[A-Z][A-Z0-9_]{2,}_{0,3})["']?\s*$`)
+
+// markerExclude are tokens too generic to pin a family on.
+var markerExclude = map[string]bool{
+	"__EOF__": true, "__EOL__": true, "__END__": true, "__DONE__": true,
+	"__EXIT__": true, "__QUIT__": true, "__STOP__": true, "__PASS__": true,
+	"__FAIL__": true, "__TRUE__": true, "__FALSE__": true, "__NULL__": true,
+	"__INIT__": true, "__MAIN__": true, "__FILE__": true, "__LINE__": true,
+	"__DATE__": true, "__TIME__": true, "__GPW__": true,
+}
+
 // keyFP is the SHA256 fingerprint of a public key blob, the same one ssh-keygen -lf
 // would print, so an operator can grep it back out of their own logs.
 func keyFP(blob string) string {
@@ -90,6 +116,31 @@ func fileIOC(p string) (string, bool) {
 // trackCmd keeps the attacker's commands in order and the hosts it downloads from.
 func (p *Profile) trackCmd(cmd string) {
 	cmd = cut(cmd, 200)
+	now := time.Now().UTC().Format(time.RFC3339)
+	// a pending here-doc body eats lines verbatim until its delimiter —
+	// `chpasswd <<'X'` then `user:pw` lines, or `passwd <<X` then pw lines
+	if p.chpwDelim != "" {
+		if cmd == p.chpwDelim {
+			if p.chpwKind == "passwd" {
+				p.learnPipedPasswd(p.chpwBody, now)
+			}
+			p.chpwDelim, p.chpwKind, p.chpwBody = "", "", nil
+		} else {
+			p.chpwBody = append(p.chpwBody, cmd)
+			if p.chpwKind == "chpasswd" {
+				p.learnUserPassLine(cmd, now)
+			}
+		}
+		return // body lines are not commands: nothing else extracts from them
+	}
+	if d := chpwDelimOf(cmd); d != "" {
+		p.chpwDelim = d
+		if strings.Contains(cmd, "passwd") && !strings.Contains(cmd, "chpasswd") {
+			p.chpwKind = "passwd"
+		} else {
+			p.chpwKind = "chpasswd"
+		}
+	}
 	if n := len(p.Cmdlog); n == 0 || p.Cmdlog[n-1] != cmd {
 		p.Cmdlog = append(p.Cmdlog, cmd)
 		if len(p.Cmdlog) > 80 {
@@ -110,7 +161,6 @@ func (p *Profile) trackCmd(cmd string) {
 		}
 		p.Hosts = addUnique(p.Hosts, h, 12)
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
 	for _, u := range reURLFull.FindAllString(cmd, -1) {
 		u = strings.TrimRight(u, ".,;)]}")
 		if pu, err := url.Parse(u); err == nil {
@@ -143,6 +193,102 @@ func (p *Profile) trackCmd(cmd string) {
 			p.Payloads = addUnique(p.Payloads, f, 20)
 			p.beat(now, "dropped "+f)
 		}
+	}
+	p.trackTakeover(cmd, now)
+}
+
+// chpwDelimOf returns the delimiter when the command opens a heredoc into
+// passwd/chpasswd (e.g. `chpasswd <<'__GPW__'`, `passwd <<-EOF`).
+func chpwDelimOf(cmd string) string {
+	if !strings.Contains(cmd, "<<") {
+		return ""
+	}
+	if !strings.Contains(cmd, "passwd") && !strings.Contains(cmd, "chpasswd") {
+		return ""
+	}
+	i := strings.Index(cmd, "<<")
+	d := strings.TrimSpace(cmd[i+2:])
+	d = strings.TrimPrefix(d, "-")
+	return strings.Trim(strings.TrimSpace(strings.Fields(d + " ")[0]), `'"`)
+}
+
+// trackTakeover pulls the strong IOCs of a box-takeover run out of one
+// command line: passwords it sets, keys it plants (handled above), markers
+// it prints, history it disables.
+func (p *Profile) trackTakeover(cmd string, now string) {
+	lc := strings.ToLower(cmd)
+	// `echo 'user:pw' | chpasswd` / `printf 'u:p\nu2:p2' | chpasswd -e`
+	if strings.Contains(lc, "chpasswd") && !strings.Contains(cmd, "<<") {
+		if m := reEchoBlob.FindStringSubmatch(cmd); m != nil {
+			for _, l := range strings.Split(m[1], `\n`) {
+				p.learnUserPassLine(l, now)
+			}
+		}
+	}
+	// `echo -e "old\nnew\nnew" | passwd` (also `| passwd | bash` etc.)
+	if strings.Contains(lc, "passwd") && !strings.Contains(lc, "chpasswd") && strings.Contains(cmd, "|") {
+		if m := reEchoBlob.FindStringSubmatch(cmd); m != nil {
+			p.learnPipedPasswd(strings.Split(m[1], `\n`), now)
+		}
+	}
+	// `usermod -p 'hash' user`
+	if m := reUsermodP.FindStringSubmatch(cmd); m != nil {
+		p.learnSetPW(m[2], m[1], now, true)
+	}
+	// `echo __TOKEN__` script markers
+	if m := reMarker.FindStringSubmatch(cmd); m != nil && !markerExclude[m[1]] {
+		if !slices.Contains(p.Markers, m[1]) {
+			p.Markers = addUnique(p.Markers, m[1], 16)
+			p.beat(now, "printed marker "+m[1])
+		}
+	}
+}
+
+// learnUserPassLine records one `user:pw` pair (a chpasswd body line or an
+// echo arg) as a set-password IOC.
+func (p *Profile) learnUserPassLine(l, now string) {
+	m := reUserPass.FindStringSubmatch(strings.TrimSpace(l))
+	if m == nil || strings.Contains(m[2], "$") || strings.ContainsAny(m[1], "/") {
+		return
+	}
+	p.learnSetPW(m[1], m[2], now, false)
+}
+
+// learnPipedPasswd works out the new password of `echo -e "…" | passwd`:
+// root retypes it twice (last two equal lines); a non-root repeats it after
+// the current one (three lines, last two equal).
+func (p *Profile) learnPipedPasswd(lines []string, now string) {
+	if len(lines) >= 2 && lines[len(lines)-1] == lines[len(lines)-2] && lines[len(lines)-1] != "" {
+		p.learnSetPW("root", lines[len(lines)-1], now, false)
+	}
+}
+
+// learnSetPW stores an attacker-set password: the masked form for the
+// dossier, its digest for the family key (the same digest the fake shell
+// persists — either channel produces the same identity).
+func (p *Profile) learnSetPW(user, pw, now string, isHash bool) {
+	sum := sha256.Sum256([]byte(pw))
+	dig := hex.EncodeToString(sum[:])
+	entry := user + "=" + dig
+	if !slices.Contains(p.SetPWD, entry) {
+		p.SetPWD = addUnique(p.SetPWD, entry, 16)
+	}
+	shown := pw
+	if len(shown) > 24 {
+		shown = shown[:24]
+	}
+	mask := user + "=" + shown
+	if !isHash {
+		// mask the tail like `jhF5…`: keep the first four chars only
+		if len(pw) > 4 {
+			mask = user + "=" + pw[:4] + "…"
+		} else {
+			mask = user + "=" + pw + "…"
+		}
+	}
+	if !slices.Contains(p.SetPW, mask) {
+		p.SetPW = addUnique(p.SetPW, cut(mask, 40), 16)
+		p.beat(now, "set a password on "+user+" ("+mask+")")
 	}
 }
 
@@ -199,7 +345,13 @@ func familyKeys(p *Profile) []string {
 		}
 	}
 	for _, fp := range p.Keys {
-		k = append(k, "key:"+fp)
+		k = append(k, "sshkey:"+fp)
+	}
+	for _, sp := range p.SetPWD {
+		k = append(k, "setpw:"+sp)
+	}
+	for _, mk := range p.Markers {
+		k = append(k, "marker:"+mk)
 	}
 	return k
 }
@@ -477,6 +629,7 @@ func (b *brain) dossier(ip string) map[string]any {
 		"country": p.Country, "cc": p.CC, "first": p.First, "last": p.Last, "traps": p.Traps, "tarpitSec": p.TarpitSec,
 		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": cmds, "transcript": b.transcript(ip),
 		"hosts": p.Hosts, "images": p.Images, "keys": p.Keys, "payloads": p.Payloads,
+		"setpw": p.SetPW, "markers": p.Markers,
 		"urls": p.URLs, "emails": p.Emails,
 		"galah": p.GalahPaths, "gopot": p.GoPotPaths, "gopotHeld": p.GoPotHeld,
 		"client": p.Client, "tags": tags, "timeline": tl, "banned": b.banned[ip] || b.pushed[ip],
