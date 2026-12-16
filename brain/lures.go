@@ -71,6 +71,7 @@ func (b *brain) onLure(line string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	defer b.muteWeek(ip)()
+	b.aiProbe(ip, e.Trap, e.Action, e.Detail)
 	if e.Trap == "miss" {
 		b.wk.miss(e.Detail) // statistics only: no card, no feed, no XP
 		return
