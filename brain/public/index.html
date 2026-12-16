@@ -668,7 +668,9 @@ option{background:#0b0912;color:var(--ink)}
     <p class="help" style="margin-top:0">The fake <code>/.env</code> and <code>/.aws/credentials</code> hand out these keys. On <a href="https://canarytokens.org/nest/" target="_blank" rel="noopener noreferrer">canarytokens.org</a> choose <b>AWS API key</b>, enter your email, and paste the key ID and secret here: you get an email whenever someone tries them, from anywhere. Empty means invented keys.</p>
     <div class="row2"><label for="s_BAIT_AWS_KEY_ID">AWS access key ID</label><div class="sec" data-sec="BAIT_AWS_KEY_ID"></div>
     <label for="s_BAIT_AWS_SECRET">AWS secret access key</label><div class="sec" data-sec="BAIT_AWS_SECRET"></div>
-    <label for="s_BAIT_AI_KEY">AI key in the bait files</label><div class="sec" data-sec="BAIT_AI_KEY"></div></div>
+    <label for="s_BAIT_AI_KEY">AI key in the bait files</label><div class="sec" data-sec="BAIT_AI_KEY"></div>
+    <label for="s_TRACK_DOMAIN">Tracking domain</label><input type="text" id="s_TRACK_DOMAIN" data-k="TRACK_DOMAIN" placeholder="empty = off" spellcheck="false"></div>
+    <p class="help">With a domain of yours that has a catch-all mailbox, the fake client list and SQL dump each get one address on it, unique to the visitor (<code>fatture.&lt;token&gt;@domain</code>), and the feed logs the token. A mail to that address later tells you which attacker took the list.</p>
   </fieldset>
   <fieldset><legend>Fake shell output</legend>
     <p class="help" style="margin-top:0">How much of a command's output is kept for the live view, the dossier and the replay. Anything beyond this is dropped and marked as cut.</p>

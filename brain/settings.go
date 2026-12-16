@@ -29,7 +29,7 @@ var settingsKeys = map[string]bool{
 	"PUBLIC_PAGE": true, "ABUSEIPDB_AUTO": true, "ABUSEIPDB_DAILY": true,
 	"URLHAUS_SUBMIT": true, "URLHAUS_DAILY": true,
 	"OPEN_AI_SECRET_KEY": true, "ABUSEIPDB_KEY": true,
-	"BAIT_AWS_KEY_ID": true, "BAIT_AWS_SECRET": true, "BAIT_AI_KEY": true,
+	"BAIT_AWS_KEY_ID": true, "BAIT_AWS_SECRET": true, "BAIT_AI_KEY": true, "TRACK_DOMAIN": true,
 }
 
 func (b *brain) settingsAPI(w http.ResponseWriter, r *http.Request) {

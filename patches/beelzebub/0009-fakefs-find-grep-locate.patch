@@ -1,0 +1,257 @@
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index 5e9e559..3bc5ae8 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -1118,6 +1118,8 @@ unwrapped:
+ 		return fs.pathCmd(base, args[1:])
+ 	case "find":
+ 		return fs.findCmd(args[1:])
++	case "locate", "mlocate", "plocate", "slocate":
++		return fs.locateCmd(args[1:])
+ 	case "strings":
+ 		return fs.stringsCmd(args[1:])
+ 	case "jobs":
+@@ -1451,7 +1453,7 @@ var reGrepWord = regexp.MustCompile(`^-[a-zA-Z]+$`)
+ func (fs *fakeFS) grepCmd(args []string) (string, bool, string, bool) {
+ 	var pat string
+ 	var files []string
+-	var inv, insensitive, count, quiet bool
++	var inv, insensitive, count, quiet, recursive, names bool
+ 	for i, a := range args {
+ 		if strings.HasPrefix(a, "-") && len(a) > 1 {
+ 			if a == "-e" || a == "-m" {
+@@ -1471,6 +1473,10 @@ func (fs *fakeFS) grepCmd(args []string) (string, bool, string, bool) {
+ 					count = true
+ 				case 'q':
+ 					quiet = true
++				case 'r', 'R':
++					recursive = true
++				case 'l':
++					names = true
+ 				}
+ 			}
+ 			continue
+@@ -1484,6 +1490,10 @@ func (fs *fakeFS) grepCmd(args []string) (string, bool, string, bool) {
+ 	if pat == "" || len(files) == 0 {
+ 		return "", true, "", false // stdin grep is a pipe filter, handled elsewhere
+ 	}
++	if recursive {
++		files = fs.walkFiles(files)
++	}
++	prefix := recursive || len(files) > 1
+ 	var matched []string
+ 	foreign := false
+ 	for _, f := range files {
+@@ -1497,12 +1507,24 @@ func (fs *fakeFS) grepCmd(args []string) (string, bool, string, bool) {
+ 		if insensitive {
+ 			pp, body = strings.ToLower(pp), strings.ToLower(c)
+ 		}
+-		for _, l := range strings.Split(body, "\n") {
++		orig := strings.Split(c, "\n")
++		for i, l := range strings.Split(body, "\n") {
+ 			hit := strings.Contains(l, pp)
+ 			if hit != inv {
+-				matched = append(matched, l)
++				if names {
++					matched = append(matched, f)
++					break
++				}
++				if prefix {
++					matched = append(matched, f+":"+orig[i])
++				} else {
++					matched = append(matched, orig[i])
++				}
+ 			}
+ 		}
++		if len(matched) > 400 {
++			break
++		}
+ 	}
+ 	if foreign && len(matched) == 0 {
+ 		return "", true, "", false
+@@ -1516,6 +1538,100 @@ func (fs *fakeFS) grepCmd(args []string) (string, bool, string, bool) {
+ 	return strings.Join(matched, "\n"), len(matched) > 0, "atlas-fakefs", true
+ }
+ 
++// walkFiles expands directories into the readable text files under them,
++// sorted; binaries and empty placeholders are skipped as grep -I would.
++func (fs *fakeFS) walkFiles(args []string) []string {
++	var out []string
++	for _, a := range args {
++		rp := fs.resolve(a)
++		e := fs.ents[rp]
++		if e == nil {
++			out = append(out, a) // let catOne report it
++			continue
++		}
++		if !e.dir {
++			out = append(out, rp)
++			continue
++		}
++		pref := strings.TrimSuffix(rp, "/") + "/"
++		var under []string
++		for k, x := range fs.ents {
++			if strings.HasPrefix(k, pref) && !x.dir && !x.bin && x.data != "" {
++				under = append(under, k)
++			}
++		}
++		sort.Strings(under)
++		out = append(out, under...)
++	}
++	return out
++}
++
++// globRe turns a find -name pattern into an anchored regexp.
++func globRe(pat string, fold bool) *regexp.Regexp {
++	if pat == "" {
++		return nil
++	}
++	q := regexp.QuoteMeta(pat)
++	q = strings.ReplaceAll(q, `\*`, ".*")
++	q = strings.ReplaceAll(q, `\?`, ".")
++	if fold {
++		q = "(?i)" + q
++	}
++	re, _ := regexp.Compile("^" + q + "$")
++	return re
++}
++
++func insensitiveFind(args []string) bool {
++	for _, a := range args {
++		if a == "-iname" {
++			return true
++		}
++	}
++	return false
++}
++
++// locateCmd answers from the whole fake filesystem: a substring of the path,
++// or a glob when the pattern has one, like mlocate's database.
++func (fs *fakeFS) locateCmd(args []string) (string, bool, string, bool) {
++	var pats []string
++	fold := false
++	for _, a := range args {
++		if a == "-i" || a == "--ignore-case" {
++			fold = true
++			continue
++		}
++		if !strings.HasPrefix(a, "-") {
++			pats = append(pats, a)
++		}
++	}
++	if len(pats) == 0 {
++		return "locate: no pattern to search for specified", false, "atlas-fakefs", true
++	}
++	var outs []string
++	for k := range fs.ents {
++		if k == "/" {
++			continue
++		}
++		for _, p := range pats {
++			hay, needle := k, p
++			if fold {
++				hay, needle = strings.ToLower(k), strings.ToLower(p)
++			}
++			hit := strings.Contains(hay, needle)
++			if strings.ContainsAny(p, "*?") {
++				re := globRe(p, fold)
++				hit = re != nil && (re.MatchString(k) || re.MatchString(path.Base(k)))
++			}
++			if hit {
++				outs = append(outs, k)
++				break
++			}
++		}
++	}
++	sort.Strings(outs)
++	return strings.Join(outs, "\n"), len(outs) > 0, "atlas-fakefs", true
++}
++
+ func (fs *fakeFS) echoCmd(cmd string, args []string) (string, bool, string, bool) {
+ 	var noNL, interp bool
+ 	if cmd == "printf" {
+@@ -2148,7 +2264,7 @@ func (fs *fakeFS) findCmd(args []string) (string, bool, string, bool) {
+ 	if len(roots) == 0 {
+ 		roots = []string{fs.cwd}
+ 	}
+-	re, _ := regexp.Compile(strings.ReplaceAll(regexp.QuoteMeta(namePat), `\*`, ".*"))
++	re := globRe(namePat, insensitiveFind(args))
+ 	var outs []string
+ 	for _, r := range roots {
+ 		rp := fs.resolve(r)
+@@ -2161,7 +2277,7 @@ func (fs *fakeFS) findCmd(args []string) (string, bool, string, bool) {
+ 			}
+ 			return "", true, "", false
+ 		}
+-		pref := rp + "/"
++		pref := strings.TrimSuffix(rp, "/") + "/"
+ 		for k, e := range fs.ents {
+ 			if k != rp && !strings.HasPrefix(k, pref) {
+ 				continue
+diff --git a/internal/protocols/strategies/SSH/fakefs_search_test.go b/internal/protocols/strategies/SSH/fakefs_search_test.go
+new file mode 100644
+index 0000000..4ce4d21
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_search_test.go
+@@ -0,0 +1,61 @@
++// ATLAS//ICE addition (2026-12-15), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++func seeded(t *testing.T) *fakeFS {
++	t.Helper()
++	p := filepath.Join(t.TempDir(), "seed.json")
++	os.WriteFile(p, []byte(`{"dirs":["/srv/app"],"files":{
++		"/srv/app/.env":{"data":"OPENAI_API_KEY=sk-proj-XYZ\nDB_HOST=10.20.0.12\n","size":45,"age":90000},
++		"/srv/app/.env.example":{"data":"OPENAI_API_KEY=\n","size":15,"age":90000}}}`), 0o600)
++	t.Setenv("ATLAS_FAKEFS_SEED", p)
++	return newFakeFS("root", "")
++}
++
++func sh(fs *fakeFS, line string) string {
++	out, _ := fs.exec(line, func(string) (string, string) { return "<LLM>", "" })
++	return out
++}
++
++// Searching from the root finds what is there, and -name is a whole-name glob.
++func TestFindFromRoot(t *testing.T) {
++	fs := seeded(t)
++	if got := sh(fs, "find / -name .env 2>/dev/null"); got != "/srv/app/.env\n" {
++		t.Fatalf("find / -name .env = %q", got)
++	}
++	if got := sh(fs, "find / -name '*.env*'"); !strings.Contains(got, "/srv/app/.env\n/srv/app/.env.example") {
++		t.Fatalf("glob: %q", got)
++	}
++	if got := sh(fs, "find / -name wallet.dat"); got != "/root/.bitcoin/wallet.dat\n" {
++		t.Fatalf("wallet: %q", got)
++	}
++}
++
++func TestGrepRecursive(t *testing.T) {
++	fs := seeded(t)
++	if got := sh(fs, "grep -r OPENAI_API_KEY /srv"); got != "/srv/app/.env:OPENAI_API_KEY=sk-proj-XYZ\n/srv/app/.env.example:OPENAI_API_KEY=\n" {
++		t.Fatalf("grep -r: %q", got)
++	}
++	if got := sh(fs, "grep -rl sk-proj / 2>/dev/null"); got != "/srv/app/.env\n" {
++		t.Fatalf("grep -rl: %q", got)
++	}
++	if got := sh(fs, "grep -ril rpcpassword /root"); got != "/root/.bitcoin/bitcoin.conf\n" {
++		t.Fatalf("grep -ril: %q", got)
++	}
++}
++
++func TestLocate(t *testing.T) {
++	fs := seeded(t)
++	if got := sh(fs, "locate .env"); !strings.HasPrefix(got, "/srv/app/.env\n/srv/app/.env.example") {
++		t.Fatalf("locate: %q", got)
++	}
++	if got := sh(fs, "locate nothing-like-this"); got != "" {
++		t.Fatalf("locate miss: %q", got)
++	}
++}

@@ -293,9 +293,10 @@ const wpError = `<!DOCTYPE html><html><head><title>Log In</title></head><body><d
 const wpLoginTail = `<form name="loginform" action="/wp-login.php" method="post"><input type="text" name="log"><input type="password" name="pwd"><input type="submit" value="Log In"></form></body></html>
 `
 
-func baitBody(path, host string) (string, bool) {
-	key := env("BAIT_AWS_KEY_ID", "AKIA4ATLASICEBAIT7Q2X")
-	secret := env("BAIT_AWS_SECRET", "q8Zr1v+atlas/ICE+bait+e5tLm0nWk3yP9hFd2sXcV")
+// baitBody answers a bait file for host; ip is the visitor, whose tracking
+// token (TRACK_DOMAIN) goes into the client lists.
+func baitBody(path, host, ip string) (string, bool) {
+	key, secret := awsKeyID(), awsSecret()
 	switch path {
 	case "/.env":
 		ai := ""
@@ -304,7 +305,7 @@ func baitBody(path, host string) (string, bool) {
 		}
 		return fmt.Sprintf("APP_ENV=production\nAPP_DEBUG=false\nDB_HOST=10.0.3.12\nDB_DATABASE=billing\nDB_USERNAME=billing_app\nDB_PASSWORD=Spr1ngtime!2024\nAWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\nAWS_DEFAULT_REGION=eu-south-1\nAWS_BUCKET=office-backups\n%s", key, secret, ai), true
 	case "/.git/config":
-		return "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://deploy:ghp_atlasICEbaitToken0000000000000000@github.com/backup-office/billing.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n", true
+		return "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://deploy:" + env("BAIT_GH_TOKEN", "ghp_"+baitChars("github", alnum, 36)) + "@github.com/backup-office/billing.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n", true
 	case "/wp-config.php.bak":
 		return fmt.Sprintf("<?php\ndefine( 'DB_NAME', 'wp_office' );\ndefine( 'DB_USER', 'wp_admin' );\ndefine( 'DB_PASSWORD', 'Spr1ngtime!2024' );\ndefine( 'DB_HOST', 'localhost' );\n// S3 offload\ndefine( 'AS3CF_SETTINGS', serialize( array( 'access-key-id' => '%s', 'secret-access-key' => '%s' ) ) );\n", key, secret), true
 	case "/.aws/credentials":
@@ -314,7 +315,7 @@ func baitBody(path, host string) (string, bool) {
 	case "/.env.local", "/.env.production":
 		return fmt.Sprintf("NEXT_PUBLIC_API_URL=http://%s/v1\nOPENAI_API_KEY=%s\nANTHROPIC_API_KEY=%s\nDEEPSEEK_API_KEY=%s\n", lureHost(host), aiKey(), anthropicKey(), deepseekKey()), true
 	case "/api_keys.txt", "/.config/ai_keys.txt":
-		return fmt.Sprintf("# copy of the keys, keep off git\nopenai    %s\nanthropic %s\ndeepseek  %s\nhf        %s\n", aiKey(), anthropicKey(), deepseekKey(), env("BAIT_HF_TOKEN", "hf_atlasICEbaitKey0000000000000000")), true
+		return fmt.Sprintf("# copy of the keys, keep off git\nopenai    %s\nanthropic %s\ndeepseek  %s\nhf        %s\n", aiKey(), anthropicKey(), deepseekKey(), env("BAIT_HF_TOKEN", "hf_"+baitChars("hf", alpha, 34))), true
 	// The bait wallet file: a Berkeley-DB header then plausible wallet records.
 	// The RPC on :8332 tells the same story (same address, same balance).
 	case "/.bitcoin/wallet.dat", "/wallet.dat":
@@ -330,6 +331,7 @@ func baitBody(path, host string) (string, bool) {
 			"3;Studio Tecnico Marianelli Pucci;IT01944530547;studio@marianellipucci.it;075 5011834;Perugia;2019-09-23\n" +
 			"4;Panificio Sartori e Figli Srl;IT04128870231;ordini@sartoriefigli-pane.it;045 7152290;Verona;2020-01-15\n" +
 			"5;Lucchetti Autotrasporti Emiliani Srl;IT02687650366;contabilita@lucchetti-autotrasporti.it;059 3157746;Modena;2020-06-08\n" +
+			trackRow(ip, "6;Studio Contabile Ferraresi & Associati;IT03319870152;%s;02 87196544;Milano;2020-09-30\n") +
 			"-- and 209 more rows, the export job only keeps the first page --\n", true
 	case "/backup.sql", "/dump.sql", "/billing.sql":
 		return "-- MariaDB dump 10.19-10.6.16-MariaDB, for debian-linux-gnu (x86_64)\n" +
@@ -338,6 +340,8 @@ func baitBody(path, host string) (string, bool) {
 			"  `email` varchar(128) DEFAULT NULL,\n  `phone` varchar(32) DEFAULT NULL,\n  `city` varchar(64) DEFAULT NULL,\n  `created_at` date NOT NULL,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB;\n\n" +
 			"INSERT INTO `clients` VALUES (1,'Valderana Impianti Termici Srl','IT03874120486','amministrazione@valderanaimpianti.it','0587 641209','Pontedera','2019-03-12');\n" +
 			"INSERT INTO `clients` VALUES (2,'Ottica Brembilla Ferrandi snc','IT02215680164','info@otticabrembilla.it','035 482117','Bergamo','2019-05-02');\n" +
+			trackRow(ip, "INSERT INTO `clients` VALUES (6,'Studio Contabile Ferraresi & Associati','IT03319870152','%s','02 87196544','Milano','2020-09-30');\n") +
+			trackPortal(ip) +
 			"-- (214 rows truncated, full dump is on the backup share)\n", true
 	}
 	return "", false
@@ -359,9 +363,12 @@ func webLures(on map[string]bool) http.Handler {
 			io.WriteString(w, "User-agent: *\nDisallow: /archive/\n") // polite crawlers stay out of the maze
 		case healthPaths[p]:
 			healthCheck(w, r)
-		case on["bait"] && func() bool { _, ok := baitBody(p, r.Host); return ok }():
-			body, _ := baitBody(p, r.Host)
+		case on["bait"] && func() bool { _, ok := baitBody(p, r.Host, ip); return ok }():
+			body, _ := baitBody(p, r.Host, ip)
 			L.put("bait", ip, "file", p+" on "+cutHost(r.Host))
+			if tok := trackToken(ip); tok != "" && (p == "/customers.csv" || strings.HasSuffix(p, ".sql")) {
+				L.put("bait", ip, "tracking", "token "+tok+" in "+p)
+			}
 			if strings.HasSuffix(p, ".dat") {
 				w.Header().Set("Content-Type", "application/octet-stream")
 			} else {
