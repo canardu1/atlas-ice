@@ -266,6 +266,9 @@ func (b *brain) bestCommand(ip, cmd string, injection bool) {
 		p.Intents = addIntents(p.Intents, ids...)
 		for _, id := range ids {
 			b.wk.intent(id, ip)
+			if id == "hpcheck" {
+				p.beat(time.Now().UTC().Format(time.RFC3339), "checked whether it is in a honeypot ("+cut(cmd, 60)+")")
+			}
 		}
 	}
 	for _, s := range species {
