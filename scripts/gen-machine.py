@@ -12,6 +12,7 @@ The recon answers use {{...}} slots that the Beelzebub session-template patch
   {{login_hm}} {{login_date}} {{login_long}}  session start time formats
   {{now}} {{now_hms}} {{now_nz}}           wall clock right now
   {{up_sec}} {{up_sec_xN}} {{up_dh}}       fake uptime: boot_age_seconds + running
+  {{up_pretty}} {{up_since}}               uptime -p (procps wording) and uptime -s
   {{load1}} {{load5}} {{load15}}           load average
   {{m1}}..{{m4}}                           the regex capture groups
   {{sleep:N}}                              pause N seconds before answering
@@ -368,6 +369,8 @@ H(r"^top -b -n ?1\s*\|\s*(head -n ?\d+)\s*$",
 
 H(r"^cat /proc/uptime(\s+2>\s*/dev/null)?\s*$", "{{up_sec}} {{up_sec_x" + str(NCPU - 2) + "}}")
 H(r"^cat /proc/loadavg(\s+2>\s*/dev/null)?\s*$", "{{load1}} {{load5}} {{load15}} 2/418 8412")
+H(r"^uptime\s+(-p|--pretty)(\s+2>\s*/dev/null)?\s*$", "{{up_pretty}}")
+H(r"^uptime\s+(-s|--since)(\s+2>\s*/dev/null)?\s*$", "{{up_since}}")
 H(r"^uptime(\s*\|\s*grep -o? ?'?(up [^,']+)'?)?(\s+2>\s*/dev/null)?\s*$",
   " {{now_hms}} up {{up_dh}},  2 users,  load average: {{load1}}, {{load5}}, {{load15}}")
 H(r"^w(\s+2>\s*/dev/null)?\s*$",
