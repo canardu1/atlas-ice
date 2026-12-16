@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http/httptest"
 	"strings"
@@ -36,54 +37,111 @@ func TestBTCNeedsAuth(t *testing.T) {
 	}
 }
 
-// With credentials of any kind the node answers, and the guess is logged.
-func TestBTCRPCAnswers(t *testing.T) {
-	logged := captureLog(t)
-	w := btcCall(t, "Basic cnBjdXNlcjpycGNwYXNz", "getbalance", "[]")
+func basic(user, pass string) string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+pass))
+}
+
+func rpcResult(t *testing.T, w *httptest.ResponseRecorder) (any, map[string]any) {
+	t.Helper()
 	var res struct {
-		Result any `json:"result"`
-		Error  any `json:"error"`
+		Result any            `json:"result"`
+		Error  map[string]any `json:"error"`
 	}
 	json.Unmarshal(w.Body.Bytes(), &res)
-	if w.Code != 200 || res.Result != 4.73102885 || res.Error != nil {
+	return res.Result, res.Error
+}
+
+func noBTCDelays(t *testing.T) {
+	t.Helper()
+	u, s := btcUnlockDelay, btcSendDelay
+	btcUnlockDelay, btcSendDelay = 0, 0
+	t.Cleanup(func() { btcUnlockDelay, btcSendDelay = u, s; btcUnlocked.reset() })
+}
+
+var goodAuth = basic(MachineBTCRpcUser, MachineBTCRpcPass)
+
+// Only the rpcuser/rpcpassword of the fake bitcoin.conf open the node, like a
+// real bitcoind; every guess is logged either way.
+func TestBTCOnlyTheConfCredentials(t *testing.T) {
+	logged := captureLog(t)
+	w := btcCall(t, basic("rpcuser", "rpcpass"), "getbalance", "[]")
+	if w.Code != 401 || w.Body.Len() != 0 {
+		t.Fatalf("wrong credentials: %d %q", w.Code, w.Body.String())
+	}
+	w = btcCall(t, goodAuth, "getbalance", "[]")
+	if res, e := rpcResult(t, w); w.Code != 200 || res != 4.73102885 || e != nil {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
-	w = btcCall(t, "Basic cnBjdXNlcjpycGNwYXNz", "getnetworkinfo", "[]")
+	w = btcCall(t, goodAuth, "getnetworkinfo", "[]")
 	if !strings.Contains(w.Body.String(), MachineBTCSubver) {
 		t.Fatalf("subversion: %s", w.Body.String()[:200])
 	}
 	out := logged()
-	if !strings.Contains(out, `"action":"login","detail":"rpcuser:rpcpass (try 1)"`) {
-		t.Fatalf("the credential guess is logged:\n%s", out)
+	if !strings.Contains(out, `"action":"login","detail":"rpcuser:rpcpass (try 1, refused)"`) ||
+		!strings.Contains(out, `"action":"login","detail":"`+MachineBTCRpcUser+`:`) {
+		t.Fatalf("both guesses logged:\n%s", out)
 	}
 	if strings.Count(out, `"action":"rpc"`) != 2 {
-		t.Fatalf("both calls logged:\n%s", out)
+		t.Fatalf("the two accepted calls logged:\n%s", out)
 	}
 }
 
-// sendtoaddress "succeeds" with a txid and logs the heist target for the ban.
-func TestBTCHeist(t *testing.T) {
+// The wallet is encrypted: key and send calls want the passphrase, and only
+// the bait passphrases from wallet_password.txt unlock it.
+func TestBTCWalletIsEncrypted(t *testing.T) {
+	noBTCDelays(t)
 	logged := captureLog(t)
-	w := btcCall(t, "Basic cnBjdXNlcjpycGNwYXNz", "sendtoaddress", `["bc1qthief9w7l2mn5p8q0", 4.7]`)
-	if !strings.Contains(w.Body.String(), "4a5e1e4baab89f") {
-		t.Fatalf("a plausible txid answers the drain: %s", w.Body.String())
+	_, e := rpcResult(t, btcCall(t, goodAuth, "sendtoaddress", `["bc1qthief9w7l2mn5p8q0", 4.7]`))
+	if e == nil || e["code"] != -13.0 {
+		t.Fatalf("locked wallet must ask for the passphrase: %v", e)
 	}
-	out := logged()
-	if !strings.Contains(out, `"action":"heist","detail":"sendtoaddress [bc1qthief9w7l2mn5p8q0 4.7]"`) {
-		t.Fatalf("the drain target must be logged:\n%s", out)
+	_, e = rpcResult(t, btcCall(t, goodAuth, "walletpassphrase", `["hunter2", 60]`))
+	if e == nil || e["code"] != -14.0 {
+		t.Fatalf("wrong passphrase: %v", e)
+	}
+	res, e := rpcResult(t, btcCall(t, goodAuth, "walletpassphrase", `["`+btcPassphrases()[0]+`", 60]`))
+	if e != nil || res != nil {
+		t.Fatalf("bait passphrase: %v %v", res, e)
+	}
+	info, _ := rpcResult(t, btcCall(t, goodAuth, "getwalletinfo", "[]"))
+	if u, _ := info.(map[string]any)["unlocked_until"].(float64); u == 0 {
+		t.Fatalf("unlocked_until after unlock: %v", info)
+	}
+	if !strings.Contains(logged(), `"action":"unlock"`) {
+		t.Fatal("unlock attempts are logged")
 	}
 }
 
-// Key material requests log "wallet" (dumpprivkey answers a plausible WIF).
+// Unlocked, a drain starts and then fails like a real node would; the target
+// is logged for the ban. No txid is ever made up.
+func TestBTCHeistFailsCredibly(t *testing.T) {
+	noBTCDelays(t)
+	logged := captureLog(t)
+	btcCall(t, goodAuth, "walletpassphrase", `["`+btcPassphrases()[0]+`", 600]`)
+	res, e := rpcResult(t, btcCall(t, goodAuth, "sendtoaddress", `["bc1qthief9w7l2mn5p8q0", 1.5]`))
+	if res != nil || e == nil || !strings.Contains(e["message"].(string), "change address") {
+		t.Fatalf("partial send: %v %v", res, e)
+	}
+	res, e = rpcResult(t, btcCall(t, goodAuth, "sendtoaddress", `["bc1qthief9w7l2mn5p8q0", 4.73102885, "", "", true]`))
+	if res != nil || e == nil || e["code"] != -26.0 {
+		t.Fatalf("sweep: %v %v", res, e)
+	}
+	if !strings.Contains(logged(), `"action":"heist","detail":"sendtoaddress [bc1qthief9w7l2mn5p8q0 1.5]"`) {
+		t.Fatalf("the drain target must be logged:\n%s", logged())
+	}
+}
+
+// A descriptor wallet has no dumpprivkey/dumpwallet, as on Bitcoin Core 27.
 func TestBTCWalletKeys(t *testing.T) {
 	logged := captureLog(t)
-	w := btcCall(t, "Basic cnBjdXNlcjpycGNwYXNz", "dumpprivkey", `["`+MachineBTCAddress+`"]`)
-	if !strings.Contains(w.Body.String(), `"result":"L5o`) {
-		t.Fatalf("%s", w.Body.String()[:120])
+	for _, m := range []string{"dumpprivkey", "dumpwallet"} {
+		res, e := rpcResult(t, btcCall(t, goodAuth, m, `["x"]`))
+		if res != nil || e == nil || e["message"] != "Only legacy wallets are supported by this command" {
+			t.Fatalf("%s: %v %v", m, res, e)
+		}
 	}
-	out := logged()
-	if !strings.Contains(out, `"action":"wallet","detail":"dumpprivkey`) {
-		t.Fatalf("%s", out)
+	if !strings.Contains(logged(), `"action":"wallet","detail":"dumpprivkey`) {
+		t.Fatalf("%s", logged())
 	}
 }
 

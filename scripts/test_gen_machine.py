@@ -38,6 +38,30 @@ def answer(cmd):
     return None, None
 
 
+def bech32_ok(addr):
+    charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+    hrp, _, data = addr.rpartition("1")
+    if hrp != "bc" or not data or any(c not in charset for c in data):
+        return False
+    g = [0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]
+    c = 1
+    for x in [ord(h) >> 5 for h in hrp] + [0] + [ord(h) & 31 for h in hrp] + [charset.index(ch) for ch in data]:
+        b = c >> 25
+        c = (c & 0x1FFFFFF) << 5 ^ x
+        for i in range(5):
+            c ^= g[i] if (b >> i) & 1 else 0
+    return c == 1
+
+
+class TestWallet(unittest.TestCase):
+    def test_address_is_a_real_bech32_address(self):
+        # a block explorer or any wallet checks this first: a broken checksum
+        # (or a name spelled in the data) gives the decoy away
+        addr = M["bitcoin"]["address"]
+        self.assertTrue(bech32_ok(addr), addr)
+        self.assertNotRegex(addr.lower(), r"4tl4s|1c3|atlas|ice")
+
+
 class TestRecon(unittest.TestCase):
     def test_every_regex_compiles(self):
         for rx, _ in entries():
