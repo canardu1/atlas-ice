@@ -1,11 +1,13 @@
 # Galah config for the atlas-ice companion honeypot.
-# Ports are rewritten by install.sh from GALAH_PORT. The LLM provider, model,
+# Ports, host name and OS are rewritten by install.sh (GALAH_PORT, config/machine.json). The LLM provider, model,
 # key and server URL come from /etc/atlas-ice/galah.env (LLM_* variables),
 # mapped from the same AI settings the fake shell uses.
 
 # System prompt: copied from upstream config/config.yaml
 system_prompt: |
   Your task is to analyze the headers and body of an HTTP request and generate a realistic and engaging HTTP response emulating the behavior of the targeted application.
+
+  The server is __MACHINE_FQDN__, a small company's office server running __MACHINE_OS__ with Apache/2.4.41 (Ubuntu) in front of its web applications. Every answer must fit that one machine: never contradict it, never name another operating system or web server.
 
   Guidelines:
   - Format the response as a JSON object.

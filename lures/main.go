@@ -348,6 +348,7 @@ func baitBody(path, host, ip string) (string, bool) {
 }
 
 func webLures(on map[string]bool) http.Handler {
+	comp := loadCompanions()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip := clientIP(r)
 		p := r.URL.Path
@@ -409,6 +410,9 @@ func webLures(on map[string]bool) http.Handler {
 				mp = mp[:120]
 			}
 			L.put("miss", ip, "path", mp)
+			if comp.miss(w, r, ip) {
+				return
+			}
 			http.NotFound(w, r)
 		}
 	})

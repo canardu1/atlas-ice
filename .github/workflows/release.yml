@@ -3,17 +3,19 @@ name: Release
 # Publish a release (Releases > Draft a new release, new tag like v1.0.0)
 # or push a v* tag: the binaries are built and attached to the release.
 # Servers with auto-update enabled install it within a day.
+# Pull requests run the same build and tests, without publishing anything.
 on:
   release:
     types: [published]
   push:
     tags: ["v*"]
+  pull_request:
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event.release.tag_name || github.ref_name }}
+  group: release-${{ github.event.release.tag_name || github.event.pull_request.number || github.ref_name }}
 
 jobs:
   release:
@@ -21,7 +23,7 @@ jobs:
     env:
       GOTOOLCHAIN: auto
       CGO_ENABLED: "0"
-      TAG: ${{ github.event.release.tag_name || github.ref_name }}
+      TAG: ${{ github.event.release.tag_name || (github.event.pull_request.number && format('pr{0}', github.event.pull_request.number)) || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -50,6 +52,16 @@ jobs:
             commit --quiet --allow-empty -m "ATLAS//ICE patches"
           # Corresponding source for the GPL-3.0 binaries we ship.
           git -C upstream/beelzebub archive --format=tar.gz --prefix="beelzebub/" -o "$PWD/dist/beelzebub-source.tar.gz" HEAD
+          # Galah, pinned to a commit: a moved tag stops the build.
+          git clone --quiet "$GALAH_REPO" upstream/galah
+          git -C upstream/galah checkout --quiet "$GALAH_REF"
+          test "$(git -C upstream/galah rev-parse HEAD)" = "$GALAH_COMMIT" || { echo "Galah $GALAH_REF is not $GALAH_COMMIT"; exit 1; }
+          for p in patches/galah/*.patch; do
+            git -C upstream/galah apply --whitespace=nowarn "$PWD/$p"
+          done
+
+      - name: C cross-compiler for Galah (SQLite needs cgo)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu
 
       - name: Test
         run: |
@@ -57,6 +69,7 @@ jobs:
           (cd lures && go vet ./... && go test ./...)
           python3 -m unittest discover -s scripts -p 'test_*.py'
           (cd upstream/beelzebub && go test ./internal/protocols/strategies/SSH/)
+          (cd upstream/galah && CGO_ENABLED=1 go test -run AtlasClient ./internal/server/)
 
       - name: Build and package
         run: |
@@ -68,16 +81,32 @@ jobs:
             (cd lures && GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w -X main.version=$TAG" -o "$GITHUB_WORKSPACE/$OUT/bin/atlas-ice-lures" .)
             (cd tarpit && GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w -X main.version=$TAG" -o "$GITHUB_WORKSPACE/$OUT/bin/atlas-ice-tarpit" .)
             (cd upstream/beelzebub && GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$OUT/bin/beelzebub" .)
+            # Galah links SQLite through cgo: static, so it runs on any glibc
+            case $ARCH in amd64) GCC=gcc ;; arm64) GCC=aarch64-linux-gnu-gcc ;; esac
+            (cd upstream/galah && CGO_ENABLED=1 CC=$GCC GOOS=linux GOARCH=$ARCH go build -trimpath \
+              -tags "netgo osusergo sqlite_omit_load_extension" \
+              -ldflags="-s -w -linkmode external -extldflags -static" \
+              -o "$GITHUB_WORKSPACE/$OUT/bin/atlas-ice-galah" ./cmd/galah)
             (cd brain && GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w -X main.version=$TAG" -o "$GITHUB_WORKSPACE/$OUT/bin/atlas-ice-brain" .)
             cp -r install.sh uninstall.sh versions.env config systemd scripts README.md LICENSE THIRD_PARTY_NOTICES.md "$OUT/"
             mkdir -p "$OUT/licenses"
             cp upstream/beelzebub/LICENSE "$OUT/licenses/beelzebub-LICENSE"
+            cp upstream/galah/LICENSE "$OUT/licenses/galah-LICENSE"
             echo "$TAG" > "$OUT/VERSION"
             tar -C build -czf "dist/$PKG.tar.gz" "$PKG"
           done
           (cd dist && sha256sum *.tar.gz > SHA256SUMS)
 
+      - name: Check the packaged binaries
+        run: |
+          set -eu
+          tar -xzf dist/atlas-ice-$TAG-linux-amd64.tar.gz -C build/
+          G="build/atlas-ice-$TAG-linux-amd64/bin/atlas-ice-galah"
+          file "$G" | grep -q "statically linked"
+          "$G" --help >/dev/null
+
       - name: Publish release
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

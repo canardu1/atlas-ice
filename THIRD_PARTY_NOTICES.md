@@ -6,6 +6,7 @@ MIT-licensed. It works together with these projects, which keep their own licens
 | Component | What it does here | License | Source |
 |-----------|-------------------|---------|--------|
 | [Beelzebub](https://github.com/mariocandela/beelzebub) | LLM-driven fake SSH shell | GPL-3.0 | built from the tag pinned in `versions.env`, with the changes in `patches/beelzebub/` |
+| [Galah](https://github.com/0x4D31/galah) | optional LLM answers for web paths no decoy knows | Apache-2.0 | built from the commit pinned in `versions.env`, with the change in `patches/galah/` |
 | [CrowdSec](https://github.com/crowdsecurity/crowdsec) | log analysis, ban decisions, community blocklist | MIT | installed from the official CrowdSec apt repository |
 | [CrowdSec firewall bouncer](https://github.com/crowdsecurity/cs-firewall-bouncer) | applies bans with iptables | MIT | installed from the official CrowdSec apt repository |
 | [Ollama](https://github.com/ollama/ollama) | optional local model for the fake shell | MIT | installed with Ollama's own script, only if you choose it |
@@ -21,6 +22,9 @@ Release archives contain compiled Beelzebub binaries, built with the ATLAS//ICE 
 `patches/beelzebub/` (each changed file says so). Its complete corresponding source, changes
 included, is attached to every GitHub release (`beelzebub-source.tar.gz`), and its license
 text is included in each archive under `licenses/`.
+
+Release archives also contain a compiled Galah binary, built with the change in
+`patches/galah/`, which is marked in the changed file. Its license text is under `licenses/`.
 
 `config/beelzebub/` holds configuration files written for ATLAS//ICE in the format
 Beelzebub expects.

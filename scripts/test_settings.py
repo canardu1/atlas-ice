@@ -89,6 +89,19 @@ class Env(unittest.TestCase):
             self.assertEqual(self.status()["result"], "error", req)
         self.assertEqual(self.env(self.secrets)["DASH_PASS"], "keepme")
 
+    def test_galah_is_a_switch_with_a_daily_cap(self):
+        self.request({"GALAH": "/usr/local/bin/galah"})
+        settings.apply(self.paths)
+        self.assertEqual(self.status()["result"], "error")
+        self.request({"GALAH": "true", "GALAH_DAILY": "300", "GALAH_IP_DAILY": "10"})
+        settings.apply(self.paths)
+        self.assertEqual(self.status()["result"], "ok")
+        conf = self.env(self.conf)
+        self.assertEqual((conf["GALAH"], conf["GALAH_DAILY"], conf["GALAH_IP_DAILY"]), ("true", "300", "10"))
+        self.request({"GALAH_DAILY": "0"})
+        settings.apply(self.paths)
+        self.assertEqual(self.status()["result"], "error")
+
     def test_aws_bait_needs_both_halves(self):
         self.request({"BAIT_AWS_KEY_ID": AWS_ID})
         settings.apply(self.paths)

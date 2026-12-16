@@ -247,15 +247,18 @@ if [ "$PLESK" -eq 1 ] && lure_on bait; then
 fi
 LURE_BAN="${LURE_BAN:-$(getv LURE_BAN "$CONF")}"; LURE_BAN="${LURE_BAN:-true}"
 # ----- companion honeypots (optional third-party daemons the brain tails) -----
-# GALAH: LLM-powered web honeypot (0x4D31/galah). Value = path to the galah
-# binary (build it from source; releases ship no binaries). Reuses the shell's
-# AI provider: deepseek/openai -> provider "openai" + server URL, ollama -> ollama.
+# GALAH: LLM-powered web honeypot (0x4D31/galah, built by the release workflow).
+# It listens on 127.0.0.1 only: the bait web server hands it the paths no decoy
+# answers, at most GALAH_DAILY new paths a day and GALAH_IP_DAILY per IP (a path
+# already answered comes from Galah's cache, free). Reuses the shell's AI
+# provider: deepseek/openai -> provider "openai" + server URL, ollama -> ollama.
 D_GALAH="${GALAH:-$(getv GALAH "$CONF")}"
-ask GALAH "Galah LLM web honeypot: path to the galah binary, empty to skip" "$D_GALAH"
+case "$D_GALAH" in ""|false|no|off|0) D_GALAH=false ;; *) D_GALAH=true ;; esac  # older installs stored a binary path
+ask GALAH "Answer unknown web paths with Galah (an LLM)? true/false" "$D_GALAH"
+case "$GALAH" in true|yes|on|1) GALAH=true ;; *) GALAH=false ;; esac
 GALAH_PORT="${GALAH_PORT:-$(getv GALAH_PORT "$CONF")}"; GALAH_PORT="${GALAH_PORT:-8888}"
-if [ -n "$GALAH" ] && [ ! -x "$GALAH" ]; then
-  warn "Galah binary not found at $GALAH: skipping."; GALAH=""
-fi
+GALAH_DAILY="${GALAH_DAILY:-$(getv GALAH_DAILY "$CONF")}"; GALAH_DAILY="${GALAH_DAILY:-200}"
+GALAH_IP_DAILY="${GALAH_IP_DAILY:-$(getv GALAH_IP_DAILY "$CONF")}"; GALAH_IP_DAILY="${GALAH_IP_DAILY:-20}"
 # GOPOT: HTTP/FTP tarpit streaming fake secrets (ryanolee/go-pot; release binaries exist)
 D_GOPOT="${GOPOT:-$(getv GOPOT "$CONF")}"
 ask GOPOT "go-pot HTTP/FTP tarpit: path to the go-pot binary, empty to skip" "$D_GOPOT"
@@ -264,7 +267,7 @@ GOPOT_FTP_PORT="${GOPOT_FTP_PORT:-$(getv GOPOT_FTP_PORT "$CONF")}"; GOPOT_FTP_PO
 if [ -n "$GOPOT" ] && [ ! -x "$GOPOT" ]; then
   warn "go-pot binary not found at $GOPOT: skipping."; GOPOT=""
 fi
-if [ -n "$GALAH" ]; then
+if [ "$GALAH" = true ]; then
   port_busy "$GALAH_PORT" && warn "Port $GALAH_PORT is in use: the Galah companion may fail to start."
 fi
 if [ -n "$GOPOT" ]; then
@@ -459,13 +462,21 @@ chmod 750 "$ETC/beelzebub" "$ETC/beelzebub/services"
 
 # --------------------------------------------------------- companion honeypots
 # Galah and go-pot are third-party daemons; the brain only tails their logs.
-if [ -n "$GALAH" ] && [ "$AI_PROVIDER" = none ]; then
-  warn "Galah needs an LLM but AI_PROVIDER=none: skipping it."; GALAH=""
+GALAH_ON=false
+if [ "$GALAH" = true ] && [ "$AI_PROVIDER" = none ]; then
+  warn "Galah needs an LLM but AI_PROVIDER=none: it stays off."
+elif [ "$GALAH" = true ] && [ ! -x "$REL/bin/atlas-ice-galah" ]; then
+  warn "This release has no Galah binary: it stays off."
+elif [ "$GALAH" = true ]; then
+  GALAH_ON=true
 fi
-if [ -n "$GALAH" ]; then
-  install -m 755 "$GALAH" /usr/local/bin/atlas-ice-galah
+rm -f /usr/local/bin/atlas-ice-galah  # installs before 1.14 copied a user-built binary there
+if [ "$GALAH_ON" = true ]; then
   install -d -m 750 -o "$SVC_USER" -g "$SVC_USER" /var/log/atlas-ice/galah
-  sed -E "s|__GALAH_PORT__|$GALAH_PORT|g" "$SRC/config/galah.yaml" > "$ETC/galah.yaml"
+  # the machine profile gives Galah the same server every other lure describes
+  G_HOST="$(python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["fqdn"])' "$SRC/config/machine.json" 2>/dev/null || echo localhost)"
+  G_OS="$(python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["os"]["pretty"])' "$SRC/config/machine.json" 2>/dev/null || echo Ubuntu)"
+  sed -E "s|__GALAH_PORT__|$GALAH_PORT|g; s|__MACHINE_FQDN__|$G_HOST|g; s|__MACHINE_OS__|$G_OS|g" "$SRC/config/galah.yaml" > "$ETC/galah.yaml"
   chmod 640 "$ETC/galah.yaml"; chgrp "$SVC_USER" "$ETC/galah.yaml"
   # map the shell's AI settings onto galah's LLM_* variables
   case "$AI_PROVIDER" in
@@ -542,6 +553,9 @@ LURE_ADB_PORT=$LURE_ADB_PORT
 REDIRECT_ENABLE=$REDIRECT_ENABLE
 GALAH=$GALAH
 GALAH_PORT=$GALAH_PORT
+GALAH_DAILY=$GALAH_DAILY
+GALAH_IP_DAILY=$GALAH_IP_DAILY
+GALAH_URL=$([ "$GALAH_ON" = true ] && echo "http://127.0.0.1:$GALAH_PORT")
 GOPOT=$GOPOT
 GOPOT_PORT=$GOPOT_PORT
 GOPOT_FTP_PORT=$GOPOT_FTP_PORT
@@ -640,7 +654,13 @@ if [ -n "$REDIRECT_ENABLE" ]; then
 else
   systemctl disable --now atlas-ice-redirect >/dev/null 2>&1 || true
 fi
-for c in galah gopot; do
+if [ "$GALAH_ON" = true ]; then
+  systemctl enable atlas-ice-galah >/dev/null 2>&1; systemctl restart atlas-ice-galah
+  UNITS+=(atlas-ice-galah)
+else
+  systemctl disable --now atlas-ice-galah >/dev/null 2>&1 || true
+fi
+for c in gopot; do
   BIN="/usr/local/bin/atlas-ice-$c"
   if [ -x "$BIN" ]; then
     systemctl enable "atlas-ice-$c" >/dev/null 2>&1; systemctl restart "atlas-ice-$c"
@@ -733,7 +753,6 @@ if [ "$PLESK" -eq 1 ]; then
   lure_on imap && FW_PORTS+=",143/tcp"
   lure_on ftp && FW_PORTS+=",21/tcp"
   lure_on adb && FW_PORTS+=",$LURE_ADB_PORT/tcp"
-  [ -n "$GALAH" ] && FW_PORTS+=",$GALAH_PORT/tcp"
   [ -n "$GOPOT" ] && FW_PORTS+=",$GOPOT_PORT/tcp,$GOPOT_FTP_PORT/tcp"
   bash "$REL/scripts/plesk-firewall.sh" open "$FW_PORTS" || warn "Open the trap ports ($FW_PORTS) in Tools & Settings > Firewall."
 fi
