@@ -24,6 +24,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -430,10 +431,19 @@ func cutHost(h string) string {
 func elastic(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	p := r.URL.Path
+	if r.Method == "PRI" { // cleartext HTTP/2 preface: ES speaks HTTP/1.1 only and just drops it
+		L.put("es", ip, "probe", "PRI *")
+		if hj, ok := w.(http.Hijacker); ok {
+			if c, _, err := hj.Hijack(); err == nil {
+				c.Close()
+			}
+		}
+		return
+	}
+	// 7.10.2 sends no X-elastic-product header: that came with 7.14
 	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
-	w.Header().Set("X-elastic-product", "Elasticsearch")
 	switch {
-	case p == "/" && r.Method == http.MethodGet:
+	case p == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
 		L.put("es", ip, "probe", "GET /")
 		io.WriteString(w, `{"name":"`+MachineHostname+`","cluster_name":"office-cluster","cluster_uuid":"pW3q8Hk2TSq1bV9mZx7a1A","version":{"number":"7.10.2","build_flavor":"default","lucene_version":"8.7.0"},"tagline":"You Know, for Search"}`)
 	case strings.HasPrefix(p, "/_cat/nodes"):
@@ -460,8 +470,60 @@ func elastic(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"_index":"read_me","_id":"1","result":"created","_shards":{"total":2,"successful":1,"failed":0}}`)
 	default:
 		L.put("es", ip, "query", r.Method+" "+p)
-		io.WriteString(w, `{"took":3,"timed_out":false,"hits":{"total":{"value":48211,"relation":"eq"},"hits":[]}}`)
+		code, body := esRead(p, r.Method)
+		w.WriteHeader(code)
+		io.WriteString(w, body)
 	}
+}
+
+var esIndices = []string{"customers", "invoices", "payments"}
+
+// esRead answers a read the way a real 7.10.2 with these three indices does,
+// so unknown paths (/favicon.ico, ...) don't give the decoy away.
+func esRead(p, method string) (int, string) {
+	const hits = `{"took":3,"timed_out":false,"hits":{"total":{"value":48211,"relation":"eq"},"hits":[]}}`
+	seg := strings.Split(strings.Trim(p, "/"), "/")
+	search := func(s string) bool { return s == "_search" || s == "_count" }
+	switch {
+	case len(seg) == 1 && search(seg[0]):
+		return 200, hits
+	case len(seg) == 1 && (seg[0] == "_all" || seg[0] == "*"):
+		parts := make([]string, len(esIndices))
+		for i, ix := range esIndices {
+			parts[i] = esIndexMeta(ix)
+		}
+		return 200, "{" + strings.Join(parts, ",") + "}"
+	case len(seg) == 2 && search(seg[1]):
+		if seg[0] == "_all" || seg[0] == "*" || slices.Contains(esIndices, seg[0]) {
+			return 200, hits
+		}
+		return esIndexError(seg[0])
+	case len(seg) == 1 && seg[0] == "":
+		return 405, `{"error":"Incorrect HTTP method for uri [/] and method [` + method + `], allowed: [HEAD, GET]","status":405}`
+	case len(seg) == 1:
+		if slices.Contains(esIndices, seg[0]) {
+			return 200, "{" + esIndexMeta(seg[0]) + "}"
+		}
+		return esIndexError(seg[0])
+	}
+	return 400, `{"error":"no handler found for uri [` + p + `] and method [` + method + `]"}`
+}
+
+func esIndexMeta(ix string) string {
+	return `"` + ix + `":{"aliases":{},"mappings":{"properties":{"created_at":{"type":"date"},"company_name":{"type":"text","fields":{"keyword":{"type":"keyword","ignore_above":256}}},"email":{"type":"keyword"},"amount":{"type":"double"}}},"settings":{"index":{"creation_date":"1611590400000","number_of_shards":"1","number_of_replicas":"1","uuid":"` + baitChars("es-"+ix, alnum, 22) + `","version":{"created":"7100299"},"provided_name":"` + ix + `"}}}`
+}
+
+// esIndexError is ES's error for a name that is no index (or no valid index name).
+func esIndexError(name string) (int, string) {
+	kind, reason, code, extra := "index_not_found_exception", "no such index ["+name+"]", 404, `"resource.type":"index_or_alias","resource.id":"`+name+`",`
+	switch {
+	case strings.ContainsAny(name[:1], "_-+"):
+		kind, reason, code, extra = "invalid_index_name_exception", "Invalid index name ["+name+"], must not start with '_', '-', or '+'", 400, ""
+	case strings.ToLower(name) != name:
+		kind, reason, code, extra = "invalid_index_name_exception", "Invalid index name ["+name+"], must be lowercase", 400, ""
+	}
+	e := `{"type":"` + kind + `","reason":"` + reason + `",` + extra + `"index_uuid":"_na_","index":"` + name + `"}`
+	return code, `{"error":{"root_cause":[` + e + `],` + e[1:len(e)-1] + `},"status":` + strconv.Itoa(code) + `}`
 }
 
 // esNodes is the one-node /_nodes answer, read from the machine profile.
