@@ -265,8 +265,8 @@ Defending a server is more fun as a game. Every bot that falls into a trap earns
 | An achievement | 150 |
 | A weekly challenge | 200 to 400 |
 
-- **Levels and ranks**: from *Script Kiddie Hunter* through *Packet Ghoul*, *Ghost Operator* and *ICE Architect* to *Black Ice*.
-- **23 achievements**, such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials), *Not today* (a prompt injection blocked by the AI shell) and *Night shift* (100 attacks between 3 and 6 am). Locked ones show how far you are.
+- **Levels and ranks**: from *Script Kiddie Hunter* through *Packet Ghoul*, *Ghost Operator*, *ICE Architect*, *Black Ice* (15), *Daemon Warden* (20) and *Neural Sentinel* (25) to *Zero-Day Oracle* at level 30.
+- **43 achievements**, such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials), *Not today* (a prompt injection blocked by the AI shell), *Night shift* (100 attacks between 3 and 6 am), *Fooled you* (a bot looked for a honeypot, then kept typing) and *Key keeper* (an SSH key planted in the fake shell). Locked ones show how far you are; three are secret and show only `???` until they happen.
 - **Three weekly challenges**, rotating every Monday, and a daily streak.
 - **Notifications** when you unlock an achievement, finish a challenge or level up.
 
@@ -288,6 +288,28 @@ Rewards are cosmetic only: every defense is on from level 1.
 | 8 | *Holographic* color theme, *ICE alarm* sound on bans |
 | 9 | *CRT curvature* effect |
 | 10 | *Green phosphor* color theme |
+| 11 | *Infrared* color theme |
+| 12 | *Night lights* globe skin |
+| 13 | *Midnight gold* color theme |
+| 14 | *Sonar ping* sound on every trapped bot |
+| 15 | *Scanlines* effect |
+| 16 | *Ultraviolet* color theme |
+| 17 | *Radar* globe skin |
+| 18 | *Digital rain* effect |
+| 19 | *Ice white* color theme |
+| 20 | *Frost* effect |
+| 21 | *Chromatic split on bans* effect |
+| 22 | *Thermal* globe skin |
+| 23 | *Toxic magenta* color theme |
+| 24 | *Bass drop on bans* sound |
+| 25 | *Pulse grid* effect |
+| 26 | *Typewriter* sound on fake-shell activity |
+| 27 | *Aurora* color theme |
+| 28 | *Blueprint* globe skin |
+| 29 | *Bloom* effect |
+| 30 | *Black Ice* color theme |
+
+Animated effects stop when the tab is hidden or the system asks for reduced motion.
 
 ![Ranks and the unlocks panel with color themes, globe skins, sounds and effects](docs/images/unlocks.png)
 
