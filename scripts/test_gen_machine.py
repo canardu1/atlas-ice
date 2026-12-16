@@ -69,7 +69,7 @@ class TestRecon(unittest.TestCase):
 
     def test_known_slots_only(self):
         ok = re.compile(r"^(ip|port|user|tty|now|now_nz|now_hms|login_hm|login_date|login_w|login_long|"
-                        r"up_sec|up_idle|up_dh|load1|load5|load15|sleep|m[1-9]|m[1-9]_base|up_sec_x\d+|"
+                        r"up_sec|up_idle|up_dh|up_pretty|up_since|load1|load5|load15|sleep|m[1-9]|m[1-9]_base|up_sec_x\d+|"
                         r"procs|procs_e|procs_ef|procs_top)(:\d+)?$")
         for rx, out in entries():
             for slot in re.findall(r"\{\{([^{}]+)\}\}", out):
@@ -200,6 +200,17 @@ class TestRecon(unittest.TestCase):
         self.assertIn("{{up_sec}} {{up_sec_x62}}", out)
         out, _ = answer("uptime")
         self.assertIn("{{up_dh}}", out)
+
+    def test_uptime_pretty_and_since_are_fixed(self):
+        # A miner bot asked "uptime -p" six times and the AI shell made up
+        # "up 47 days, 3 hours, 0 minutes, 0 seconds", the same each time:
+        # procps never prints seconds, counts weeks, and the clock must move.
+        for cmd in ["uptime -p", "uptime --pretty", "uptime -p 2>/dev/null"]:
+            out, _ = answer(cmd)
+            self.assertEqual(out, "{{up_pretty}}", cmd)
+        for cmd in ["uptime -s", "uptime --since"]:
+            out, _ = answer(cmd)
+            self.assertEqual(out, "{{up_since}}", cmd)
 
     def test_network(self):
         out, _ = answer("ip a")

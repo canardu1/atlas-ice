@@ -1,0 +1,89 @@
+ATLAS//ICE: fixed answers for "uptime -p" and "uptime -s"
+
+A miner bot asked "uptime -p" six times; with no fixed answer the AI shell
+made up "up 47 days, 3 hours, 0 minutes, 0 seconds", the same every time.
+procps never prints seconds, counts weeks, and the clock moves. Two slots
+for the recon answers: {{up_pretty}} is uptime -p as procps-ng 3.3.17
+prints it, {{up_since}} is the boot time of uptime -s. Both come from the
+same boot epoch as {{up_sec}}, so all the uptime answers agree.
+
+diff --git a/internal/protocols/strategies/SSH/sessionvars.go b/internal/protocols/strategies/SSH/sessionvars.go
+index 6cca18b..d54f076 100644
+--- a/internal/protocols/strategies/SSH/sessionvars.go
++++ b/internal/protocols/strategies/SSH/sessionvars.go
+@@ -107,6 +107,34 @@ func resetBootEpoch() {
+ 	accounts.dir = ""
+ }
+ 
++// upPretty is "uptime -p" as procps-ng 3.3.17 prints it, with its own
++// arithmetic: each unit is taken modulo the next one from the total seconds.
++func upPretty(sec int64) string {
++	units := []struct {
++		n    int64
++		name string
++	}{
++		{sec / (86400 * 365 * 10), "decade"},
++		{sec / (86400 * 365) % 10, "year"},
++		{sec / (86400 * 7) % 52, "week"},
++		{sec / 86400 % 7, "day"},
++		{sec / 3600 % 24, "hour"},
++		{sec / 60 % 60, "minute"},
++	}
++	var parts []string
++	for i, u := range units {
++		if u.n == 0 && !(i == len(units)-1 && sec < 60) {
++			continue
++		}
++		s := strconv.FormatInt(u.n, 10) + " " + u.name
++		if u.n != 1 {
++			s += "s"
++		}
++		parts = append(parts, s)
++	}
++	return "up " + strings.Join(parts, ", ")
++}
++
+ func upDaysHours(sec int64) string {
+ 	return fmt.Sprintf("%d days, %2d:%02d", sec/86400, (sec%86400)/3600, (sec%3600)/60)
+ }
+@@ -151,6 +179,10 @@ func (v *sessionVars) render(out string, groups []string) string {
+ 			return strconv.FormatInt(v.upSeconds(), 10)
+ 		case "up_dh":
+ 			return upDaysHours(v.upSeconds())
++		case "up_pretty":
++			return upPretty(v.upSeconds())
++		case "up_since":
++			return time.Unix(bootEpoch(), 0).Format("2006-01-02 15:04:05")
+ 		case "load1":
+ 			return loadAvg(1)
+ 		case "load5":
+diff --git a/internal/protocols/strategies/SSH/sessionvars_test.go b/internal/protocols/strategies/SSH/sessionvars_test.go
+index d5c5985..b2a4e03 100644
+--- a/internal/protocols/strategies/SSH/sessionvars_test.go
++++ b/internal/protocols/strategies/SSH/sessionvars_test.go
+@@ -70,3 +70,25 @@ func TestRenderNoSlotsFastPath(t *testing.T) {
+ 		t.Fatalf("got %q", out)
+ 	}
+ }
++
++// uptime -p as procps-ng 3.3.17 (Ubuntu 22.04) prints it: weeks, days,
++// hours and minutes that are not zero, singular for 1, never seconds;
++// minutes is the one part shown even at zero, only during the first minute.
++func TestUpPretty(t *testing.T) {
++	const m, h, d = 60, 3600, 86400
++	for _, c := range []struct {
++		sec  int64
++		want string
++	}{
++		{47*d + 3*h + 12*m + 40, "up 6 weeks, 5 days, 3 hours, 12 minutes"},
++		{47*d + 3*h + 40, "up 6 weeks, 5 days, 3 hours"},
++		{7*d + m, "up 1 week, 1 minute"},
++		{h, "up 1 hour"},
++		{59, "up 0 minutes"},
++		{400 * d, "up 1 year, 5 weeks, 1 day"},
++	} {
++		if got := upPretty(c.sec); got != c.want {
++			t.Errorf("upPretty(%d) = %q, want %q", c.sec, got, c.want)
++		}
++	}
++}
