@@ -292,6 +292,7 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .ch .bar{flex:1;height:10px;margin:0}
 .ch .b span{font-family:"JetBrains Mono",monospace;font-size:13px;color:var(--dim);min-width:80px;text-align:right}
 .ach{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px}
+.ach .a.sec{border-style:dashed;opacity:.7}
 .a{display:flex;gap:12px;align-items:center;padding:12px;background:#0b0912;border:1px solid var(--line)}
 .a.on{border-color:var(--cy)}
 .a .ic{flex:none;width:46px;height:46px;display:grid;place-items:center;background:#1c1728;color:var(--dim);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
@@ -522,6 +523,16 @@ body.boss>header,body.boss>section,body.boss>details{animation:hit .5s}
 @keyframes hit{20%{transform:translate(4px,-2px);filter:hue-rotate(90deg)}40%{transform:translate(-4px,2px)}60%{transform:translate(2px,1px);filter:hue-rotate(-60deg)}}
 body.crt{filter:contrast(1.08) saturate(1.2)}
 body.crt::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:8;border-radius:32px;box-shadow:inset 0 0 140px #000,inset 0 0 0 6px #000;background:radial-gradient(ellipse at center,#0000 62%,#0008 100%)}
+/* unlocks from level 11: scanlines, frost, bloom, a pulsing grid, digital rain, a chromatic split on bans */
+body.fx-scan::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9;background:repeating-linear-gradient(#0000 0 2px,#0000002e 2px 3px)}
+body.fx-frost .box{box-shadow:inset 0 0 0 1px #cfeaff33,inset 0 0 24px #cfeaff1c}
+body.fx-bloom .k>div,body.fx-bloom .big{text-shadow:0 0 12px currentColor,0 0 28px currentColor}
+#fxgrid{position:fixed;inset:0;pointer-events:none;z-index:7;opacity:.04;animation:gridp 6s ease-in-out infinite;
+  background:linear-gradient(var(--cy) 1px,#0000 1px) 0 0/48px 48px,linear-gradient(90deg,var(--cy) 1px,#0000 1px) 0 0/48px 48px}
+@keyframes gridp{50%{opacity:.09}}
+#fxrain{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:7;opacity:.09}
+body.hit-split .k>div,body.hit-split .box h2,body.hit-split .logo{animation:ngl .3s steps(3)}
+@media (prefers-reduced-motion:reduce){#fxgrid{animation:none}}
 </style>
 <div id="toast" aria-live="polite"></div>
 <style>
@@ -751,7 +762,10 @@ if(window.THREE){
   const ptM=new THREE.PointsMaterial({color:0x18f0ff,size:.032,transparent:true,opacity:.75});
   grp.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(pts),ptM));
   let holo=false;
-  setSkin=id=>{holo=id==='hologlobe';
+  setSkin=(id,u)=>{
+    if(u&&u.extra){holo=false;wireM.color.set(u.extra);wireM.opacity=.35;ptM.color.set(u.color);ptM.size=.034;
+      wireM.blending=ptM.blending=THREE.NormalBlending;wireM.needsUpdate=ptM.needsUpdate=true;return}
+    holo=id==='hologlobe';
     wireM.color.set(holo?0xb46bff:0x18f0ff);wireM.opacity=holo?.3:.12;wireM.blending=ptM.blending=holo?THREE.AdditiveBlending:THREE.NormalBlending;
     ptM.color.set(holo?0xff7be5:0x18f0ff);ptM.size=holo?.04:.032;wireM.needsUpdate=ptM.needsUpdate=true};
   let home=v(...HOME,2.02);
@@ -1037,24 +1051,62 @@ const IC={first_blood:'M12 2l3 7h7l-6 4 3 8-7-5-7 5 3-8-6-4h7z',hourglass:'M6 2h
   explorer:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM16 8l-2 6-6 2 2-6z',globetrotter:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2c3 3 3 17 0 20M12 2c-3 3-3 17 0 20',
   night_shift:'M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z',week_streak:'M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z',
   chatterbox:'M4 4h16v12H8l-4 4z',iron_curtain:'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',wall_of_ice:'M3 5h18v14H3zM3 12h18M9 5v7M15 12v7',
-  stolen_time:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2'};
+  stolen_time:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2',
+  key_keeper:'M7 14a4 4 0 1 1 3-7l11 0v4h-3v3h-3v-3h-5a4 4 0 0 1-3 3z',lock:'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',
+  seen_through:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  masquerade:'M3 8c3-2 6-2 9 0 3-2 6-2 9 0-1 6-4 8-6 8-2 0-2-2-3-2s-1 2-3 2c-2 0-5-2-6-8zM7 11h2M15 11h2'};
+// the newer achievements reuse the closest icon
+Object.assign(IC,{paranoid:IC.not_today,keyring:IC.key_keeper,ai_hunters:IC.explorer,passport:IC.globetrotter,cartographer:IC.explorer,
+  atlas:IC.globetrotter,glacier:IC.wall_of_ice,permafrost:IC.wall_of_ice,storyteller:IC.chatterbox,time_thief:IC.stolen_time,
+  iron_will:IC.week_streak,graveyard:IC.night_shift,minotaur:IC.hourglass,poacher:IC.bait,ghost_shell:IC.chatterbox,
+  eternal_sleep:IC.night_shift,bestiary_master:IC.first_blood});
 const SRC=[['tarpit','Minutes in the tarpit','1 XP/min','var(--yl)'],['shell','AI shell commands','5 XP','#b46bff'],['bans','Bans','25 XP','var(--rd)'],
   ['countries','New countries','40 XP','var(--cy)'],['lures','Decoys','per bait','#ff7be5'],['streak','Streak bonus','daily','var(--dim)'],['bonus','Achievements and challenges','','#39ff88']];
 const svg=d=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${d}"/></svg>`;
 let G=null,P={theme:'neon',globe:'wire',click:false,alarm:false,glitch:false,crt:false};
+// effects and sounds unlocked after level 10 are off until switched on
 try{Object.assign(P,JSON.parse(localStorage.getItem('atlas-ice-prefs')||'{}'))}catch{}
 const savePrefs=()=>{try{localStorage.setItem('atlas-ice-prefs',JSON.stringify(P))}catch{}};
 const owned=u=>G&&G.level>=u.lv;
+// digital rain: a faint canvas of falling glyphs, only while the effect is on,
+// the tab visible and motion allowed
+let RAIN=null;
+const rain=want=>{
+  if(!want||STILL){if(RAIN){clearInterval(RAIN.t);removeEventListener('resize',RAIN.rs);RAIN.c.remove();RAIN=null}return}
+  if(RAIN)return;
+  const c=document.createElement('canvas');c.id='fxrain';c.setAttribute('aria-hidden','true');document.body.append(c);
+  const x=c.getContext('2d');let cols=[];
+  const rs=()=>{c.width=innerWidth;c.height=innerHeight;cols=Array.from({length:Math.ceil(c.width/16)},()=>Math.random()*c.height/16|0)};rs();addEventListener('resize',rs);
+  const t=setInterval(()=>{
+    if(document.hidden)return;
+    x.globalCompositeOperation='destination-out';x.fillStyle='rgba(0,0,0,.14)';x.fillRect(0,0,c.width,c.height);
+    x.globalCompositeOperation='source-over';x.fillStyle=RAIN.col;x.font='14px "JetBrains Mono",monospace';
+    cols.forEach((y,i)=>{x.fillText(String.fromCharCode(0x30A0+Math.random()*96|0),i*16,y*16);cols[i]=y*16>c.height&&Math.random()>.97?0:y+1});
+  },66);
+  RAIN={c,t,rs,col:'#18f0ff'};
+};
+const grid=want=>{const g=$('fxgrid');if(want&&!g){const d=document.createElement('div');d.id='fxgrid';d.setAttribute('aria-hidden','true');document.body.append(d)}else if(!want&&g)g.remove()};
 const applyPrefs=()=>{
   if(!G)return;
   const th=G.unlocks.find(u=>u.id===P.theme&&owned(u))||G.unlocks[0];
   document.documentElement.style.setProperty('--cy',th.color);
-  const gl=G.unlocks.find(u=>u.id===P.globe&&owned(u));setSkin(gl?gl.id:'wire');
-  document.body.classList.toggle('crt',!!P.crt&&owned(G.unlocks.find(u=>u.id==='crt')));
+  const gl=G.unlocks.find(u=>u.id===P.globe&&owned(u));setSkin(gl?gl.id:'wire',gl);
+  document.body.classList.toggle('crt',!!on('crt'));
+  for(const id of ['scan','frost','bloom'])document.body.classList.toggle('fx-'+id,!!on(id));
+  grid(!!on('grid'));rain(!!on('rain'));if(RAIN)RAIN.col=th.color;
 };
 let AC=null;
 const beep=(f,d,type='square',vol=.04)=>{try{AC=AC||new AudioContext();const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.value=f;g.gain.value=vol;g.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch{}};
-const on=id=>P[id]&&G&&owned(G.unlocks.find(u=>u.id===id));
+const on=id=>{if(!P[id]||!G)return false;const u=G.unlocks.find(x=>x.id===id);return !!u&&owned(u)};
+// short synth sounds for the sound unlocks
+const sweep=(f0,f1,d,type='sine',vol=.05)=>{try{AC=AC||new AudioContext();const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime;o.type=type;
+  o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+d);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);
+  o.connect(g).connect(AC.destination);o.start(t);o.stop(t+d)}catch{}};
+const tick=()=>{try{AC=AC||new AudioContext();const n=AC.sampleRate*.025|0,buf=AC.createBuffer(1,n,AC.sampleRate),d=buf.getChannelData(0);
+  for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3);const s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();
+  f.type='highpass';f.frequency.value=2200;g.gain.value=.18;s.buffer=buf;s.connect(f).connect(g).connect(AC.destination);s.start()}catch{}};
+const SND={click:()=>beep(1800,.03,'square',.02),alarm:()=>beep(660,.18,'sawtooth'),sonar:()=>sweep(1200,900,.25,'sine',.04),
+  bass:()=>sweep(110,45,.4,'sine',.12),typewriter:tick};
 let WAVE_AT=0;
 const banWave=()=>{
   if(STILL||document.hidden||Date.now()-WAVE_AT<10000)return;WAVE_AT=Date.now();
@@ -1068,7 +1120,11 @@ const bossGlitch=()=>{
 window.atlasFx={banWave,bossGlitch}; // for checking the effects from the browser console
 const fx=stage=>{
   if(on('click'))beep(1800,.03,'square',.02);
+  if(stage===1&&on('sonar'))SND.sonar();
+  if(stage===2&&on('typewriter'))SND.typewriter();
   if(stage===3){
+    if(on('bass'))SND.bass();
+    if(on('split')&&!STILL){document.body.classList.add('hit-split');setTimeout(()=>document.body.classList.remove('hit-split'),320)}
     banWave();
     if(on('alarm')){beep(660,.18,'sawtooth');setTimeout(()=>beep(440,.25,'sawtooth'),180)}
     if(on('glitch')){document.body.classList.add('hit');setTimeout(()=>document.body.classList.remove('hit'),460)}
@@ -1096,7 +1152,7 @@ const drawGame=()=>{
   $('challenges').innerHTML=G.challenges.map(c=>`<div class="ch"><div class="h"><span>${c.done?'✓ ':''}${esc(c.name)}</span><span>+${it(c.reward)} XP</span></div><div class="b"><div class="bar" style="--c:${c.done?'#39ff88':'var(--cy)'}"><i style="width:${Math.min(100,c.progress/c.target*100)}%"></i></div><span>${it(c.progress)}/${it(c.target)}${c.unit?' '+c.unit:''}</span></div></div>`).join('');
   const A=G.achievements;
   $('achCount').textContent=`${A.filter(a=>a.unlocked).length} of ${A.length}`;
-  $('ach').innerHTML=A.map(a=>`<div class="a${a.unlocked?' on':''}"><div class="ic">${svg(IC[a.id]||IC.first_blood)}</div><div style="flex:1;min-width:0"><b>${esc(a.name)}</b><div class="d">${esc(a.desc)}</div>${a.unlocked?'':`<div class="pb"><div class="bar" style="--c:var(--dim)"><i style="width:${a.progress/a.target*100}%"></i></div><span>${it(a.progress)}/${it(a.target)}</span></div>`}</div></div>`).join('');
+  $('ach').innerHTML=A.map(a=>a.secret&&!a.unlocked?`<div class="a sec"><div class="ic">${svg(IC.lock)}</div><div style="flex:1;min-width:0"><b>???</b><div class="d">A secret achievement</div></div></div>`:`<div class="a${a.unlocked?' on':''}"><div class="ic">${svg(IC[a.id]||IC.first_blood)}</div><div style="flex:1;min-width:0"><b>${esc(a.name)}</b><div class="d">${esc(a.desc)}</div>${a.unlocked?'':`<div class="pb"><div class="bar" style="--c:var(--dim)"><i style="width:${a.progress/a.target*100}%"></i></div><span>${it(a.progress)}/${it(a.target)}</span></div>`}</div></div>`).join('');
   $('ranks').innerHTML=G.ranks.map((r,i)=>{const n=G.ranks[i+1],cur=G.level>=r.lv&&(!n||G.level<n.lv),past=n&&G.level>=n.lv;
     return `<div class="rk${cur?' cur':past?' past':''}"><span class="mono">Lv ${r.lv}</span><b>${esc(r.name)}</b><span>${cur?'current':past?'passed':i===G.ranks.length-1?'final rank':`in ${r.lv-G.level} levels`}</span></div>`}).join('');
   const btn=(u,pressed,sw)=>`<button class="u" type="button" data-u="${u.id}" aria-pressed="${pressed}" ${owned(u)?'':'disabled'}>${sw}<span>${esc(u.name)}<small>${owned(u)?(pressed?'In use':'Unlocked'):`Unlocks at level ${u.lv}`}</small></span></button>`;
@@ -1108,7 +1164,7 @@ const drawGame=()=>{
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-u]');if(!b||b.disabled||!G)return;
   const u=G.unlocks.find(x=>x.id===b.dataset.u);if(!u)return;
-  if(u.kind==='theme')P.theme=u.id;else if(u.kind==='globe')P.globe=u.id;else{P[u.id]=!P[u.id];if(P[u.id]&&u.kind==='sound')u.id==='alarm'?beep(660,.18,'sawtooth'):beep(1800,.03,'square',.02)}
+  if(u.kind==='theme')P.theme=u.id;else if(u.kind==='globe')P.globe=u.id;else{P[u.id]=!P[u.id];if(P[u.id]&&u.kind==='sound'&&SND[u.id])SND[u.id]()}
   savePrefs();drawGame();
 });
 const TQ=[];let tBusy=false;
@@ -1771,10 +1827,11 @@ const demo=()=>{
   S.now=17;draw();
   const now=Date.now(),wk=new Date(now+(3*24+7)*36e5).toISOString();
   G={xp:4900,level:0,levelStart:0,levelNext:0,rank:'',streak:12,today:{tarpit:612,shell:340,bans:225,countries:40,lures:410,streak:50,bonus:150},weekEnds:wk,
-    ranks:[{lv:1,name:'Script Kiddie Hunter'},{lv:4,name:'Packet Ghoul'},{lv:7,name:'Ghost Operator'},{lv:10,name:'ICE Architect'},{lv:15,name:'Black Ice'}],
-    achievements:[['first_blood','First blood','Your very first ban',1,1],['hourglass','Hourglass','A bot stuck in the tarpit for 6+ hours',1,1],['quicksand','Quicksand','A bot stuck in the tarpit for 24 hours',0,1],['bait','Took the bait','Someone read bank_credentials.txt',1,1],['not_today','Not today','Prompt injection blocked by the AI shell',0,1],['explorer','Explorer','Attacks from 10 countries',10,10],['globetrotter','Globetrotter','Attacks from 30 countries',23,30],['night_shift','Night shift','100 attacks between 3 and 6 am',64,100],['week_streak','Always on','A 7-day streak',7,7],['chatterbox','Chatterbox','500 commands typed in the fake shell',318,500],['iron_curtain','Iron curtain','100 IPs banned',100,100],['wall_of_ice','Wall of ice','1,000 IPs banned',412,1000],['stolen_time','Stolen time','1,000 hours wasted by bots',318,1000],['boss_fight','Boss fight','A human typed in the fake shell',1,1],['zoologist','Zoologist','8 species in the bestiary',10,8],['ransom_collector','Ransom collector','5 ransom notes left in the fake databases',6,5],['rabbit_hole','Rabbit hole','A crawler read 1,000 junk pages in the maze',1000,1000],['rogue_ai','Rogue AI','An AI agent called the fake MCP tools',1,1],['heist_foiled','Heist foiled','A bot tried to drain the fake wallet',1,1],['machine_spotted','Machine spotted','An AI agent attacking the server was unmasked',3,1],['token_furnace','Token furnace','An AI agent went 25 steps down the token burner',37,25],['whale_watcher','Whale watcher','Someone tried to run a container on the fake Docker',6,1],['gpu_heist','GPU heist','Someone tried to steal the fake GPU or the bait AI key',27,1]].map(([id,name,desc,p,t])=>({id,name,desc,progress:p,target:t,unlocked:p>=t})),
+    ranks:[{lv:1,name:'Script Kiddie Hunter'},{lv:4,name:'Packet Ghoul'},{lv:7,name:'Ghost Operator'},{lv:10,name:'ICE Architect'},{lv:15,name:'Black Ice'},{lv:20,name:'Daemon Warden'},{lv:25,name:'Neural Sentinel'},{lv:30,name:'Zero-Day Oracle'}],
+    achievements:[['first_blood','First blood','Your very first ban',1,1],['hourglass','Hourglass','A bot stuck in the tarpit for 6+ hours',1,1],['quicksand','Quicksand','A bot stuck in the tarpit for 24 hours',0,1],['bait','Took the bait','Someone read bank_credentials.txt',1,1],['not_today','Not today','Prompt injection blocked by the AI shell',0,1],['explorer','Explorer','Attacks from 10 countries',10,10],['globetrotter','Globetrotter','Attacks from 30 countries',23,30],['night_shift','Night shift','100 attacks between 3 and 6 am',64,100],['week_streak','Always on','A 7-day streak',7,7],['chatterbox','Chatterbox','500 commands typed in the fake shell',318,500],['iron_curtain','Iron curtain','100 IPs banned',100,100],['wall_of_ice','Wall of ice','1,000 IPs banned',412,1000],['stolen_time','Stolen time','1,000 hours wasted by bots',318,1000],['boss_fight','Boss fight','A human typed in the fake shell',1,1],['zoologist','Zoologist','8 species in the bestiary',10,8],['ransom_collector','Ransom collector','5 ransom notes left in the fake databases',6,5],['rabbit_hole','Rabbit hole','A crawler read 1,000 junk pages in the maze',1000,1000],['rogue_ai','Rogue AI','An AI agent called the fake MCP tools',1,1],['heist_foiled','Heist foiled','A bot tried to drain the fake wallet',1,1],['machine_spotted','Machine spotted','An AI agent attacking the server was unmasked',3,1],['token_furnace','Token furnace','An AI agent went 25 steps down the token burner',37,25],['whale_watcher','Whale watcher','Someone tried to run a container on the fake Docker',6,1],['gpu_heist','GPU heist','Someone tried to steal the fake GPU or the bait AI key',27,1],['key_keeper','Key keeper','An SSH key planted in the fake shell',3,1],['keyring','Keyring','10 SSH keys planted',3,10],['paranoid','Paranoid crowd','10 commands looking for a honeypot',7,10]].map(([id,name,desc,p,t])=>({id,name,desc,progress:p,target:t,unlocked:p>=t}))
+      .concat([{id:'ghost_shell',name:'Ghost in the shell',desc:'One attacker typed 100 commands',secret:true,unlocked:true,progress:100,target:100},{id:'eternal_sleep',name:'???',desc:'???',secret:true,unlocked:false}]),
     challenges:[{id:'trap',name:'Trap 500 bots',unit:'',target:500,progress:342,reward:400,done:false},{id:'waste',name:'Waste 48 hours of bot time',unit:'h',target:48,progress:31,reward:300,done:false},{id:'countries',name:'Attacks from 15 countries',unit:'',target:15,progress:15,reward:200,done:true}],
-    unlocks:[{id:'neon',kind:'theme',name:'Cyan neon',lv:1,color:'#18f0ff'},{id:'blood',kind:'theme',name:'Synthetic blood',lv:2,color:'#ff2a5f'},{id:'acid',kind:'theme',name:'Acid',lv:4,color:'#f6ff3a'},{id:'holo',kind:'theme',name:'Holographic',lv:8,color:'#b46bff'},{id:'phosphor',kind:'theme',name:'Green phosphor',lv:10,color:'#39ff88'},{id:'wire',kind:'globe',name:'Wireframe',lv:1},{id:'hologlobe',kind:'globe',name:'Holographic',lv:6},{id:'click',kind:'sound',name:'Terminal click',lv:3},{id:'alarm',kind:'sound',name:'ICE alarm',lv:8},{id:'glitch',kind:'effect',name:'Glitch on bans',lv:5},{id:'crt',kind:'effect',name:'CRT curvature',lv:9}]};
+    unlocks:[{id:'neon',kind:'theme',name:'Cyan neon',lv:1,color:'#18f0ff'},{id:'blood',kind:'theme',name:'Synthetic blood',lv:2,color:'#ff2a5f'},{id:'acid',kind:'theme',name:'Acid',lv:4,color:'#f6ff3a'},{id:'holo',kind:'theme',name:'Holographic',lv:8,color:'#b46bff'},{id:'phosphor',kind:'theme',name:'Green phosphor',lv:10,color:'#39ff88'},{id:'wire',kind:'globe',name:'Wireframe',lv:1},{id:'hologlobe',kind:'globe',name:'Holographic',lv:6},{id:'click',kind:'sound',name:'Terminal click',lv:3},{id:'alarm',kind:'sound',name:'ICE alarm',lv:8},{id:'glitch',kind:'effect',name:'Glitch on bans',lv:5},{id:'crt',kind:'effect',name:'CRT curvature',lv:9},{id:'infrared',kind:'theme',name:'Infrared',lv:11,color:'#ff5a1f'},{id:'nightlights',kind:'globe',name:'Night lights',lv:12,color:'#ffb347',extra:'#3a2a14'},{id:'gold',kind:'theme',name:'Midnight gold',lv:13,color:'#ffc94a'},{id:'sonar',kind:'sound',name:'Sonar ping',lv:14},{id:'scan',kind:'effect',name:'Scanlines',lv:15},{id:'uv',kind:'theme',name:'Ultraviolet',lv:16,color:'#7a5cff'},{id:'radar',kind:'globe',name:'Radar',lv:17,color:'#39ff88',extra:'#0f3d22'},{id:'rain',kind:'effect',name:'Digital rain',lv:18},{id:'icewhite',kind:'theme',name:'Ice white',lv:19,color:'#e8f6ff'},{id:'frost',kind:'effect',name:'Frost',lv:20},{id:'split',kind:'effect',name:'Chromatic split on bans',lv:21},{id:'thermal',kind:'globe',name:'Thermal',lv:22,color:'#ff4a1f',extra:'#5a1408'},{id:'magenta',kind:'theme',name:'Toxic magenta',lv:23,color:'#ff3ad7'},{id:'bass',kind:'sound',name:'Bass drop on bans',lv:24},{id:'grid',kind:'effect',name:'Pulse grid',lv:25},{id:'typewriter',kind:'sound',name:'Typewriter',lv:26},{id:'aurora',kind:'theme',name:'Aurora',lv:27,color:'#5cffd6'},{id:'blueprint',kind:'globe',name:'Blueprint',lv:28,color:'#e8f6ff',extra:'#1e5bd8'},{id:'bloom',kind:'effect',name:'Bloom',lv:29},{id:'blackice',kind:'theme',name:'Black Ice',lv:30,color:'#9ad8ff'}]};
   const gain=(src,n)=>{const before=G.level;G.xp+=n;G.today[src]=(G.today[src]||0)+n;G.level=lvOf(G.xp);G.levelStart=LS(G.level);G.levelNext=LS(G.level+1);
     G.rank=[...G.ranks].reverse().find(r=>G.level>=r.lv).name;if(before&&G.level>before)toast({kind:'level',title:'Level '+G.level,text:G.rank,xp:0})};
   gain('tarpit',0);drawGame();
