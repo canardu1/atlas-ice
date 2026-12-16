@@ -28,7 +28,7 @@ func TestArmedTrapsUnknownWhenLuresUnset(t *testing.T) {
 
 func TestArmedTrapsNone(t *testing.T) {
 	got := armedTraps(config{Lures: "none"})
-	if !slices.Equal(got, []string{"ssh", "aiop"}) {
-		t.Errorf("want only the shell, got %v", got)
+	if !slices.Equal(got, []string{"ssh", "aiop", "wallet", "cloudkeys", "aikeyfiles", "gittokens", "envcfg", "sshkeys", "custdata"}) {
+		t.Errorf("want only the shell and its baits, got %v", got)
 	}
 }

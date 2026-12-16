@@ -551,6 +551,8 @@ func (b *brain) onLure(line string) {
 	extra := 0
 	tile := e.Trap
 	switch e.Trap {
+	case "bait": // each kind of file has its own tile
+		tile = webBaitTile(d)
 	case "burner":
 		extra, _ = strconv.Atoi(d)
 	}

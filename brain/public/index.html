@@ -1270,7 +1270,6 @@ const DECOY=[
   ['mcp','MCP server','MCP_PORT',[' [=_=] ','-|[#]|-',' _| |_ '],'tool calls',''],
   ['maze','Infinite maze','8088',['|_ |_|','_| _ |','|__|_ '],'pages served','visits'],
   ['wp','WordPress','8088',[' (W)  ','[****]',' 1B/s '],'guesses','requests'],
-  ['bait','Bait files','8088',[' .env ','[*key*]','  ``  '],'grabbed',''],
   ['es','Elasticsearch','9200',[' ____ ','(____)','(____)'],'notes & deletes','requests'],
   ['eth','Ethereum','8545',['  /\\  ',' <()> ','  \\/  '],'heists','calls'],
   ['redis','Redis','6379',[' /--\\ ','|cube|',' \\--/ '],'tricks','commands'],
@@ -1284,7 +1283,15 @@ const DECOY=[
   ['pop3','POP3 :110','110',[' .--. ',' |> | ',' `--\' '],'logins','connects'],
   ['imap','Dovecot :143','143',[' [=]  ',' |#|=>',' [_]  '],'logins','connects'],
   ['ftp','ProFTPD :21','21',[' _-FTP ','|_ _ >','|____|'],'files moved','connects'],
-  ['adb','Android ADB :5555','5555',[' .---. ',' |[o]| ',' |___|>'],'commands','connects']];
+  ['adb','Android ADB :5555','5555',[' .---. ',' |[o]| ',' |___|>'],'commands','connects'],
+  // the baits hidden in the fake shell and on the fake web site, one tile per kind
+  ['wallet','Bitcoin wallet','SHELL_PORT',['  ____  ',' |$$$$| ','[wallet]'],'grabs','touches'],
+  ['cloudkeys','Cloud keys','SHELL_PORT',['  .--.  ',' ( AWS )','  `--`  '],'grabs','touches'],
+  ['aikeyfiles','AI key files','SHELL_PORT',[' sk-... ','[key.txt]','  ~~~~  '],'grabs','touches'],
+  ['gittokens','Git & tokens','SHELL_PORT',[' o--o   ',' |  ghp_',' o      '],'grabs','touches'],
+  ['envcfg','.env & configs','SHELL_PORT',['  .env  ','|K=V...|','|______|'],'grabs','touches'],
+  ['sshkeys','SSH keys & passwords','SHELL_PORT',['  .-.   ',' (o)--==','id_rsa  '],'grabs','touches'],
+  ['custdata','Customer data','SHELL_PORT',[' _____ ','|SQL  |','|_csv_|'],'grabs','touches']];
 const AITRAP=[
   ['ollama','Free GPU (Ollama)','11434',[' [GPU] ','|~~~~~|',' 0.5w/s'],'stolen prompts','requests'],
   ['gateway','Bait AI key','8088',[' sk-proj ','[*****]=>',' /v1/ x '],'key uses','requests'],
@@ -1797,7 +1804,8 @@ const demo=()=>{
   if(location.hash==='#public'){PUBLIC=true;for(const id of ['unlockRow','demoBox','bossBox'])$(id).hidden=true;$('credit').hidden=false;$('stat').textContent='Demo of the public page'}
   const ag=m=>new Date(now-m*60000).toISOString();
   ARMED=[...DECOY,...AITRAP].map(x=>x[0]).filter(x=>!['galah','gopot','ftp'].includes(x)); // a server without the companions
-  DEC={mazePages:48210,ssh:{hits:1320,big:141,last:ag(2)},telnet:{hits:2210,big:388,last:ag(1)},mcp:{hits:9,big:9,last:ag(300)},maze:{hits:4821,big:0,last:ag(4)},
+  DEC={mazePages:48210,wallet:{hits:42,big:9,last:ag(25)},cloudkeys:{hits:31,big:12,last:ag(70)},aikeyfiles:{hits:58,big:21,last:ag(15)},gittokens:{hits:17,big:6,last:ag(180)},
+    envcfg:{hits:214,big:133,last:ag(5)},sshkeys:{hits:96,big:40,last:ag(12)},custdata:{hits:27,big:8,last:ag(400)},ssh:{hits:1320,big:141,last:ag(2)},telnet:{hits:2210,big:388,last:ag(1)},mcp:{hits:9,big:9,last:ag(300)},maze:{hits:4821,big:0,last:ag(4)},
     wp:{hits:960,big:860,last:ag(3)},ollama:{hits:410,big:37,last:ag(6)},vector:{hits:26,big:5,last:ag(200)},agentbait:{hits:61,big:23,last:ag(40)},gateway:{hits:19,big:7,last:ag(95)},canary:{hits:12,big:12,last:ag(1)},burner:{hits:388,big:388,extra:137,last:ag(1)},aiop:{hits:3,big:3,last:ag(16)},docker:{hits:1840,big:63,last:ag(3)},bait:{hits:44,big:44,last:ag(25)},es:{hits:310,big:12,last:ag(90)},eth:{hits:120,big:3,last:ag(700)},redis:{hits:540,big:61,last:ag(8)},weblogic:{hits:640,big:9,last:ag(35)},pulsar:{hits:88,big:2,last:ag(150)},btc:{hits:1302,big:14,last:ag(11)},galah:{hits:230,big:6,last:ag(42)},gopot:{hits:57,big:9,last:ag(70)},smtp:{hits:2841,big:163,last:ag(4)},pop3:{hits:912,big:118,last:ag(9)},imap:{hits:1404,big:201,last:ag(7)},ftp:{hits:376,big:41,last:ag(23)},adb:{hits:519,big:88,last:ag(13)}};
   const M=(ip,name,species,rarity,cc,country)=>({ip,name,species,rarity,cc,country});
   FAM=[{id:'a1',name:'Rusty Hydra',size:14,countries:6,first:ag(60*24*9),last:ag(3),
