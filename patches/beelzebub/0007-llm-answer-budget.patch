@@ -1,0 +1,89 @@
+diff --git a/internal/plugins/llm-integration.go b/internal/plugins/llm-integration.go
+index 85f6b7f..5334b42 100644
+--- a/internal/plugins/llm-integration.go
++++ b/internal/plugins/llm-integration.go
+@@ -72,9 +72,10 @@ type Response struct {
+ }
+ 
+ type Request struct {
+-	Model    string    `json:"model"`
+-	Messages []Message `json:"messages"`
+-	Stream   bool      `json:"stream"`
++	MaxTokens int       `json:"max_tokens,omitempty"`
++	Model     string    `json:"model"`
++	Messages  []Message `json:"messages"`
++	Stream    bool      `json:"stream"`
+ }
+ 
+ type Message struct {
+@@ -273,9 +274,10 @@ func (llmHoneypot *LLMHoneypot) openAICaller(messages []Message) (string, error)
+ 	var err error
+ 
+ 	requestJSON, err := json.Marshal(Request{
+-		Model:    llmHoneypot.Model,
+-		Messages: messages,
+-		Stream:   false,
++		Model:     llmHoneypot.Model,
++		Messages:  messages,
++		Stream:    false,
++		MaxTokens: shellMaxTokens,
+ 	})
+ 	if err != nil {
+ 		return "", err
+@@ -306,7 +308,24 @@ func (llmHoneypot *LLMHoneypot) openAICaller(messages []Message) (string, error)
+ 		return "", errors.New("no choices")
+ 	}
+ 
+-	return removeQuotes(response.Result().(*Response).Choices[0].Message.Content), nil
++	ch := response.Result().(*Response).Choices[0]
++	return tidyAnswer(removeQuotes(ch.Message.Content), ch.FinishReason), nil
++}
++
++// ATLAS//ICE: shellMaxTokens is the answer budget asked for explicitly, the
++// most deepseek-chat allows, so long listings (ps, /proc/cpuinfo) fit.
++const shellMaxTokens = 8192
++
++// tidyAnswer closes an answer the token limit cut ("length"): it ends on the
++// last whole line, as a real command's output would, instead of mid-word.
++func tidyAnswer(content, finish string) string {
++	if finish != "length" {
++		return content
++	}
++	if i := strings.LastIndex(content, "\n"); i >= 0 {
++		return content[:i+1]
++	}
++	return content + "\n"
+ }
+ 
+ func (llmHoneypot *LLMHoneypot) ollamaCaller(messages []Message) (string, error) {
+diff --git a/internal/plugins/llm_tidy_test.go b/internal/plugins/llm_tidy_test.go
+new file mode 100644
+index 0000000..d9726c5
+--- /dev/null
++++ b/internal/plugins/llm_tidy_test.go
+@@ -0,0 +1,25 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++package plugins
++
++import "testing"
++
++// An answer the token limit cut must end on a whole line, never mid-word.
++func TestTidyCutAnswer(t *testing.T) {
++	cut := "PID TTY TIME CMD\n    1 ?   00:00:12 systemd\n   35 ?   00:00:00 kwor"
++	if got := tidyAnswer(cut, "length"); got != "PID TTY TIME CMD\n    1 ?   00:00:12 systemd\n" {
++		t.Fatalf("cut answer: %q", got)
++	}
++	whole := "Linux backup-office 5.15.0-91-generic x86_64"
++	if got := tidyAnswer(whole, "stop"); got != whole {
++		t.Fatalf("whole answer changed: %q", got)
++	}
++	if got := tidyAnswer("no newline at all", "length"); got != "no newline at all\n" {
++		t.Fatalf("single cut line: %q", got)
++	}
++}
++
++func TestRequestCarriesMaxTokens(t *testing.T) {
++	if shellMaxTokens < 4096 {
++		t.Fatalf("token cap too low for long listings: %d", shellMaxTokens)
++	}
++}

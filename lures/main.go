@@ -424,7 +424,14 @@ func elastic(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p == "/" && r.Method == http.MethodGet:
 		L.put("es", ip, "probe", "GET /")
-		io.WriteString(w, `{"name":"backup-office-01","cluster_name":"office-cluster","cluster_uuid":"pW3q8Hk2TSq1bV9mZx7a1A","version":{"number":"7.10.2","build_flavor":"default","lucene_version":"8.7.0"},"tagline":"You Know, for Search"}`)
+		io.WriteString(w, `{"name":"`+MachineHostname+`","cluster_name":"office-cluster","cluster_uuid":"pW3q8Hk2TSq1bV9mZx7a1A","version":{"number":"7.10.2","build_flavor":"default","lucene_version":"8.7.0"},"tagline":"You Know, for Search"}`)
+	case strings.HasPrefix(p, "/_cat/nodes"):
+		L.put("es", ip, "probe", "nodes")
+		w.Header().Set("Content-Type", "text/plain")
+		io.WriteString(w, MachineLANIP+" 21 61 2 0.31 0.28 0.25 cdhilmrstw * "+MachineHostname+"\n")
+	case strings.HasPrefix(p, "/_nodes"):
+		L.put("es", ip, "probe", "nodes")
+		json.NewEncoder(w).Encode(esNodes())
 	case strings.HasPrefix(p, "/_cat/indices"):
 		L.put("es", ip, "list", "indices")
 		w.Header().Set("Content-Type", "text/plain")
@@ -444,6 +451,22 @@ func elastic(w http.ResponseWriter, r *http.Request) {
 		L.put("es", ip, "query", r.Method+" "+p)
 		io.WriteString(w, `{"took":3,"timed_out":false,"hits":{"total":{"value":48211,"relation":"eq"},"hits":[]}}`)
 	}
+}
+
+// esNodes is the one-node /_nodes answer, read from the machine profile.
+func esNodes() map[string]any {
+	node := map[string]any{
+		"name": MachineHostname, "host": MachineHostname, "ip": MachineLANIP,
+		"transport_address": MachineLANIP + ":9300", "version": "7.10.2", "build_flavor": "default",
+		"roles": []string{"data", "ingest", "master", "ml", "remote_cluster_client", "transform"},
+		"os": map[string]any{"name": "Linux", "pretty_name": MachineOS, "arch": "amd64", "version": MachineKernel,
+			"available_processors": MachineNCPU, "allocated_processors": MachineNCPU,
+			"mem": map[string]any{"total_in_bytes": int64(MachineMemKB) * 1024}},
+		"jvm": map[string]any{"version": "15.0.1", "vm_name": "OpenJDK 64-Bit Server VM",
+			"mem": map[string]any{"heap_max_in_bytes": int64(31) << 30}},
+	}
+	return map[string]any{"_nodes": map[string]int{"total": 1, "successful": 1, "failed": 0},
+		"cluster_name": "office-cluster", "nodes": map[string]any{"Qh3vX8sLTzK1fN0aYw2bDg": node}}
 }
 
 // ---------- Ethereum JSON-RPC ----------
