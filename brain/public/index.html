@@ -585,11 +585,24 @@ option{background:#0b0912;color:var(--ink)}
 .ask{max-width:min(440px,calc(100vw - 32px));padding:0;border:1px solid var(--c,var(--cy));background:var(--panel);color:var(--ink);box-shadow:0 0 44px color-mix(in srgb,var(--c,var(--cy)) 30%,#0000)}
 /* cut corners: corner-shape bevels the box itself, so the border and the glow
    run along the cut (clip-path only chopped them off). Elsewhere: square. */
+/* one motif everywhere: the bottom-right corner is cut at 45deg, in three sizes.
+   Small: buttons, chips, fields. Medium: cards, tiles, terminals. Large: panels
+   and windows. Browsers without corner-shape keep square boxes (and the old
+   clipped buttons). */
+:root{--cut-s:8px;--cut-m:14px;--cut-l:22px}
 @supports (corner-shape:bevel){
-  .ask{border-radius:0 0 18px 0;corner-shape:bevel}
-  .dosIn{border-radius:0 0 26px 0;corner-shape:bevel}
-  .globe{border-radius:0 24px 0 24px;corner-shape:bevel;overflow:hidden}
-  .k{border-radius:0 0 12px 0;corner-shape:bevel}
+  button,.dl,.tchip,.dflag,.livebadge,.chip,textarea,
+  .dacts select,.dacts input,.sets select,.sets input[type=text],.sets input[type=password],.sets input[type=number],
+  .logbar select,.logbar input{clip-path:none;border-radius:0 0 var(--cut-s) 0;corner-shape:bevel}
+  .k,.a,.next,.dc,.sp,.card,.slot,.fam,.wall .w,.dstats div,.dgrid section,.dabuse,.sets fieldset,
+  .loglist,.term,.toast,details.fold>summary,.u{border-radius:0 0 var(--cut-m) 0;corner-shape:bevel}
+  .box,.dosIn,.ask{border-radius:0 0 var(--cut-l) 0;corner-shape:bevel}
+  .globe{border-radius:0 0 var(--cut-l) 0;corner-shape:bevel;overflow:hidden}
+  /* the cut replaces the ASCII corner; the revealed frame hands over to a real
+     border so the cut edge gets its line too */
+  .box::after{content:none}
+  .rv.in .box{border-color:var(--line);transition:background-size .55s cubic-bezier(.6,0,.2,1),--edge .8s .7s,border-color .3s .55s}
+  .ltabs button,.tchip,.livebadge{--cut-s:5px} /* tiny labels: a smaller cut */
 }
 .ask::backdrop{background:#07060bcc;backdrop-filter:blur(3px)}
 .ask[open]{animation:askIn .16s ease-out}
