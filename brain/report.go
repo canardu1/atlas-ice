@@ -269,6 +269,22 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 		}
 	}
 
+	p("\n## AI infrastructure discovery\n")
+	if len(cur.AIProbes) == 0 {
+		p("No requests for MCP servers or LLM APIs.")
+	} else {
+		total := 0
+		for _, n := range cur.AIProbes {
+			total += n
+		}
+		p("%d requests from %d addresses looking for MCP servers and LLM APIs (/mcp, /sse, /v1/models, Ollama's /api…), answered by a decoy or not.\n", total, len(cur.AIProbeIPs))
+		p("| Request | Times |")
+		p("|---|---:|")
+		for _, x := range top(cur.AIProbes, 20) {
+			p("| %s | %d |", mdCell(x.K), x.N)
+		}
+	}
+
 	p("\n## AI attackers\n")
 	p("| Signal | This week | Previous |")
 	p("|---|---:|---:|")
