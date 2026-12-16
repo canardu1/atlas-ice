@@ -1,0 +1,45 @@
+package main
+
+import (
+	"os"
+	"strings"
+)
+
+// luresEnv reads LURES. The installer writes an empty LURES when no decoy is
+// wanted, so empty means "none"; only a missing LURES (a dev run) stays "".
+func luresEnv() string {
+	v, ok := os.LookupEnv("LURES")
+	if !ok {
+		return ""
+	}
+	if v = strings.TrimSpace(v); v == "" {
+		return "none"
+	}
+	return v
+}
+
+// armedTraps lists the dashboard tiles whose trap really runs on this server,
+// so the page can tell a silent trap from one that was never started. nil
+// means unknown (no LURES in the environment): the page then shows every tile.
+func armedTraps(c config) []string {
+	if c.Lures == "" {
+		return nil
+	}
+	out := []string{"ssh", "aiop"} // the shell is always there
+	for _, l := range strings.Split(strings.ToLower(c.Lures), ",") {
+		switch l = strings.TrimSpace(l); l {
+		case "", "none":
+		case "agentbait": // the AI baits live on the same web paths
+			out = append(out, l, "gateway", "canary", "burner")
+		default:
+			out = append(out, l)
+		}
+	}
+	if c.Galah != "" {
+		out = append(out, "galah")
+	}
+	if c.GoPot != "" {
+		out = append(out, "gopot")
+	}
+	return out
+}
