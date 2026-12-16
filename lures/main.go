@@ -918,6 +918,8 @@ func redisConn(c net.Conn) {
 	defer c.Close()
 	ip, _, _ := net.SplitHostPort(c.RemoteAddr().String())
 	br := bufio.NewReaderSize(c, 4096)
+	c.SetDeadline(time.Now().Add(5 * time.Minute))
+	ip = proxySource(br, ip) // the fake shell's redis-cli names its attacker
 	store := map[string]string{"backup:billing": "1", "session:admin": "a8f3c1", "invoices:last": "2024-Q2"}
 	conf := map[string]string{"dir": "/var/lib/redis", "dbfilename": "dump.rdb", "requirepass": "", "protected-mode": "no",
 		"bind": "", "port": "6379", "save": "3600 1 300 100 60 10000", "appendonly": "no", "maxmemory": "0", "daemonize": "no"}

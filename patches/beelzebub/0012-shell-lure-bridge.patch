@@ -1,0 +1,617 @@
+ATLAS//ICE: the fake shell reaches the real decoys on this machine
+
+Nearly every intruder lands in the fake shell, and from there a curl to
+localhost:9200 or a redis-cli got an invented answer. Now curl and wget to
+this machine (localhost, 127.x, its own name and addresses) on the port of
+an armed decoy, and redis-cli to its Redis, are passed to the ATLAS//ICE
+decoy listening on 127.0.0.1: the attacker meets the same Elasticsearch,
+wallet or Docker API it would find from outside, and the decoy records it
+under the attacker's address (X-Forwarded-For, or a PROXY v1 line for
+Redis). Only the ports in LURES are bridged and the address dialled is
+always 127.0.0.1, so nothing leaves the box.
+
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index 5c2b137..26db08d 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -1074,7 +1074,17 @@ unwrapped:
+ 		}
+ 		return "", true, "atlas-fakefs", true
+ 	case "wget", "curl", "fetch", "lwp-download", "tftp", "ftpget":
++		if o, ok, hit := fs.bridgeHTTP(base, args[1:]); hit { // a decoy on this machine (lurebridge.go)
++			fs.exact = true
++			return o, ok, "atlas-lure", true
++		}
+ 		return fs.download(base, args[1:], answer, seg)
++	case "redis-cli":
++		if o, ok, hit := fs.bridgeRedis(args[1:]); hit {
++			fs.exact = true
++			return o, ok, "atlas-lure", true
++		}
++		return "", true, "", false
+ 	case "cd":
+ 		return fs.cdCmd(args[1:])
+ 	case "pwd":
+diff --git a/internal/protocols/strategies/SSH/lurebridge.go b/internal/protocols/strategies/SSH/lurebridge.go
+new file mode 100644
+index 0000000..8a659b6
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/lurebridge.go
+@@ -0,0 +1,409 @@
++// ATLAS//ICE addition (2026-12-16), not part of upstream Beelzebub.
++//
++// The lure bridge: from inside the fake shell, `curl`/`wget` to this machine
++// (localhost, 127.x, its own addresses) on a decoy's port, and `redis-cli` to
++// its Redis, reach the real ATLAS//ICE decoys listening on 127.0.0.1, so the
++// attacker meets the same Elasticsearch, wallet or Docker API it would find
++// from outside, and the decoy logs it under the attacker's own address
++// (X-Forwarded-For for HTTP, a PROXY v1 line for Redis). Only the ports of
++// the decoys in LURES are bridged; the address dialled is always 127.0.0.1,
++// so nothing ever leaves the box.
++package SSH
++
++import (
++	"bufio"
++	"bytes"
++	"context"
++	"encoding/base64"
++	"errors"
++	"fmt"
++	"io"
++	"net"
++	"net/http"
++	"net/url"
++	"os"
++	"strconv"
++	"strings"
++	"syscall"
++	"time"
++)
++
++const (
++	bridgeTimeout = 8 * time.Second // the slow decoys drip: show what came by then
++	bridgeMax     = 64 << 10
++)
++
++// lurePorts maps a bridged port to its protocol ("http" or "redis"), from LURES
++// and the LURE_*_PORT settings the shell shares with the decoys.
++func lurePorts() map[string]string {
++	on := map[string]bool{}
++	for _, l := range strings.Split(os.Getenv("LURES"), ",") {
++		on[strings.TrimSpace(l)] = true
++	}
++	port := func(env, def string) string {
++		if v := strings.TrimSpace(os.Getenv(env)); v != "" {
++			return v
++		}
++		return def
++	}
++	out := map[string]string{}
++	if on["maze"] || on["wp"] || on["bait"] || on["agentbait"] {
++		out[port("LURE_HTTP_PORT", "8088")] = "http"
++	}
++	for _, l := range []struct{ id, env, def string }{
++		{"es", "LURE_ES_PORT", "9200"}, {"eth", "LURE_ETH_PORT", "8545"}, {"ollama", "LURE_OLLAMA_PORT", "11434"},
++		{"vector", "LURE_VECTOR_PORT", "6333"}, {"docker", "LURE_DOCKER_PORT", "2375"}, {"weblogic", "LURE_WEBLOGIC_PORT", "7001"},
++		{"pulsar", "LURE_PULSAR_PORT", "8080"}, {"btc", "LURE_BTC_PORT", "8332"},
++	} {
++		if on[l.id] {
++			out[port(l.env, l.def)] = "http"
++		}
++	}
++	if on["redis"] {
++		out[port("LURE_REDIS_PORT", "6379")] = "redis"
++	}
++	return out
++}
++
++// bridgeable: the decoys log the attacker, never the box itself.
++func (fs *fakeFS) bridgeable() bool { return net.ParseIP(fs.ip) != nil }
++
++// selfHost: the names this machine answers to.
++func selfHost(h string) bool {
++	h = strings.ToLower(strings.Trim(h, "[]"))
++	if h == "localhost" || h == "0.0.0.0" || h == "::1" || h == "::" || strings.HasPrefix(h, "127.") || strings.HasSuffix(h, ".localhost") {
++		return true
++	}
++	m := loadMachine()
++	for _, x := range []string{m.PublicIP, m.LanIP, m.Hostname, m.FQDN, m.ShortHost} {
++		if x != "" && h == strings.ToLower(x) {
++			return true
++		}
++	}
++	return false
++}
++
++// bridgeHTTP answers curl/wget aimed at a local decoy. hit=false: not ours.
++func (fs *fakeFS) bridgeHTTP(kind string, args []string) (out string, ok, hit bool) {
++	if (kind != "curl" && kind != "wget") || !fs.bridgeable() {
++		return "", false, false
++	}
++	var raw, method, data, user, outFile string
++	var hdrs []string
++	var quiet, incl, head, stdout bool
++	for i := 0; i < len(args); i++ {
++		a := args[i]
++		next := func() string {
++			if i+1 < len(args) {
++				i++
++				return args[i]
++			}
++			return ""
++		}
++		switch {
++		case a == "-X" || a == "--request" || a == "--method":
++			method = next()
++		case strings.HasPrefix(a, "--method="):
++			method = a[9:]
++		case a == "-d" || a == "--data" || a == "--data-raw" || a == "--data-binary" || a == "--data-ascii" || a == "--post-data" || a == "--body-data":
++			if data != "" {
++				data += "&"
++			}
++			data += next()
++		case strings.HasPrefix(a, "--post-data=") || strings.HasPrefix(a, "--body-data="):
++			data = a[strings.Index(a, "=")+1:]
++		case a == "-H" || a == "--header":
++			hdrs = append(hdrs, next())
++		case strings.HasPrefix(a, "--header="):
++			hdrs = append(hdrs, a[9:])
++		case a == "-u" || a == "--user":
++			user = next()
++		case a == "-o" || a == "--output" || (a == "-O" && kind == "wget") || a == "--output-document":
++			outFile = next()
++		case strings.HasPrefix(a, "-qO") && kind == "wget":
++			quiet = true
++			if outFile = a[3:]; outFile == "" {
++				outFile = next()
++			}
++		case a == "-O-":
++			outFile = "-"
++		case a == "-i" || a == "--include":
++			incl = true
++		case a == "-I" || a == "--head":
++			head = true
++		case a == "-A" || a == "--user-agent" || a == "-e" || a == "--referer" || a == "-m" || a == "--max-time" || a == "--connect-timeout" || a == "-t" || a == "--tries" || a == "-T" || a == "--timeout" || a == "-w" || a == "--write-out" || a == "-U":
++			next()
++		case strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--"):
++			for _, c := range a[1:] {
++				switch c {
++				case 'q', 's':
++					quiet = true
++				case 'i':
++					incl = true
++				case 'I':
++					head = true
++				}
++			}
++		case !strings.HasPrefix(a, "-") && raw == "":
++			raw = a
++		}
++	}
++	if raw == "" {
++		return "", false, false
++	}
++	if !strings.Contains(raw, "://") {
++		raw = "http://" + raw
++	}
++	u, err := url.Parse(raw)
++	if err != nil || u.Scheme != "http" || !selfHost(u.Hostname()) {
++		return "", false, false
++	}
++	port := u.Port()
++	if lurePorts()[port] != "http" {
++		return "", false, false
++	}
++	if method == "" {
++		switch {
++		case head:
++			method = "HEAD"
++		case data != "":
++			method = "POST"
++		default:
++			method = "GET"
++		}
++	}
++	ctx, cancel := context.WithTimeout(context.Background(), bridgeTimeout)
++	defer cancel()
++	target := *u
++	target.Host = "127.0.0.1:" + port
++	req, err := http.NewRequestWithContext(ctx, strings.ToUpper(method), target.String(), strings.NewReader(data))
++	if err != nil {
++		return "", false, false
++	}
++	req.Host = u.Host
++	ua := "curl/7.81.0"
++	if kind == "wget" {
++		ua = "Wget/1.21.2"
++	}
++	req.Header.Set("User-Agent", ua)
++	req.Header.Set("Accept", "*/*")
++	if data != "" {
++		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
++	}
++	for _, h := range hdrs {
++		if k, v, ok := strings.Cut(h, ":"); ok {
++			req.Header.Set(strings.TrimSpace(k), strings.TrimSpace(v))
++		}
++	}
++	if user == "" && u.User != nil {
++		user = u.User.String()
++		if p, ok := u.User.Password(); ok {
++			user = u.User.Username() + ":" + p
++		}
++	}
++	if user != "" {
++		req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(user)))
++	}
++	req.Header.Set("X-Forwarded-For", fs.ip)
++	resp, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
++	if err != nil {
++		if errors.Is(err, syscall.ECONNREFUSED) {
++			if kind == "wget" {
++				return fmt.Sprintf("Connecting to %s (%s)|127.0.0.1|:%s... failed: Connection refused.", u.Hostname(), u.Hostname(), port), false, true
++			}
++			return fmt.Sprintf("curl: (7) Failed to connect to %s port %s after 0 ms: Connection refused", u.Hostname(), port), false, true
++		}
++		if kind == "wget" {
++			return "", false, true
++		}
++		return fmt.Sprintf("curl: (28) Operation timed out after %d milliseconds with 0 bytes received", bridgeTimeout.Milliseconds()), false, true
++	}
++	defer resp.Body.Close()
++	var body bytes.Buffer
++	io.Copy(&body, io.LimitReader(resp.Body, bridgeMax)) // a slow decoy stops at the deadline: keep what came
++	var hb strings.Builder
++	if incl || head {
++		fmt.Fprintf(&hb, "HTTP/1.1 %s\r\n", resp.Status)
++		resp.Header.Write(&hb)
++		hb.WriteString("\r\n")
++	}
++	if kind == "curl" {
++		if outFile != "" && outFile != "-" {
++			fs.writeTarget(outFile, false, body.String())
++			if quiet {
++				return hb.String(), true, true
++			}
++			return hb.String() + fmt.Sprintf("  %% Total    %% Received %% Xferd  Average Speed   Time    Time     Time  Current\n                                 Dload  Upload   Total   Spent    Left  Speed\n100 %5d  100 %5d    0     0   %d      0 --:--:-- --:--:-- --:--:-- %d", body.Len(), body.Len(), body.Len()*4, body.Len()*4), true, true
++		}
++		return hb.String() + body.String(), true, true
++	}
++	// wget: to a file unless -O-
++	if outFile == "-" {
++		stdout = true
++	}
++	if stdout {
++		return body.String(), resp.StatusCode < 400, true
++	}
++	name := outFile
++	if name == "" {
++		name = "index.html"
++		if p := u.Path; p != "" && !strings.HasSuffix(p, "/") {
++			name = p[strings.LastIndex(p, "/")+1:]
++		}
++	}
++	now := time.Now().Format("2006-01-02 15:04:05")
++	log := fmt.Sprintf("--%s--  %s\nConnecting to %s (%s)|127.0.0.1|:%s... connected.\nHTTP request sent, awaiting response... %s\n", now, raw, u.Hostname(), u.Hostname(), port, resp.Status)
++	if resp.StatusCode >= 400 {
++		return log + fmt.Sprintf("%s ERROR %s.", now, resp.Status), false, true
++	}
++	fs.writeTarget(name, false, body.String())
++	if quiet {
++		return "", true, true
++	}
++	return log + fmt.Sprintf("Length: %d [%s]\nSaving to: '%s'\n\n%s 100%%[===================>] %d  --.-KB/s    in 0s\n\n%s (%d B/s) - '%s' saved [%d/%d]", body.Len(), resp.Header.Get("Content-Type"), name, name, body.Len(), now, body.Len()*8, name, body.Len(), body.Len()), true, true
++}
++
++// bridgeRedis answers `redis-cli [-h H] [-p P] [-a PASS] CMD ...` aimed at the
++// local Redis decoy. Without a command (interactive) it is not ours.
++func (fs *fakeFS) bridgeRedis(args []string) (out string, ok, hit bool) {
++	host, port, pass := "127.0.0.1", "6379", ""
++	var cmd []string
++	for i := 0; i < len(args); i++ {
++		a := args[i]
++		next := func() string {
++			if i+1 < len(args) {
++				i++
++				return args[i]
++			}
++			return ""
++		}
++		switch {
++		case len(cmd) > 0:
++			cmd = append(cmd, a)
++		case a == "-h":
++			host = next()
++		case a == "-p":
++			port = next()
++		case a == "-a" || a == "--pass":
++			pass = next()
++		case a == "-n" || a == "--user":
++			next()
++		case strings.HasPrefix(a, "-"):
++		default:
++			cmd = append(cmd, a)
++		}
++	}
++	if len(cmd) == 0 || !fs.bridgeable() || !selfHost(host) || lurePorts()[port] != "redis" {
++		return "", false, false
++	}
++	c, err := net.DialTimeout("tcp", "127.0.0.1:"+port, 2*time.Second)
++	if err != nil {
++		return fmt.Sprintf("Could not connect to Redis at %s:%s: Connection refused", host, port), false, true
++	}
++	defer c.Close()
++	c.SetDeadline(time.Now().Add(bridgeTimeout))
++	fam := "TCP4"
++	if strings.Contains(fs.ip, ":") {
++		fam = "TCP6"
++	}
++	var w strings.Builder
++	fmt.Fprintf(&w, "PROXY %s %s 127.0.0.1 0 %s\r\n", fam, fs.ip, port)
++	send := func(parts []string) {
++		fmt.Fprintf(&w, "*%d\r\n", len(parts))
++		for _, p := range parts {
++			fmt.Fprintf(&w, "$%d\r\n%s\r\n", len(p), p)
++		}
++	}
++	if pass != "" {
++		send([]string{"AUTH", pass})
++	}
++	send(cmd)
++	if _, err := io.WriteString(c, w.String()); err != nil {
++		return "Error: Connection reset by peer", false, true
++	}
++	br := bufio.NewReader(c)
++	var lines []string
++	if pass != "" {
++		if r, err := redisReply(br); err == nil && strings.HasPrefix(r, "(error)") {
++			lines = append(lines, r)
++		}
++		lines = append([]string{"Warning: Using a password with '-a' or '-u' option on the command line interface may not be safe."}, lines...)
++	}
++	r, err := redisReply(br)
++	if err != nil {
++		return strings.Join(append(lines, "Error: Server closed the connection"), "\n"), false, true
++	}
++	lines = append(lines, r)
++	return strings.Join(lines, "\n"), !strings.HasPrefix(r, "(error)"), true
++}
++
++// redisReply reads one RESP reply and prints it the way redis-cli does on a tty.
++func redisReply(br *bufio.Reader) (string, error) {
++	return redisReplyDepth(br, 0)
++}
++
++func redisReplyDepth(br *bufio.Reader, depth int) (string, error) {
++	line, err := br.ReadString('\n')
++	if err != nil {
++		return "", err
++	}
++	line = strings.TrimRight(line, "\r\n")
++	if line == "" {
++		return "", errors.New("empty reply")
++	}
++	switch line[0] {
++	case '+':
++		return line[1:], nil
++	case '-':
++		return "(error) " + line[1:], nil
++	case ':':
++		return "(integer) " + line[1:], nil
++	case '$':
++		n, err := strconv.Atoi(line[1:])
++		if err != nil {
++			return "", err
++		}
++		if n < 0 {
++			return "(nil)", nil
++		}
++		if n > bridgeMax {
++			return "", errors.New("reply too big")
++		}
++		b := make([]byte, n+2)
++		if _, err := io.ReadFull(br, b); err != nil {
++			return "", err
++		}
++		s := string(b[:n])
++		if strings.Contains(s, "\n") { // INFO and friends: printed raw
++			return s, nil
++		}
++		return strconv.Quote(s), nil
++	case '*':
++		n, err := strconv.Atoi(line[1:])
++		if err != nil {
++			return "", err
++		}
++		if n < 0 {
++			return "(nil)", nil
++		}
++		if n == 0 {
++			return "(empty array)", nil
++		}
++		if n > 1000 || depth > 3 {
++			return "", errors.New("reply too big")
++		}
++		var b strings.Builder
++		for i := 0; i < n; i++ {
++			item, err := redisReplyDepth(br, depth+1)
++			if err != nil {
++				return "", err
++			}
++			if i > 0 {
++				b.WriteString("\n")
++			}
++			fmt.Fprintf(&b, "%d) %s", i+1, item)
++		}
++		return b.String(), nil
++	}
++	return line, nil
++}
+diff --git a/internal/protocols/strategies/SSH/lurebridge_test.go b/internal/protocols/strategies/SSH/lurebridge_test.go
+new file mode 100644
+index 0000000..b0e7ced
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/lurebridge_test.go
+@@ -0,0 +1,162 @@
++// ATLAS//ICE addition (2026-12-16), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"bufio"
++	"io"
++	"net"
++	"net/http"
++	"net/http/httptest"
++	"strconv"
++	"strings"
++	"testing"
++)
++
++// fakeLure stands in for one HTTP decoy: it records what reached it.
++func fakeLure(t *testing.T, body string) (port string, got *http.Request, gotBody *string) {
++	t.Helper()
++	var req http.Request
++	var b string
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		req = *r
++		x, _ := io.ReadAll(r.Body)
++		b = string(x)
++		w.Header().Set("Content-Type", "application/json")
++		io.WriteString(w, body)
++	}))
++	t.Cleanup(srv.Close)
++	_, p, _ := net.SplitHostPort(srv.Listener.Addr().String())
++	return p, &req, &b
++}
++
++func TestBridgeCurlReachesTheLocalLure(t *testing.T) {
++	port, req, body := fakeLure(t, `{"cluster_name":"backup"}`)
++	t.Setenv("LURES", "es")
++	t.Setenv("LURE_ES_PORT", port)
++	fs := newFakeFS("root", "203.0.113.9")
++	outs := run(fs, `curl -s -X POST -H 'Content-Type: application/json' -d '{"q":1}' http://localhost:`+port+`/customers/_search`)
++	if outs[0] != `{"cluster_name":"backup"}` {
++		t.Fatalf("curl output: %q", outs[0])
++	}
++	if req.Method != "POST" || req.URL.Path != "/customers/_search" || *body != `{"q":1}` {
++		t.Fatalf("lure got %s %s %q", req.Method, req.URL.Path, *body)
++	}
++	if req.Header.Get("X-Forwarded-For") != "203.0.113.9" {
++		t.Fatalf("attacker address not passed on: %q", req.Header.Get("X-Forwarded-For"))
++	}
++}
++
++func TestBridgeWgetToFileKeepsTheRealBody(t *testing.T) {
++	port, _, _ := fakeLure(t, "AWS_SECRET=xyz\n")
++	t.Setenv("LURES", "bait")
++	t.Setenv("LURE_HTTP_PORT", port)
++	fs := newFakeFS("root", "203.0.113.9")
++	outs := run(fs, "cd /tmp && wget -q http://127.0.0.1:"+port+"/.env", "cat /tmp/.env")
++	if outs[1] != "AWS_SECRET=xyz\n" && outs[1] != "AWS_SECRET=xyz" {
++		t.Fatalf("saved file: %q", outs[1])
++	}
++}
++
++func TestBridgeLeavesOtherHostsAndPortsAlone(t *testing.T) {
++	port, req, _ := fakeLure(t, "hit")
++	t.Setenv("LURES", "es")
++	t.Setenv("LURE_ES_PORT", port)
++	fs := newFakeFS("root", "203.0.113.9")
++	run(fs, "curl -s http://example.com:"+port+"/", "curl -s http://localhost:1/")
++	if req.Method != "" {
++		t.Fatal("a non-local host or a port that is not a decoy reached the lure")
++	}
++}
++
++func TestBridgeOffWhenTheLureIsNotArmed(t *testing.T) {
++	port, req, _ := fakeLure(t, "hit")
++	t.Setenv("LURES", "redis") // es not armed
++	t.Setenv("LURE_ES_PORT", port)
++	fs := newFakeFS("root", "203.0.113.9")
++	run(fs, "curl -s http://localhost:"+port+"/")
++	if req.Method != "" {
++		t.Fatal("bridged to a decoy that is not armed")
++	}
++}
++
++func TestBridgeConnectionRefused(t *testing.T) {
++	ln, _ := net.Listen("tcp", "127.0.0.1:0")
++	_, port, _ := net.SplitHostPort(ln.Addr().String())
++	ln.Close() // nothing listens there now
++	t.Setenv("LURES", "es")
++	t.Setenv("LURE_ES_PORT", port)
++	fs := newFakeFS("root", "203.0.113.9")
++	outs := run(fs, "curl http://localhost:"+port+"/")
++	if !strings.Contains(outs[0], "Connection refused") {
++		t.Fatalf("got %q", outs[0])
++	}
++}
++
++func TestBridgeRedisCLI(t *testing.T) {
++	ln, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer ln.Close()
++	lines := make(chan []string, 1)
++	go func() {
++		c, err := ln.Accept()
++		if err != nil {
++			return
++		}
++		defer c.Close()
++		br := bufio.NewReader(c)
++		var got []string
++		proxy, _ := br.ReadString('\n')
++		got = append(got, strings.TrimSpace(proxy))
++		head, _ := br.ReadString('\n') // *N
++		n, _ := strconv.Atoi(strings.TrimSpace(head[1:]))
++		for i := 0; i < n; i++ {
++			br.ReadString('\n') // $len
++			a, _ := br.ReadString('\n')
++			got = append(got, strings.TrimSpace(a))
++		}
++		io.WriteString(c, "*2\r\n$14\r\nbackup:billing\r\n$13\r\nsession:admin\r\n")
++		lines <- got
++	}()
++	_, port, _ := net.SplitHostPort(ln.Addr().String())
++	t.Setenv("LURES", "redis")
++	t.Setenv("LURE_REDIS_PORT", port)
++	fs := newFakeFS("root", "203.0.113.9")
++	outs := run(fs, "redis-cli -h 127.0.0.1 -p "+port+" keys '*'")
++	got := <-lines
++	if got[0] != "PROXY TCP4 203.0.113.9 127.0.0.1 0 "+port || strings.Join(got[1:], " ") != "keys *" {
++		t.Fatalf("redis lure got %q", got)
++	}
++	if outs[0] != "1) \"backup:billing\"\n2) \"session:admin\"" {
++		t.Fatalf("redis-cli output: %q", outs[0])
++	}
++}
++
++func TestRedisReplyFormat(t *testing.T) {
++	for raw, want := range map[string]string{
++		"+OK\r\n":                  "OK",
++		"-ERR unknown command\r\n": "(error) ERR unknown command",
++		":3\r\n":                   "(integer) 3",
++		"$-1\r\n":                  "(nil)",
++		"$5\r\nhello\r\n":          `"hello"`,
++		"*0\r\n":                   "(empty array)",
++		"$11\r\n# Server\r\nx\r\n": "# Server\r\nx",
++	} {
++		got, err := redisReply(bufio.NewReader(strings.NewReader(raw)))
++		if err != nil || got != want {
++			t.Errorf("%q: got %q, %v; want %q", raw, got, err, want)
++		}
++	}
++}
++
++func TestBridgeNeedsTheAttackerAddress(t *testing.T) {
++	port, req, _ := fakeLure(t, "hit")
++	t.Setenv("LURES", "es")
++	t.Setenv("LURE_ES_PORT", port)
++	fs := newFakeFS("root", "")
++	run(fs, "curl -s http://localhost:"+port+"/")
++	if req.Method != "" {
++		t.Fatal("bridged without an attacker address: the decoy would log the box itself")
++	}
++}
