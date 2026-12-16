@@ -541,11 +541,18 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--yl);outline-
 </style>
 
 <style>
-/* The scrolling layer carries no backdrop-filter: on one element with overflow
-   scrolling, WebKit stops wheel and trackpad scrolling. The blur sits behind. */
-.dos{position:fixed;inset:0;z-index:20;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:24px 12px;box-sizing:border-box}
+/* The popup box itself scrolls, capped at the window height, with a scrollbar
+   that is always visible and can be dragged. The blur sits on a layer behind:
+   in WebKit an element that both scrolls and blurs stops wheel scrolling. */
+.dos{position:fixed;inset:0;z-index:20;overflow:hidden;padding:24px 12px;box-sizing:border-box}
 .dos::before{content:"";position:fixed;inset:0;z-index:-1;background:#07060bdd;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);pointer-events:none}
 .dosIn{max-width:980px;margin:0 auto;background:var(--panel);border:1px solid var(--r,var(--cy));box-shadow:0 0 40px color-mix(in srgb,var(--r,var(--cy)) 25%,#0000);padding:20px;position:relative}
+.dosIn{box-sizing:border-box;max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-gutter:stable}
+.dosIn::-webkit-scrollbar{width:12px}
+.dosIn::-webkit-scrollbar-track{background:#030207}
+.dosIn::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--r,var(--cy)) 55%,#0000);border:3px solid #030207;min-height:40px}
+.dosIn::-webkit-scrollbar-thumb:hover{background:var(--r,var(--cy))}
+@supports not selector(::-webkit-scrollbar){.dosIn{scrollbar-width:auto;scrollbar-color:color-mix(in srgb,var(--r,var(--cy)) 55%,#0000) #030207}}
 .dosIn .hd{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:start}
 .dosIn .hd pre{color:var(--r);font-size:13px}
 .dosIn h3{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.1}
@@ -633,7 +640,7 @@ option{background:#0b0912;color:var(--ink)}
 @media print{
   body>*:not(#dos){display:none!important}body::after{display:none}
   body{background:#fff;color:#000}
-  .dos{position:static;padding:0;overflow:visible}.dos::before{display:none}
+  .dos{position:static;padding:0;overflow:visible}.dos::before{display:none}.dosIn{max-height:none;overflow:visible}
   .dosIn{box-shadow:none;border:1px solid #000;background:#fff;color:#000}
   .dosIn *{color:#000!important;background:#fff!important;border-color:#999!important;max-height:none!important}
   .dosIn .x,.dacts,.more{display:none!important}
