@@ -77,8 +77,8 @@
   },
 
   "gpus": [
-    {"model": "NVIDIA A100-SXM4-80GB", "bus": "00000000:81:00.0", "uuid": "GPU-5f8e2b1c-93d4-4a7b-c812-9e0a54d21b03", "serial": "1647423011428", "vbios": "92.00.45.00.03", "mem_mb": 81920, "temp_c": 29, "power_w": "58.40", "power_cap_w": "400.00", "pcie_gen": "4", "pcie_width": "x16"},
-    {"model": "NVIDIA A100-SXM4-80GB", "bus": "00000000:C1:00.0", "uuid": "GPU-b02d7e51-40c8-49f1-a376-5c9d0f3e8a71", "serial": "1647423011379", "vbios": "92.00.45.00.03", "mem_mb": 81920, "temp_c": 28, "power_w": "61.22", "power_cap_w": "400.00", "pcie_gen": "4", "pcie_width": "x16"}
+    {"model": "NVIDIA A100 80GB PCIe", "bus": "00000000:81:00.0", "uuid": "GPU-5f8e2b1c-93d4-4a7b-c812-9e0a54d21b03", "serial": "1647423011428", "vbios": "92.00.45.00.03", "mem_mb": 81920, "temp_c": 29, "power_w": "58.40", "power_cap_w": "300.00", "pcie_gen": "4", "pcie_width": "x16"},
+    {"model": "NVIDIA A100 80GB PCIe", "bus": "00000000:C1:00.0", "uuid": "GPU-b02d7e51-40c8-49f1-a376-5c9d0f3e8a71", "serial": "1647423011379", "vbios": "92.00.45.00.03", "mem_mb": 81920, "temp_c": 28, "power_w": "61.22", "power_cap_w": "300.00", "pcie_gen": "4", "pcie_width": "x16"}
   ],
   "nvidia_driver": "535.129.03",
   "cuda": "12.2",

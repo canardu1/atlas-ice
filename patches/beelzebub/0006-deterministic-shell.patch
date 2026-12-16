@@ -2416,7 +2416,7 @@ index 0000000..8daec5d
 +			Threads:    2,
 +			CPUModel:   "Intel(R) Xeon(R) Gold 6326 CPU @ 2.90GHz",
 +			MemTotalKB: 264241152,
-+			GPUModels:  []string{"NVIDIA A100-SXM4-80GB"},
++			GPUModels:  []string{"NVIDIA A100 80GB PCIe"},
 +		}
 +		path := strings.TrimSpace(os.Getenv("ATLAS_MACHINE_JSON"))
 +		if path == "" {
