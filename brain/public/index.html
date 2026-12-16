@@ -124,7 +124,7 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .kstrip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 @media(max-width:600px){.kstrip{grid-template-columns:repeat(auto-fit,minmax(105px,1fr))}}
 @media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}.panel .term{flex:none;height:clamp(260px,55vh,440px)}}
-.globe{position:relative;height:clamp(360px,62vh,620px);background:radial-gradient(circle at 50% 50%,#18f0ff14,#0000 60%);border:1px solid var(--line);clip-path:polygon(0 0,calc(100% - 22px) 0,100% 22px,100% 100%,22px 100%,0 calc(100% - 22px))}
+.globe{position:relative;height:clamp(360px,62vh,620px);background:radial-gradient(circle at 50% 50%,#18f0ff14,#0000 60%);border:1px solid var(--line)}
 .globe canvas{display:block;width:100%;height:100%}
 .globe .tag{position:absolute;left:14px;top:12px;font-size:13px;color:var(--dim)}
 .globe .tag strong{color:var(--yl);font-weight:600}
@@ -582,7 +582,15 @@ option{background:#0b0912;color:var(--ink)}
   .dacts option::checkmark,.sets option::checkmark,.logbar option::checkmark{color:var(--cy)}
 }
 /* the confirm window, in place of the browser's */
-.ask{max-width:min(440px,calc(100vw - 32px));padding:0;border:1px solid var(--c,var(--cy));background:var(--panel);color:var(--ink);box-shadow:0 0 44px color-mix(in srgb,var(--c,var(--cy)) 30%,#0000);clip-path:polygon(0 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%)}
+.ask{max-width:min(440px,calc(100vw - 32px));padding:0;border:1px solid var(--c,var(--cy));background:var(--panel);color:var(--ink);box-shadow:0 0 44px color-mix(in srgb,var(--c,var(--cy)) 30%,#0000)}
+/* cut corners: corner-shape bevels the box itself, so the border and the glow
+   run along the cut (clip-path only chopped them off). Elsewhere: square. */
+@supports (corner-shape:bevel){
+  .ask{border-radius:0 0 18px 0;corner-shape:bevel}
+  .dosIn{border-radius:0 0 26px 0;corner-shape:bevel}
+  .globe{border-radius:0 24px 0 24px;corner-shape:bevel;overflow:hidden}
+  .k{border-radius:0 0 12px 0;corner-shape:bevel}
+}
 .ask::backdrop{background:#07060bcc;backdrop-filter:blur(3px)}
 .ask[open]{animation:askIn .16s ease-out}
 @keyframes askIn{from{opacity:0;transform:translateY(6px) scale(.98)}}
