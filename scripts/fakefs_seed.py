@@ -11,7 +11,11 @@ import hashlib
 import json
 import os
 import socket
+import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import btc_walletdat  # noqa: E402
 
 DAY = 86400
 
@@ -117,6 +121,13 @@ def wallet_files():
             lines.append("old one, before the reinstall: " + passes[1])
         lines.append("bitcoin core wallet.dat: same as electrum")
         files["/root/wallet_password.txt"] = ("\n".join(lines) + "\n", 388 * DAY)
+        # the real thing: an encrypted Core wallet whose passphrase is none of
+        # the above (written nowhere), so a thief cracks it for ever
+        try:
+            raw, _ = btc_walletdat.build(("|".join([seed_words] + passes) + "|wallet.dat").encode())
+            files["/root/.bitcoin/wallet.dat"] = (raw, 396 * DAY)
+        except (OSError, subprocess.CalledProcessError, RuntimeError):
+            pass  # no openssl: the shell keeps its built-in placeholder
     if seed_words:
         words = seed_words.split()
         rows = [" ".join(f"{i + 1:>2}. {w:<10}" for i, w in list(enumerate(words))[r:r + 4]).rstrip() for r in range(0, len(words), 4)]
@@ -124,6 +135,12 @@ def wallet_files():
             "Electrum wallet backup - written down 2023-11-04\nDO NOT LOSE. Seed type: BIP39, native segwit (m/84'/0'/0')\n\n"
             + "\n".join(rows) + "\n\none line, for pasting into the restore window:\n" + " ".join(words) + "\n", 405 * DAY)
     return files
+
+
+def entry(d, age):
+    if isinstance(d, bytes):  # binary: base64 in the seed, real bytes in the shell
+        return {"b64": base64.b64encode(d).decode(), "bin": True, "size": len(d), "age": age}
+    return {"data": d, "size": len(d.encode()), "age": age}
 
 
 def seed():
@@ -141,7 +158,7 @@ def seed():
     return {
         "dirs": ["/srv/app", "/root/.config", "/root/.config/litellm", "/root/.aws", "/root/.electrum", "/root/.electrum/wallets",
                  "/root/Documents"],
-        "files": {p: {"data": d, "size": len(d.encode()), "age": age} for p, (d, age) in files.items()},
+        "files": {p: entry(d, age) for p, (d, age) in files.items()},
     }
 
 

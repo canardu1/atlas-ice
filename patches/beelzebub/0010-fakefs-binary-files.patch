@@ -1,0 +1,262 @@
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index 3bc5ae8..5c2b137 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -18,7 +18,11 @@
+ package SSH
+ 
+ import (
++	"crypto/md5"
++	"crypto/sha1"
+ 	"crypto/sha256"
++	"crypto/sha512"
++	"encoding/base64"
+ 	"encoding/hex"
+ 	"encoding/json"
+ 	"fmt"
+@@ -126,6 +130,7 @@ type seedF struct {
+ 	Bin  bool   `json:"bin"`
+ 	Size int64  `json:"size"`
+ 	Data string `json:"data"`
++	B64  string `json:"b64"` // binary content (ATLAS//ICE: the bait wallet.dat), base64
+ 	Age  int64  `json:"age"` // seconds ago for mtime; 0 = now
+ }
+ 
+@@ -243,6 +248,11 @@ func newFakeFS(user, ip string) *fakeFS {
+ 		if sf.Age == 0 {
+ 			mt = now
+ 		}
++		if sf.B64 != "" {
++			if raw, err := base64.StdEncoding.DecodeString(sf.B64); err == nil {
++				sf.Data, sf.Bin, sf.Size = string(raw), true, int64(len(raw))
++			}
++		}
+ 		fs.ents[cleanPath(name)] = &fakeEnt{dir: sf.Dir, exec: sf.Exec, bin: sf.Bin, size: sf.Size, data: sf.Data, mt: mt}
+ 	}
+ 	for _, d := range dirs {
+@@ -1160,8 +1170,9 @@ unwrapped:
+ 		return strconv.Itoa(machine.Cores), true, "atlas-fakefs", true
+ 	case "hostname":
+ 		return fs.hostnameCmd(args[1:])
+-	case "base64", "openssl", "xxd", "od":
+-		// base64 -d without args: stdin decode; with a file arg print contents
++	case "base64":
++		return fs.base64Cmd(args[1:])
++	case "openssl", "xxd", "od":
+ 		return "", true, "", false
+ 	case "vi", "vim", "nano", "emacs", "ed", "view":
+ 		return "", true, "atlas-fakefs", true // opens an editor nobody sees
+@@ -1350,6 +1361,14 @@ func (fs *fakeFS) catOne(p string) (string, bool) {
+ }
+ 
+ func (fs *fakeFS) readCmd(cmd string, args []string) (string, bool, string, bool) {
++	// cat of one file we hold the real bytes of (the bait wallet.dat): the
++	// bytes, untouched, so `cat f | base64` carries it out whole
++	if cmd == "cat" && len(args) == 1 && !strings.HasPrefix(args[0], "-") {
++		if e := fs.ents[fs.resolve(args[0])]; e != nil && e.bin && e.data != "" && int64(len(e.data)) == e.size {
++			fs.exact = true
++			return e.data, true, "atlas-fakefs", true
++		}
++	}
+ 	n := 10
+ 	nbytes := -1
+ 	var files []string
+@@ -2084,13 +2103,29 @@ func (fs *fakeFS) sumCmd(cmd string, args []string) (string, bool, string, bool)
+ 		}
+ 		var h string
+ 		body := rp + "|" + strconv.FormatInt(e.size, 10)
+-		switch cmd {
+-		case "md5sum":
++		real := e.data != "" && int64(len(e.data)) == e.size
++		switch {
++		case real && cmd == "md5sum":
++			s := md5.Sum([]byte(e.data))
++			h = hex.EncodeToString(s[:])
++		case real && cmd == "sha1sum":
++			s := sha1.Sum([]byte(e.data))
++			h = hex.EncodeToString(s[:])
++		case real && cmd == "sha256sum":
++			s := sha256.Sum256([]byte(e.data))
++			h = hex.EncodeToString(s[:])
++		case real && cmd == "sha512sum":
++			s := sha512.Sum512([]byte(e.data))
++			h = hex.EncodeToString(s[:])
++		}
++		switch {
++		case h != "":
++		case cmd == "md5sum":
+ 			s := sha256.Sum256([]byte("md5" + body))
+ 			h = hex.EncodeToString(s[:16])
+-		case "sha1sum":
++		case cmd == "sha1sum":
+ 			h = hex.EncodeToString(sum20("sha1" + body))
+-		case "sha256sum", "sum", "cksum", "b2sum":
++		case cmd == "sha256sum" || cmd == "sum" || cmd == "cksum" || cmd == "b2sum":
+ 			s := sha256.Sum256([]byte("sha256" + body))
+ 			h = hex.EncodeToString(s[:])
+ 		default:
+@@ -3346,3 +3381,59 @@ func stdinFilter(base string, args []string) bool {
+ 	}
+ 	return false
+ }
++
++// base64Cmd encodes files the fake disk holds, wrapping like coreutils
++// (76 columns, -w N / -w0 / --wrap=N). Decoding and stdin stay with the
++// pipeline filter; unknown paths fall through.
++func (fs *fakeFS) base64Cmd(args []string) (string, bool, string, bool) {
++	wrap := 76
++	var files []string
++	for i := 0; i < len(args); i++ {
++		a := args[i]
++		switch {
++		case a == "-d" || a == "-D" || a == "--decode" || a == "-i" || a == "--ignore-garbage":
++			return "", true, "", false
++		case a == "-w" && i+1 < len(args):
++			wrap, _ = strconv.Atoi(args[i+1])
++			i++
++		case strings.HasPrefix(a, "-w"):
++			wrap, _ = strconv.Atoi(a[2:])
++		case strings.HasPrefix(a, "--wrap="):
++			wrap, _ = strconv.Atoi(strings.TrimPrefix(a, "--wrap="))
++		case strings.HasPrefix(a, "-") && a != "-":
++		default:
++			files = append(files, a)
++		}
++	}
++	if len(files) != 1 || files[0] == "-" {
++		return "", true, "", false
++	}
++	e := fs.ents[fs.resolve(files[0])]
++	if e == nil {
++		if fs.fsZone(fs.resolve(files[0])) {
++			return "base64: " + files[0] + ": No such file or directory", false, "atlas-fakefs", true
++		}
++		return "", true, "", false
++	}
++	if e.dir {
++		return "base64: read error: Is a directory", false, "atlas-fakefs", true
++	}
++	data := e.data
++	if data == "" && e.bin {
++		data = "\x7fELF" + gibberish(fs.resolve(files[0]), 160)
++	}
++	return wrapB64(base64.StdEncoding.EncodeToString([]byte(data)), wrap), true, "atlas-fakefs", true
++}
++
++func wrapB64(enc string, wrap int) string {
++	if wrap <= 0 || enc == "" {
++		return enc
++	}
++	var b strings.Builder
++	for len(enc) > wrap {
++		b.WriteString(enc[:wrap] + "\n")
++		enc = enc[wrap:]
++	}
++	b.WriteString(enc)
++	return b.String()
++}
+diff --git a/internal/protocols/strategies/SSH/fakefs_binary_test.go b/internal/protocols/strategies/SSH/fakefs_binary_test.go
+new file mode 100644
+index 0000000..5feeaef
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_binary_test.go
+@@ -0,0 +1,66 @@
++// ATLAS//ICE addition (2026-12-16), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"crypto/md5"
++	"crypto/sha256"
++	"encoding/base64"
++	"encoding/hex"
++	"os"
++	"path/filepath"
++	"strconv"
++	"strings"
++	"testing"
++)
++
++// The seed can carry real bytes (base64 in the JSON): the bait wallet.dat is a
++// genuine Bitcoin Core wallet, and every way a thief moves it out must give
++// the same bytes back.
++func walletFS(t *testing.T, raw []byte) *fakeFS {
++	t.Helper()
++	p := filepath.Join(t.TempDir(), "seed.json")
++	b64 := base64.StdEncoding.EncodeToString(raw)
++	os.WriteFile(p, []byte(`{"files":{"/root/.bitcoin/wallet.dat":{"b64":"`+b64+`","bin":true,"size":`+itoa(len(raw))+`,"age":9000}}}`), 0o600)
++	t.Setenv("ATLAS_FAKEFS_SEED", p)
++	return newFakeFS("root", "")
++}
++
++func itoa(n int) string { return strconv.Itoa(n) }
++
++func TestSeededBinaryLeavesByteExact(t *testing.T) {
++	raw := []byte("SQLite format 3\x00\x10\x00\x01\x01\x00@  \x00\x00\x00\x02\n\x00\xff\xfe" + strings.Repeat("\x00", 40) + "end\n")
++	fs := walletFS(t, raw)
++	ans := func(c string) (string, string) { return "<AI:" + c + ">", "ai" }
++	dec := func(s string) []byte {
++		b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(strings.TrimSpace(s), "\n", ""))
++		if err != nil {
++			t.Fatalf("not base64: %q", s)
++		}
++		return b
++	}
++	for _, c := range []string{"base64 /root/.bitcoin/wallet.dat", "base64 -w0 ~/.bitcoin/wallet.dat", "cat /root/.bitcoin/wallet.dat | base64 -w 0"} {
++		out, _ := fs.exec(c, ans)
++		if got := dec(out); string(got) != string(raw) {
++			t.Fatalf("%s: %d bytes back, want %d", c, len(got), len(raw))
++		}
++	}
++	// default base64 wraps at 76 like coreutils
++	out, _ := fs.exec("base64 /root/.bitcoin/wallet.dat", ans)
++	if l := strings.Split(out, "\n")[0]; len(l) != 76 {
++		t.Fatalf("first line %d chars, want 76", len(l))
++	}
++	if out, _ := fs.exec("cat /root/.bitcoin/wallet.dat | base64", ans); len(strings.Split(out, "\n")[0]) != 76 {
++		t.Fatalf("piped base64 wraps at 76 too: %q", out)
++	}
++	s := sha256.Sum256(raw)
++	if out, _ := fs.exec("sha256sum /root/.bitcoin/wallet.dat", ans); !strings.HasPrefix(out, hex.EncodeToString(s[:])+"  /root/.bitcoin/wallet.dat") {
++		t.Fatalf("sha256sum: %q", out)
++	}
++	m := md5.Sum(raw)
++	if out, _ := fs.exec("md5sum ~/.bitcoin/wallet.dat", ans); !strings.HasPrefix(out, hex.EncodeToString(m[:])) {
++		t.Fatalf("md5sum: %q", out)
++	}
++	if out, _ := fs.exec("ls -l /root/.bitcoin/wallet.dat", ans); !strings.Contains(out, " "+itoa(len(raw))+" ") {
++		t.Fatalf("ls size: %q", out)
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/pipex.go b/internal/protocols/strategies/SSH/pipex.go
+index 33c067f..60bf2cf 100644
+--- a/internal/protocols/strategies/SSH/pipex.go
++++ b/internal/protocols/strategies/SSH/pipex.go
+@@ -171,9 +171,17 @@ unwrapped:
+ 		return in, 0, true
+ 	case "base64":
+ 		decode := false
+-		for _, a := range tk[1:] {
+-			if a == "-d" || a == "-D" || a == "--decode" {
++		wrap := 76
++		for i, a := range tk[1:] {
++			switch {
++			case a == "-d" || a == "-D" || a == "--decode":
+ 				decode = true
++			case a == "-w" && i+2 < len(tk):
++				wrap, _ = strconv.Atoi(tk[i+2])
++			case strings.HasPrefix(a, "-w") && len(a) > 2:
++				wrap, _ = strconv.Atoi(a[2:])
++			case strings.HasPrefix(a, "--wrap="):
++				wrap, _ = strconv.Atoi(strings.TrimPrefix(a, "--wrap="))
+ 			}
+ 		}
+ 		if decode {
+@@ -182,7 +190,7 @@ unwrapped:
+ 			}
+ 			return "", 0, true
+ 		}
+-		return base64.StdEncoding.EncodeToString([]byte(in)) + "\n", 0, true
++		return wrapB64(base64.StdEncoding.EncodeToString([]byte(in)), wrap) + "\n", 0, true
+ 	case "rev":
+ 		var ls []string
+ 		for _, l := range inLines(in) {

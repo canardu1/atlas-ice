@@ -1,4 +1,4 @@
-import hashlib, json, os, re, subprocess, sys, tempfile, unittest
+import base64, hashlib, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -51,6 +51,18 @@ class WalletFilesTest(FakeFSSeedTest):
         a = self.run_seed(env)["files"]["/root/.electrum/wallets/default_wallet"]["data"]
         b = self.run_seed(env)["files"]["/root/.electrum/wallets/default_wallet"]["data"]
         self.assertEqual(a, b)
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_wallet_dat_is_a_real_encrypted_core_wallet(self):
+        env = {"BAIT_AI_KEY": "k", "BTC_SEED_WORDS": self.SEED, "BTC_WALLET_PASS": "Bk0ff1ce-x1y2z3w4,Summer2023!"}
+        w = self.run_seed(env)["files"]["/root/.bitcoin/wallet.dat"]
+        raw = base64.b64decode(w["b64"])
+        self.assertTrue(raw.startswith(b"SQLite format 3\x00"))
+        self.assertTrue(w["bin"])
+        self.assertEqual(w["size"], len(raw))
+        self.assertNotIn("data", w)
+        self.assertNotIn(b"Bk0ff1ce", raw)
+        self.assertEqual(self.run_seed(env)["files"]["/root/.bitcoin/wallet.dat"]["b64"], w["b64"], "same file on every upgrade")
 
     def test_no_seed_no_seed_file(self):
         f = self.run_seed({"BAIT_AI_KEY": "k", "BTC_SEED_WORDS": "", "BTC_WALLET_PASS": "p1"})["files"]
