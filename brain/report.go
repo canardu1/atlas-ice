@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -85,15 +86,6 @@ func delta(cur, prev float64, hasPrev bool) string {
 		return "—"
 	}
 	return fmt.Sprintf("%+.0f%%", (cur-prev)/prev*100)
-}
-
-func median(xs []float64) float64 {
-	if len(xs) == 0 {
-		return 0
-	}
-	s := append([]float64(nil), xs...)
-	sort.Float64s(s)
-	return s[len(s)/2]
 }
 
 func (w *Week) decoyHits() int {
@@ -195,7 +187,9 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 	for i, n := range cur.SessionCmds {
 		cmds[i] = float64(n)
 	}
-	p("%d sessions · median length %s · median %.0f commands per session", cur.Sessions, fmtDur(median(cur.SessionSecs)), median(cmds))
+	p("%d sessions\n", cur.Sessions)
+	p("- Session length: median %s · p95 %s · max %s", fmtSecs(percentile(cur.SessionSecs, 50)), fmtSecs(percentile(cur.SessionSecs, 95)), fmtSecs(percentile(cur.SessionSecs, 100)))
+	p("- Commands per session: median %.0f · p95 %.0f · max %.0f", percentile(cmds, 50), percentile(cmds, 95), percentile(cmds, 100))
 	p("\nLast command before leaving:\n")
 	p("| Command | Sessions |")
 	p("|---|---:|")
@@ -417,4 +411,28 @@ func (b *brain) weeklyRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) htt
 		}
 		md(w, body)
 	}))
+}
+
+// percentile is the nearest-rank p-th percentile of xs (xs is not changed).
+func percentile(xs []float64, p float64) float64 {
+	if len(xs) == 0 {
+		return 0
+	}
+	s := append([]float64(nil), xs...)
+	sort.Float64s(s)
+	i := int(math.Ceil(p/100*float64(len(s)))) - 1
+	return s[max(0, min(i, len(s)-1))]
+}
+
+// fmtSecs writes a session length in seconds, with minutes or hours beside
+// the long ones: most bot sessions last a few seconds.
+func fmtSecs(s float64) string {
+	out := fmt.Sprintf("%.0f s", s)
+	if s < 10 {
+		out = fmt.Sprintf("%.1f s", s)
+	}
+	if s >= 120 {
+		out += " (" + fmtDur(s) + ")"
+	}
+	return out
 }
