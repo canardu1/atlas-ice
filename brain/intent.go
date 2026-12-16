@@ -23,6 +23,9 @@ var intents = []intentDef{
 	{"botnet", "Botnet", speciesByID("botnet").Re},
 	{"tracks", "Covering tracks", speciesByID("eraser").Re},
 	{"recon", "Reconnaissance", regexp.MustCompile(`(?i)^\s*(uname|id|whoami|nproc|free|lscpu|uptime|w|hostname|ifconfig|ip\s+a|df|ps|top|lsb_release)\b|/proc/(cpuinfo|meminfo|version|uptime|loadavg)|/etc/(os-release|debian_version|issue)\b|/sys/class/dmi|osrelease`)},
+	// looking for a honeypot before doing anything: known honeypot names and install
+	// paths, and the default homes of Cowrie's fake filesystem (richard, phil)
+	{"hpcheck", "Checking for a honeypot", regexp.MustCompile(`(?i)\b(cowrie|kippo|dionaea|honeypots?|honeyd|honeytrap|beelzebub|sshesame|opencanary|glastopf|conpot|heralding|kojoney)\b|/home/(richard|phil)\b`)},
 }
 
 // intentsIn lists the goals one command shows.
