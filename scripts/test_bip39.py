@@ -41,7 +41,17 @@ class Bip39Test(unittest.TestCase):
         with self.assertRaises(ValueError):
             bip39.load(p)
 
-    @unittest.skipUnless(os.path.exists(REAL), "BIP39 English list not vendored")
+    def test_vendored_list_is_the_official_one(self):
+        with open(REAL, "rb") as f:
+            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda")
+
+    def test_installer_seed_is_a_valid_mnemonic(self):
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "bip39.py"), REAL], capture_output=True, text=True, check=True)
+        words = r.stdout.split()
+        wl = bip39.load(REAL)
+        self.assertEqual(len(words), 24)
+        self.assertTrue(checksum_ok(words, wl))
+
     def test_known_vector(self):
         # BIP39 test vector: all-zero 256-bit entropy
         wl = bip39.load(REAL)
