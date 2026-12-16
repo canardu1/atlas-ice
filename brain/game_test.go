@@ -183,6 +183,9 @@ func TestAIProbesCount(t *testing.T) {
 func TestGapIPsThrottled(t *testing.T) {
 	b := testBrain(t)
 	netAt(b, "102.0.0.0", "102.0.0.255", "SC")
+	for _, ip := range []string{"102.0.0.1", "102.0.0.2", "102.0.0.3"} {
+		b.profile(ip)
+	}
 	b.geo["102.0.0.1"] = Geo{CC: "FR", Name: "France"}
 	b.geo["102.0.0.2"] = Geo{CC: "FR", Name: "France"}
 	b.checkAchievements()
@@ -199,5 +202,19 @@ func TestGapIPsThrottled(t *testing.T) {
 	b.checkAchievements()
 	if g.gapIPs != 3 {
 		t.Fatalf("after 11 minutes: %d", g.gapIPs)
+	}
+}
+
+// Only attackers with a profile are compared: b.geo keeps every IP ever seen
+// and is never pruned, and the comparison runs with the brain locked.
+func TestGapIPsOnlyProfiled(t *testing.T) {
+	b := testBrain(t)
+	netAt(b, "102.0.0.0", "102.0.0.255", "SC")
+	b.profile("102.0.0.1")
+	b.geo["102.0.0.1"] = Geo{CC: "FR", Name: "France"}
+	b.geo["102.0.0.2"] = Geo{CC: "FR", Name: "France"} // seen once, no profile
+	b.checkAchievements()
+	if got := b.game().gapIPs; got != 1 {
+		t.Fatalf("gapIPs = %d, want 1", got)
 	}
 }

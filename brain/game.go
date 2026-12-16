@@ -337,9 +337,13 @@ func (b *brain) checkAchievements() {
 	g := b.game()
 	g.speciesFound = len(b.S.Species)
 	if time.Since(g.gapAt) >= 10*time.Minute {
-		ips := make(map[string]bool, len(b.geo))
-		for ip := range b.geo {
-			ips[ip] = true
+		// only attackers with a profile (at most a few hundred): b.geo keeps
+		// every IP ever seen, and this runs with the brain locked
+		ips := make(map[string]bool, len(b.S.Profiles))
+		for ip := range b.S.Profiles {
+			if _, ok := b.geo[ip]; ok {
+				ips[ip] = true
+			}
 		}
 		g.gapIPs = 0
 		for _, c := range b.countryGaps(ips) {
