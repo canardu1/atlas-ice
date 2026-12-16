@@ -374,7 +374,7 @@ func webLures(on map[string]bool) http.Handler {
 			if strings.HasSuffix(p, ".dat") {
 				w.Header().Set("Content-Type", "application/octet-stream")
 			} else {
-				w.Header().Set("Content-Type", "text/plain")
+				w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
 			}
 			io.WriteString(w, body)
 		case on["wp"] && (p == "/wp-login.php" || p == "/xmlrpc.php"):
@@ -446,17 +446,27 @@ func elastic(w http.ResponseWriter, r *http.Request) {
 	case p == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
 		L.put("es", ip, "probe", "GET /")
 		io.WriteString(w, `{"name":"`+MachineHostname+`","cluster_name":"office-cluster","cluster_uuid":"pW3q8Hk2TSq1bV9mZx7a1A","version":{"number":"7.10.2","build_flavor":"default","lucene_version":"8.7.0"},"tagline":"You Know, for Search"}`)
+	case p == "/_cluster/health" || strings.HasPrefix(p, "/_cluster/health/"):
+		L.put("es", ip, "probe", "health")
+		code, body := esHealth(r, strings.Trim(strings.TrimPrefix(p, "/_cluster/health"), "/"))
+		w.WriteHeader(code)
+		io.WriteString(w, body)
+	case strings.HasPrefix(p, "/_cat/health"):
+		L.put("es", ip, "probe", "health")
+		w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
+		_, verbose := r.URL.Query()["v"]
+		io.WriteString(w, esCatHealth(verbose))
 	case strings.HasPrefix(p, "/_cat/nodes"):
 		L.put("es", ip, "probe", "nodes")
-		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
 		io.WriteString(w, MachineLANIP+" 21 61 2 0.31 0.28 0.25 cdhilmrstw * "+MachineHostname+"\n")
 	case strings.HasPrefix(p, "/_nodes"):
 		L.put("es", ip, "probe", "nodes")
 		json.NewEncoder(w).Encode(esNodes())
 	case strings.HasPrefix(p, "/_cat/indices"):
 		L.put("es", ip, "list", "indices")
-		w.Header().Set("Content-Type", "text/plain")
-		io.WriteString(w, "green open customers  9Xk2 1 1  48211 0  31.2mb 15.6mb\ngreen open invoices   aQ7d 1 1 210430 0 190.4mb 95.2mb\ngreen open payments  Lm3s 1 1  91233 0  60.1mb 30.0mb\n")
+		w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
+		io.WriteString(w, "yellow open customers  9Xk2 1 1  48211 0  31.2mb 15.6mb\nyellow open invoices   aQ7d 1 1 210430 0 190.4mb 95.2mb\nyellow open payments  Lm3s 1 1  91233 0  60.1mb 30.0mb\n")
 	case r.Method == http.MethodDelete:
 		L.put("es", ip, "delete", p)
 		io.WriteString(w, `{"acknowledged":true}`)
@@ -477,6 +487,13 @@ func elastic(w http.ResponseWriter, r *http.Request) {
 }
 
 var esIndices = []string{"customers", "invoices", "payments"}
+
+// esNow is the clock of _cat/health; esHealthWait is how long a health
+// request on a missing index waits before timing out (ES default: 30s).
+var (
+	esNow        = time.Now
+	esHealthWait = 30 * time.Second
+)
 
 // esRead answers a read the way a real 7.10.2 with these three indices does,
 // so unknown paths (/favicon.ico, ...) don't give the decoy away.
@@ -507,6 +524,76 @@ func esRead(p, method string) (int, string) {
 		return esIndexError(seg[0])
 	}
 	return 400, `{"error":"no handler found for uri [` + p + `] and method [` + method + `]"}`
+}
+
+// esHealth answers GET /_cluster/health[/<indices>]. The node is alone and
+// every index has one replica, so each index has its primary active and its
+// replica unassigned: yellow, 50% of shards active.
+func esHealth(r *http.Request, list string) (int, string) {
+	n, missing := 0, false
+	if list == "" || list == "_all" || list == "*" {
+		n = len(esIndices)
+	} else {
+		seen := map[string]bool{}
+		for _, name := range strings.Split(list, ",") {
+			hit := false
+			for _, ix := range esIndices {
+				if ok, _ := path.Match(name, ix); ok || name == "_all" {
+					hit = true
+					if !seen[ix] {
+						seen[ix] = true
+						n++
+					}
+				}
+			}
+			if !hit && !strings.Contains(name, "*") {
+				missing = true
+			}
+		}
+	}
+	body := func(status string, timedOut bool, shards int, pct string) string {
+		return fmt.Sprintf(`{"cluster_name":"office-cluster","status":"%s","timed_out":%t,"number_of_nodes":1,"number_of_data_nodes":1,"active_primary_shards":%d,"active_shards":%d,"relocating_shards":0,"initializing_shards":0,"unassigned_shards":%d,"delayed_unassigned_shards":0,"number_of_pending_tasks":0,"number_of_in_flight_fetch":0,"task_max_waiting_in_queue_millis":0,"active_shards_percent_as_number":%s}`,
+			status, timedOut, shards, shards, shards, pct)
+	}
+	if missing {
+		// a missing index never becomes healthy: ES waits out the timeout
+		select {
+		case <-time.After(esHealthWait):
+		case <-r.Context().Done():
+		}
+		return 408, body("red", true, 0, "100.0")
+	}
+	if n == 0 {
+		return 200, body("green", false, 0, "100.0")
+	}
+	return 200, body("yellow", false, n, "50.0")
+}
+
+// esCatHealth is GET /_cat/health, with the header row and padded columns
+// when ?v is given. Numeric columns are right-aligned, as in ES.
+func esCatHealth(verbose bool) string {
+	now := esNow().UTC()
+	head := []string{"epoch", "timestamp", "cluster", "status", "node.total", "node.data", "shards", "pri", "relo", "init", "unassign", "pending_tasks", "max_task_wait_time", "active_shards_percent"}
+	row := []string{strconv.FormatInt(now.Unix(), 10), now.Format("15:04:05"), "office-cluster", "yellow", "1", "1", "3", "3", "0", "0", "3", "0", "-", "50.0%"}
+	if !verbose {
+		return strings.Join(row, " ") + "\n"
+	}
+	var b strings.Builder
+	for _, line := range [][]string{head, row} {
+		for i, cell := range line {
+			wd := max(len(head[i]), len(row[i]))
+			if i < 4 {
+				b.WriteString(cell + strings.Repeat(" ", wd-len(cell)))
+			} else {
+				b.WriteString(strings.Repeat(" ", wd-len(cell)) + cell)
+			}
+			if i < len(line)-1 {
+				b.WriteByte(' ')
+			}
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 func esIndexMeta(ix string) string {
