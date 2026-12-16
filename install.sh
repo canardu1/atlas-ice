@@ -281,7 +281,8 @@ BAIT_HF_TOKEN="${BAIT_HF_TOKEN:-$(getv BAIT_HF_TOKEN "$SECRETS")}"; BAIT_HF_TOKE
 BAIT_GH_TOKEN="${BAIT_GH_TOKEN:-$(getv BAIT_GH_TOKEN "$SECRETS")}"; BAIT_GH_TOKEN="${BAIT_GH_TOKEN:-ghp_$(rand 36)}"
 # the bitcoin decoy's wallet: passphrases (current, old) and a BIP39 seed, per install
 BTC_WALLET_PASS="${BTC_WALLET_PASS:-$(getv BTC_WALLET_PASS "$SECRETS")}"; BTC_WALLET_PASS="${BTC_WALLET_PASS:-Bk0ff1ce-$(rand 8),Bk0ff1ce-$(rand 6)}"
-BTC_SEED_WORDS="${BTC_SEED_WORDS:-$(getv BTC_SEED_WORDS "$SECRETS")}"
+# quoted in secrets.env (it has spaces, so `. secrets.env` would break on it): read without the quotes
+BTC_SEED_WORDS="${BTC_SEED_WORDS:-$(getv BTC_SEED_WORDS "$SECRETS" | tr -d '"')}"
 [ -n "$BTC_SEED_WORDS" ] || BTC_SEED_WORDS="$(python3 -I "$SRC/scripts/bip39.py" "$SRC/scripts/bip39-english.txt" 2>/dev/null || true)"
 # ----- tracking addresses in the stolen client lists (optional, off by default)
 D_TRACK="${TRACK_DOMAIN:-$(getv TRACK_DOMAIN "$CONF")}"
@@ -590,7 +591,7 @@ BAIT_DEEPSEEK_KEY=$BAIT_DEEPSEEK_KEY
 BAIT_HF_TOKEN=$BAIT_HF_TOKEN
 BAIT_GH_TOKEN=$BAIT_GH_TOKEN
 BTC_WALLET_PASS=$BTC_WALLET_PASS
-BTC_SEED_WORDS=$BTC_SEED_WORDS
+BTC_SEED_WORDS="$BTC_SEED_WORDS"
 ABUSEIPDB_KEY=$ABUSEIPDB_KEY
 URLHAUS_KEY=$URLHAUS_KEY
 REPORT_TOKEN=$REPORT_TOKEN
