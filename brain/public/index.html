@@ -1031,7 +1031,7 @@ const IC={first_blood:'M12 2l3 7h7l-6 4 3 8-7-5-7 5 3-8-6-4h7z',hourglass:'M6 2h
   chatterbox:'M4 4h16v12H8l-4 4z',iron_curtain:'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',wall_of_ice:'M3 5h18v14H3zM3 12h18M9 5v7M15 12v7',
   stolen_time:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2'};
 const SRC=[['tarpit','Minutes in the tarpit','1 XP/min','var(--yl)'],['shell','AI shell commands','5 XP','#b46bff'],['bans','Bans','25 XP','var(--rd)'],
-  ['countries','New countries','40 XP','var(--cy)'],['lures','Decoys','maze, WordPress, bait, databases, wallet, MCP','#ff7be5'],['streak','Streak bonus','daily','var(--dim)'],['bonus','Achievements and challenges','','#39ff88']];
+  ['countries','New countries','40 XP','var(--cy)'],['lures','Decoys','per bait','#ff7be5'],['streak','Streak bonus','daily','var(--dim)'],['bonus','Achievements and challenges','','#39ff88']];
 const svg=d=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${d}"/></svg>`;
 let G=null,P={theme:'neon',globe:'wire',click:false,alarm:false,glitch:false,crt:false};
 try{Object.assign(P,JSON.parse(localStorage.getItem('atlas-ice-prefs')||'{}'))}catch{}
