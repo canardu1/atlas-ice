@@ -165,6 +165,12 @@ func (p *Profile) trackCmd(cmd string) {
 			p.Emails = addUnique(p.Emails, cut(e, 60), 8)
 		}
 	}
+	for _, a := range renamedDownloaders(full) {
+		if v := cut(a.String(), 60); !slices.Contains(p.Downloaders, v) {
+			p.Downloaders = addUnique(p.Downloaders, v, 8)
+			p.beat(now, "used a renamed "+a.Tool+" ("+cut(a.Name, 32)+")")
+		}
+	}
 	for _, k := range plantedKeys(full) { // an RSA key alone is longer than cmd
 		fp := k.Algo + " " + k.FP
 		if !slices.Contains(p.Keys, fp) {
@@ -336,6 +342,10 @@ func familyKeys(p *Profile) []string {
 	}
 	for _, fp := range p.Keys {
 		k = append(k, "sshkey:"+fp)
+	}
+	for _, d := range p.Downloaders {
+		name, _, _ := strings.Cut(d, " (")
+		k = append(k, "dlalias:"+name)
 	}
 	for _, sp := range p.SetPWD {
 		// the password, not the account, is the crew's fingerprint: the
@@ -634,7 +644,7 @@ func (b *brain) dossier(ip string) map[string]any {
 	out := map[string]any{"ip": p.IP, "name": p.Name, "species": d.Name, "speciesId": d.ID, "rarity": d.Rarity, "desc": d.Desc,
 		"country": p.Country, "cc": p.CC, "first": p.First, "last": p.Last, "traps": p.Traps, "tarpitSec": p.TarpitSec,
 		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": maskSetPWLines(cmds), "transcript": b.transcript(ip),
-		"hosts": p.Hosts, "images": p.Images, "keys": p.Keys, "payloads": p.Payloads, "samples": b.samplesOf(p.IP),
+		"hosts": p.Hosts, "images": p.Images, "keys": p.Keys, "payloads": p.Payloads, "downloaders": p.Downloaders, "samples": b.samplesOf(p.IP),
 		"setpw": p.SetPW, "markers": p.Markers,
 		"urls": p.URLs, "emails": p.Emails,
 		"galah": p.GalahPaths, "gopot": p.GoPotPaths, "gopotHeld": p.GoPotHeld,

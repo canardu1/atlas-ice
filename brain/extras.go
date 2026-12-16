@@ -47,6 +47,7 @@ type Profile struct {
 	SetPWD       []string `json:"setpwd,omitempty"`       // sha256 digests of user=password, family identity
 	Markers      []string `json:"markers,omitempty"`      // __TOKEN__ banners it echoed
 	Payloads     []string `json:"payloads,omitempty"`     // files it dropped or ran
+	Downloaders  []string `json:"downloaders,omitempty"`  // curl/wget renamed to dodge rules (cd1, wd1)
 	URLs         []string `json:"urls,omitempty"`         // full download URLs it tried
 	Emails       []string `json:"emails,omitempty"`       // contact emails it left behind
 	AbuseContact string   `json:"abuseContact,omitempty"` // RDAP abuse mailbox for its network
