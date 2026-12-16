@@ -21,7 +21,7 @@ const (
 	MachineWANIf      = "eno1"
 	MachineLANIf      = "eno2"
 	MachineISP        = "AS60068 Datacamp Limited"
-	MachineGPU0       = "NVIDIA A100-SXM4-80GB"
+	MachineGPU0       = "NVIDIA A100 80GB PCIe"
 	MachineGPUCount   = 2
 	MachineGPUMem     = 81920
 	MachineDriver     = "535.129.03"

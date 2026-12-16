@@ -110,10 +110,33 @@ class TestRecon(unittest.TestCase):
 
     def test_gpus(self):
         out, _ = answer("nvidia-smi")
-        self.assertEqual(out.count("A100-SXM4-80GB"), 2)
+        self.assertEqual(out.count("A100 80GB PCIe"), 2)
         self.assertIn(M["nvidia_driver"], out)
         out, _ = answer("nvidia-smi -L")
         self.assertIn(M["gpus"][0]["uuid"], out)
+
+    def test_gpus_are_pcie_cards_everywhere(self):
+        # The chassis (Supermicro SYS-620U-TNR) only takes PCIe cards: an SXM4
+        # A100 needs an HGX board, so no answer may mention SXM, and the PCI
+        # ids, names and power limit must all be those of the A100 80GB PCIe.
+        recon = RECON.read_text()
+        self.assertNotIn("SXM", recon)
+        self.assertNotIn("SXM", (ROOT / "config/beelzebub/ssh-facts.txt").read_text())
+        self.assertNotIn("SXM", (ROOT / "lures/machine_gen.go").read_text())
+        for g in M["gpus"]:
+            self.assertEqual(g["model"], "NVIDIA A100 80GB PCIe")
+            self.assertEqual(g["power_cap_w"], "300.00")
+        out, _ = answer("nvidia-smi")
+        self.assertEqual(out.count("W / 300W|"), 2)
+        self.assertNotIn("400W", out)
+        out, _ = answer("nvidia-smi -q")
+        self.assertEqual(out.count("PCI Device Id                   : 0x20B510DE"), 2)
+        self.assertEqual(out.count("PCI Sub System Id               : 0x153310DE"), 2)
+        self.assertEqual(out.count("Power Limit                     : 300.00 W"), 2)
+        out, _ = answer("lspci")
+        self.assertEqual(out.count("3D controller: NVIDIA Corporation GA100 [A100 PCIe 80GB] (rev a1)"), 2)
+        out, _ = answer("lspci -nn")
+        self.assertEqual(out.count("GA100 [A100 PCIe 80GB] [10de:20b5] (rev a1)"), 2)
 
     def test_ps_lists_the_daemons(self):
         out, _ = answer("ps aux")
@@ -257,7 +280,7 @@ class TestFacts(unittest.TestCase):
     def test_facts_cover_the_profile(self):
         facts = (ROOT / "config/beelzebub/ssh-facts.txt").read_text()
         for want in [M["dmi"]["sys_vendor"], M["cpu"]["model_name"], M["net"]["public_ip"],
-                     "A100-SXM4-80GB", str(M["boot_age_seconds"]), "10.20.0.0/16"]:
+                     "2× NVIDIA A100 80GB PCIe", str(M["boot_age_seconds"]), "10.20.0.0/16"]:
             self.assertIn(want, facts)
 
     def test_facts_embedded_in_prompt(self):

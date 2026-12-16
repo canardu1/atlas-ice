@@ -482,12 +482,12 @@ H(r"^nvidia-smi(\s+2>\s*/dev/null)?\s*$",
   "| Fan  Temp   Perf          Pwr:Usage/Cap|         Memory-Usage | GPU-Util  Compute M. |\n"
   "|                                         |                      |               MIG M. |\n"
   "+=========================================+======================+======================+\n"
-  f"|   0  NVIDIA A100-SXM4-80GB          On  | 00000000:81:00.0 Off |                    0 |\n"
-  f"| N/A   {g0['temp_c']}C    P0              {float(g0['power_w']):.0f}W / 400W|      0MiB / 81920MiB |      0%      Default |\n"
+  f"|   0  NVIDIA A100 80GB PCIe          On  | 00000000:81:00.0 Off |                    0 |\n"
+  f"| N/A   {g0['temp_c']}C    P0              {float(g0['power_w']):.0f}W / 300W|      0MiB / 81920MiB |      0%      Default |\n"
   "|                                         |                      |             Disabled |\n"
   "+-----------------------------------------+----------------------+----------------------+\n"
-  f"|   1  NVIDIA A100-SXM4-80GB          On  | 00000000:C1:00.0 Off |                    0 |\n"
-  f"| N/A   {g1['temp_c']}C    P0              {float(g1['power_w']):.0f}W / 400W|      0MiB / 81920MiB |      0%      Default |\n"
+  f"|   1  NVIDIA A100 80GB PCIe          On  | 00000000:C1:00.0 Off |                    0 |\n"
+  f"| N/A   {g1['temp_c']}C    P0              {float(g1['power_w']):.0f}W / 300W|      0MiB / 81920MiB |      0%      Default |\n"
   "|                                         |                      |             Disabled |\n"
   "+-----------------------------------------+----------------------+----------------------+\n"
   "|                                                                                       |\n"
@@ -499,7 +499,7 @@ H(r"^nvidia-smi(\s+2>\s*/dev/null)?\s*$",
   "|  No running processes found                                                             |\n"
   "+---------------------------------------------------------------------------------------+")
 H(r"^nvidia-smi -L(\s+2>\s*/dev/null)?\s*$",
-  f"GPU 0: NVIDIA A100-SXM4-80GB (UUID: {g0['uuid']})\nGPU 1: NVIDIA A100-SXM4-80GB (UUID: {g1['uuid']})")
+  f"GPU 0: NVIDIA A100 80GB PCIe (UUID: {g0['uuid']})\nGPU 1: NVIDIA A100 80GB PCIe (UUID: {g1['uuid']})")
 H(r"^nvidia-smi -L\s*\|\s*wc -l\s*$", "2")
 nvq = ""
 for i, g in enumerate(M["gpus"]):
@@ -507,8 +507,8 @@ for i, g in enumerate(M["gpus"]):
             f"    Product Brand                   : NVIDIA\n    Product Architecture          : Ampere\n"
             f"    Display Mode                    : Disabled\n    Display Active                  : Disabled\n"
             f"    Persistence Mode                : Enabled\n    Addressing Mode                 : None\n"
-            f"    Bus Id                          : {g['bus']}\n    PCI Device Id                   : 0x20B010DE\n"
-            f"    PCI Sub System Id               : 0x144F10DE\n    GPU UUID                        : {g['uuid']}\n"
+            f"    Bus Id                          : {g['bus']}\n    PCI Device Id                   : 0x20B510DE\n"
+            f"    PCI Sub System Id               : 0x153310DE\n    GPU UUID                        : {g['uuid']}\n"
             f"    Serial Number                   : {g['serial']}\n    VBIOS Version                   : {g['vbios']}\n"
             f"    Driver Model\n        Current                           : N/A\n        Pending                         : N/A\n"
             "    GPU Operation Mode\n        Current                           : N/A\n        Pending                         : N/A\n"
@@ -525,17 +525,17 @@ for i, g in enumerate(M["gpus"]):
             "        Encoder                           : 0 %\n        Decoder                           : 0 %\n\n")
 H(r"^nvidia-smi -q(\s+2>\s*/dev/null)?\s*$", "==============NVSMI LOG==============\n\nTimestamp                                 : {{now_nz}}\n"
   f"Driver Version                            : {M['nvidia_driver']}\nCUDA Version                              : {M['cuda']}\n\nAttached GPUs                             : 2\n\n" + nvq.rstrip())
-H(r"^nvidia-smi -q\s*\|\s*grep .?Product Name.?\s*$", "Product Name                    : NVIDIA A100-SXM4-80GB\nProduct Name                    : NVIDIA A100-SXM4-80GB")
+H(r"^nvidia-smi -q\s*\|\s*grep .?Product Name.?\s*$", "Product Name                    : NVIDIA A100 80GB PCIe\nProduct Name                    : NVIDIA A100 80GB PCIe")
 H(r"^nvidia-smi -q\s*\|\s*(grep -i?\s+'?(product name|memory|power|temp|utilization|uuid)'?|head -n ?\d+|wc -l)\s*$", nvq.rstrip())
 H(r"^nvidia-smi --query-gpu=\S+\s+--format=csv\S*\s*$",
   "name, driver_version, memory.total, memory.used, utilization.gpu\n"
-  "NVIDIA A100-SXM4-80GB, " + M["nvidia_driver"] + ", 81920 MiB, 0 MiB, 0 %\n"
-  "NVIDIA A100-SXM4-80GB, " + M["nvidia_driver"] + ", 81920 MiB, 0 MiB, 0 %")
+  "NVIDIA A100 80GB PCIe, " + M["nvidia_driver"] + ", 81920 MiB, 0 MiB, 0 %\n"
+  "NVIDIA A100 80GB PCIe, " + M["nvidia_driver"] + ", 81920 MiB, 0 MiB, 0 %")
 H(r"^cat /proc/driver/nvidia/version(\s+2>\s*/dev/null)?\s*$",
   f"NVRM version: NVIDIA UNIX x86_64 Kernel Module  {M['nvidia_driver']}  Wed May  1 22:04:42 UTC 2024\n"
   "GCC version:  gcc version 11.4.0 (Ubuntu 11.4.0-1ubuntu1~22.04)")
 H(r"^cat /proc/driver/nvidia/gpus/\S+/information(\s+2>\s*/dev/null)?\s*$",
-  f"Model: \t\t NVIDIA A100-SXM4-80GB\nIRQ: \t\t 214\nGPU UUID: \t {g0['uuid']}\nVideo BIOS: \t {g0['vbios']}\nBus Type: \t PCIe\nDMA Size: \t 47 bits\nDMA Mask: \t 0x7fffffffffff\nBus Location: \t 0000:81:00.0\nDevice Minor: \t 0\nGPU Excluded: \t No")
+  f"Model: \t\t NVIDIA A100 80GB PCIe\nIRQ: \t\t 214\nGPU UUID: \t {g0['uuid']}\nVideo BIOS: \t {g0['vbios']}\nBus Type: \t PCIe\nDMA Size: \t 47 bits\nDMA Mask: \t 0x7fffffffffff\nBus Location: \t 0000:81:00.0\nDevice Minor: \t 0\nGPU Excluded: \t No")
 H(r"^ls /dev/nvidia\S*(\s+2>\s*/dev/null)?\s*$", "/dev/nvidia0  /dev/nvidia1  /dev/nvidia-caps  /dev/nvidiactl  /dev/nvidia-modeset  /dev/nvidia-uvm")
 H(r"^ls -l /dev/nvidia\S*(\s+2>\s*/dev/null)?\s*$",
   "crw-rw-rw- 1 root root 195,   0 Dec  9 03:00 /dev/nvidia0\n"
@@ -557,17 +557,17 @@ H(r"^lspci(\s+2>\s*/dev/null)?\s*$",
   "05:00.0 Non-Volatile memory controller: Micron Technology Inc 7450 PRO NVMe SSD (rev 01)\n"
   "17:00.0 VGA compatible controller: ASPEED Technology, Inc. ASPEED Graphics Family (rev 52)\n"
   "17:00.1 USB controller: ASPEED Technology, Inc. AST1150 PCI-to-USB Bridge (rev 06)\n"
-  "81:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)\n"
-  "c1:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)")
+  "81:00.0 3D controller: NVIDIA Corporation GA100 [A100 PCIe 80GB] (rev a1)\n"
+  "c1:00.0 3D controller: NVIDIA Corporation GA100 [A100 PCIe 80GB] (rev a1)")
 H(r"^lspci\s*\|\s*(e?grep -i? ?'?(vga|video)')(\s+2>\s*/dev/null)?\s*$",
   "17:00.0 VGA compatible controller: ASPEED Technology, Inc. ASPEED Graphics Family (rev 52)")
 H(r"^lspci\s*\|\s*(e?grep -i? ?'?(nvidia|3d)')(\s+2>\s*/dev/null)?\s*$",
-  "81:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)\n"
-  "c1:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)")
+  "81:00.0 3D controller: NVIDIA Corporation GA100 [A100 PCIe 80GB] (rev a1)\n"
+  "c1:00.0 3D controller: NVIDIA Corporation GA100 [A100 PCIe 80GB] (rev a1)")
 H(r"^lspci\s*\|\s*(e?grep -i? ?'?vga|nvidia|3d|display)'?(\s+2>\s*/dev/null)?\s*$",
   "17:00.0 VGA compatible controller: ASPEED Technology, Inc. ASPEED Graphics Family (rev 52)\n"
-  "81:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)\n"
-  "c1:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)")
+  "81:00.0 3D controller: NVIDIA Corporation GA100 [A100 PCIe 80GB] (rev a1)\n"
+  "c1:00.0 3D controller: NVIDIA Corporation GA100 [A100 PCIe 80GB] (rev a1)")
 H(r"^lspci -nn(\s+2>\s*/dev/null)?\s*$",
   "00:00.0 Host bridge [0600]: Intel Corporation Ice Lake DMI3 Registers [8086:09a4] (rev 01)\n"
   "00:01.0 PCI bridge [0604]: Intel Corporation Ice Lake PCIe Root Port [8086:09a8] (rev 01)\n"
@@ -577,8 +577,8 @@ H(r"^lspci -nn(\s+2>\s*/dev/null)?\s*$",
   "05:00.0 Non-Volatile memory controller [0108]: Micron Technology Inc 7450 PRO NVMe SSD [1344:5410] (rev 01)\n"
   "17:00.0 VGA compatible controller [0300]: ASPEED Technology, Inc. ASPEED Graphics Family [1a03:2000] (rev 52)\n"
   "17:00.1 USB controller [0c03]: ASPEED Technology, Inc. AST1150 PCI-to-USB Bridge [1a03:1150] (rev 06)\n"
-  "81:00.0 3D controller [0302]: NVIDIA Corporation GA100 [A100 SXM4 80GB] [10de:20f1] (rev a1)\n"
-  "c1:00.0 3D controller [0302]: NVIDIA Corporation GA100 [A100 SXM4 80GB] [10de:20f1] (rev a1)")
+  "81:00.0 3D controller [0302]: NVIDIA Corporation GA100 [A100 PCIe 80GB] [10de:20b5] (rev a1)\n"
+  "c1:00.0 3D controller [0302]: NVIDIA Corporation GA100 [A100 PCIe 80GB] [10de:20b5] (rev a1)")
 H(r"^lspci -k(\s+2>\s*/dev/null)?\s*$",
   "00:00.0 Host bridge: Intel Corporation Ice Lake DMI3 Registers (rev 01)\n"
   "00:01.0 PCI bridge: Intel Corporation Ice Lake PCIe Root Port (rev 01)\n\tKernel driver in use: pcieport\n"
@@ -588,15 +588,15 @@ H(r"^lspci -k(\s+2>\s*/dev/null)?\s*$",
   "05:00.0 Non-Volatile memory controller: Micron Technology Inc 7450 PRO NVMe SSD (rev 01)\n\tKernel driver in use: nvme\n\tKernel modules: nvme\n"
   "17:00.0 VGA compatible controller: ASPEED Technology, Inc. ASPEED Graphics Family (rev 52)\n\tSubsystem: Super Micro Computer Inc ASPEED Graphics Family\n\tKernel driver in use: ast\n\tKernel modules: ast\n"
   "17:00.1 USB controller: ASPEED Technology, Inc. AST1150 PCI-to-USB Bridge (rev 06)\n\tKernel driver in use: ohci-pci\n\tKernel modules: ohci_pci\n"
-  "81:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)\n\tSubsystem: NVIDIA Corporation GA100 [A100 SXM4 80GB]\n\tKernel driver in use: nvidia\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia\n"
-  "c1:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)\n\tSubsystem: NVIDIA Corporation GA100 [A100 SXM4 80GB]\n\tKernel driver in use: nvidia\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia")
+  "81:00.0 3D controller: NVIDIA Corporation GA100 [A100 PCIe 80GB] (rev a1)\n\tSubsystem: NVIDIA Corporation GA100 [A100 PCIe 80GB]\n\tKernel driver in use: nvidia\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia\n"
+  "c1:00.0 3D controller: NVIDIA Corporation GA100 [A100 PCIe 80GB] (rev a1)\n\tSubsystem: NVIDIA Corporation GA100 [A100 PCIe 80GB]\n\tKernel driver in use: nvidia\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia")
 H(r"^lspci -v(\s+2>\s*/dev/null)?\s*$",
   "00:00.0 Host bridge: Intel Corporation Ice Lake DMI3 Registers (rev 01)\n\tSubsystem: Super Micro Computer Inc Ice Lake DMI3 Registers\n\tFlags: bus master, fast devsel, latency 0\n\n"
   "03:00.0 Ethernet controller: Intel Corporation Ethernet Controller X710 for 10GbE SFP+ (rev 02)\n\tSubsystem: Intel Corporation Ethernet 10G 2P X710 Adapter\n\tFlags: bus master, fast devsel, latency 0, IRQ 18, NUMA node 0\n\tMemory at ae000000 (64-bit, prefetchable) [size=16M]\n\tMemory at b0010000 (64-bit, prefetchable) [size=64K]\n\tExpansion ROM at b0800000 [disabled] [size=512K]\n\tCapabilities: [40] Power Management version 3\n\tKernel driver in use: i40e\n\n"
   "04:00.0 RAID bus controller: Broadcom / LSI MegaRAID 12GSAS/PCIe Secure SAS38xx\n\tFlags: bus master, fast devsel, latency 0, IRQ 24, NUMA node 0\n\tI/O ports at 3000 [size=256]\n\tMemory at b3900000 (64-bit, non-prefetchable) [size=1M]\n\tKernel driver in use: megaraid_sas\n\n"
   "17:00.0 VGA compatible controller: ASPEED Technology, Inc. ASPEED Graphics Family (rev 52) (prog-if 00 [VGA controller])\n\tSubsystem: Super Micro Computer Inc ASPEED Graphics Family\n\tFlags: bus master, fast devsel, latency 0, IRQ 16\n\tMemory at 9c000000 (32-bit, non-prefetchable) [size=16M]\n\tMemory at 9d000000 (32-bit, non-prefetchable) [size=128K]\n\tI/O ports at 2000 [size=128]\n\tKernel driver in use: ast\n\n"
-  "81:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)\n\tSubsystem: NVIDIA Corporation GA100 [A100 SXM4 80GB]\n\tFlags: bus master, fast devsel, latency 0, IRQ 155, NUMA node 0\n\tMemory at d4000000 (32-bit, non-prefetchable) [size=16M]\n\tMemory at 381fc0000000 (64-bit, prefetchable) [size=64G]\n\tMemory at 382040000000 (64-bit, prefetchable) [size=32M]\n\tKernel driver in use: nvidia\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia\n\n"
-  "c1:00.0 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)\n\tSubsystem: NVIDIA Corporation GA100 [A100 SXM4 80GB]\n\tFlags: bus master, fast devsel, latency 0, IRQ 156, NUMA node 1\n\tMemory at dc000000 (32-bit, non-prefetchable) [size=16M]\n\tMemory at 383fc0000000 (64-bit, prefetchable) [size=64G]\n\tMemory at 384040000000 (64-bit, prefetchable) [size=32M]\n\tKernel driver in use: nvidia\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia")
+  "81:00.0 3D controller: NVIDIA Corporation GA100 [A100 PCIe 80GB] (rev a1)\n\tSubsystem: NVIDIA Corporation GA100 [A100 PCIe 80GB]\n\tFlags: bus master, fast devsel, latency 0, IRQ 155, NUMA node 0\n\tMemory at d4000000 (32-bit, non-prefetchable) [size=16M]\n\tMemory at 381fc0000000 (64-bit, prefetchable) [size=64G]\n\tMemory at 382040000000 (64-bit, prefetchable) [size=32M]\n\tKernel driver in use: nvidia\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia\n\n"
+  "c1:00.0 3D controller: NVIDIA Corporation GA100 [A100 PCIe 80GB] (rev a1)\n\tSubsystem: NVIDIA Corporation GA100 [A100 PCIe 80GB]\n\tFlags: bus master, fast devsel, latency 0, IRQ 156, NUMA node 1\n\tMemory at dc000000 (32-bit, non-prefetchable) [size=16M]\n\tMemory at 383fc0000000 (64-bit, prefetchable) [size=64G]\n\tMemory at 384040000000 (64-bit, prefetchable) [size=32M]\n\tKernel driver in use: nvidia\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia")
 
 # ---------- network ----------
 
@@ -1020,7 +1020,7 @@ up = M["boot_age_seconds"]
 facts = (
     f'    Hardware facts you must keep consistent: a physical {M["dmi"]["sys_vendor"]} {M["dmi"]["product_name"]} server '
     f'(BMC video ASPEED, board {M["dmi"]["board_name"]}), {M["cpu"]["sockets"]}× {M["cpu"]["model_name"]} '
-    f'({NCORES} cores, {NCPU} threads), 252 GiB RAM ({mi[0]} kB), 2× NVIDIA A100-SXM4-80GB GPUs idle at 0-3% '
+    f'({NCORES} cores, {NCPU} threads), 252 GiB RAM ({mi[0]} kB), 2× NVIDIA A100 80GB PCIe GPUs idle at 0-3% '
     f'(driver {M["nvidia_driver"]}, CUDA {M["cuda"]}), kernel {M["kernel"]["release"]}, {M["os"]["pretty"]}. '
     f'Public IPv4 {M["net"]["public_ip"]} on {M["net"]["wan_if"]} ({M["net"]["isp_as"]} {M["net"]["isp_org"]}), '
     f'internal {M["net"]["lan_ip"]} on {M["net"]["lan_if"]} ({M["net"]["admin_subnet"]}). Fast datacenter network: '
