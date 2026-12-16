@@ -48,6 +48,8 @@ body{counter-reset:sec}
 header{border-bottom:1px solid var(--line);background:linear-gradient(90deg,#ff2a5f22,#0000 40%)}
 header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-block:14px}
 .logo{font-size:clamp(26px,5vw,40px);letter-spacing:.02em}
+.brand{display:flex;align-items:flex-end;gap:10px}
+.ver{font:12px "JetBrains Mono",monospace;color:var(--dim);border:1px solid var(--line);padding:1px 6px;white-space:nowrap}
 .banner{display:flex;gap:0;font:clamp(5px,.62vw,9px)/1.05 "JetBrains Mono",monospace;white-space:pre;margin:0;cursor:default}
 .banner b{font-weight:400;color:var(--rd);text-shadow:0 0 8px #ff2a5f88}
 .banner span{color:var(--cy);text-shadow:0 0 8px color-mix(in srgb,var(--cy) 55%,#0000)}
@@ -70,7 +72,7 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
 @keyframes gl{0%,92%,100%{transform:none}93%{transform:translate(2px,-1px);filter:hue-rotate(40deg)}95%{transform:translate(-2px,1px)}}
 </style>
 <header><div class="wrap">
-  <h1 class="logo glitch"><b>ATLAS</b><span>//ICE</span></h1>
+  <div class="brand"><h1 class="logo glitch"><b>ATLAS</b><span>//ICE</span></h1>
   <pre class="banner glitch" aria-hidden="true"><b> █████╗ ████████╗██╗      █████╗ ███████╗
 ██╔══██╗╚══██╔══╝██║     ██╔══██╗██╔════╝
 ███████║   ██║   ██║     ███████║███████╗
@@ -81,7 +83,7 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:spac
   ██╔╝██╔╝ ██║██║     █████╗  
  ██╔╝██╔╝  ██║██║     ██╔══╝  
 ██╔╝██╔╝   ██║╚██████╗███████╗
-╚═╝ ╚═╝    ╚═╝ ╚═════╝╚══════╝</span></pre>
+╚═╝ ╚═╝    ╚═╝ ╚═════╝╚══════╝</span></pre><span class="ver" id="ver" hidden title="ATLAS//ICE version running on this server"></span></div>
   <div class="me">
     <button type="button" class="setb" id="setBtn" hidden aria-haspopup="dialog">⚙ Settings</button>
     <div class="status"><i class="dot"></i><span id="stat">Connecting to node…</span></div>
@@ -1856,6 +1858,7 @@ const live=st=>{
   if(PUBLIC){for(const id of ['unlockRow','demoBox'])$(id).hidden=true;$('credit').hidden=false;
     $('note').textContent='A real server, live. Every attack shown here hit a trap.'}
   B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];DEC=st.decoys||null;ARMED=Array.isArray(st.armed)?st.armed:null;FAM=st.families||null;LIVE=true;drawBestiary();drawWall();drawBosses();drawDecoys();drawFamilies();drawReports();
+  if(!PUBLIC&&st.version){$('ver').textContent=st.version;$('ver').hidden=false} // not on the public page: no need to tell visitors
   if(!PUBLIC){$('logLink').hidden=false;$('setBtn').hidden=false;if(location.hash==='#log')openLog()}
   LIVES=st.live||[];if(!S.replay||!S.replay.length){replay=[];play()}setReplay(S.replay,S.replayIp,st.replayInfo);onLive(LIVES);
   const es=new EventSource('api/events');
