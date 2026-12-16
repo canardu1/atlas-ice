@@ -6,7 +6,6 @@ package main
 
 import (
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -48,10 +47,6 @@ var reURLHost = regexp.MustCompile(`(?i)\b(?:https?|ftp|tftp)://([a-z0-9.-]+|\[[
 var reURLFull = regexp.MustCompile(`(?i)\bhttps?://[^\s'"<>&|;)]+`)
 var reTftpHost = regexp.MustCompile(`(?i)\btftp\b[^;|&]*?\s((?:\d{1,3}\.){3}\d{1,3})\b`)
 
-// reSSHKey finds a public key blob an attacker echoes into authorized_keys or
-// drops anywhere else. The comment after the blob is theirs, not ours.
-var reSSHKey = regexp.MustCompile(`\b(ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp[0-9]+)\s+([A-Za-z0-9+/]{40,}={0,3})`)
-
 // reDropped and reRan find the files an attacker writes (redirect, dd, tee,
 // cp, curl/wget -o) and the ones it launches. Special files and our own bait
 // are left out: those are not its IOCs.
@@ -87,17 +82,6 @@ var markerExclude = map[string]bool{
 	"__FAIL__": true, "__TRUE__": true, "__FALSE__": true, "__NULL__": true,
 	"__INIT__": true, "__MAIN__": true, "__FILE__": true, "__LINE__": true,
 	"__DATE__": true, "__TIME__": true, "__GPW__": true,
-}
-
-// keyFP is the SHA256 fingerprint of a public key blob, the same one ssh-keygen -lf
-// would print, so an operator can grep it back out of their own logs.
-func keyFP(blob string) string {
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimRight(blob, "="))
-	if err != nil || len(raw) < 16 {
-		raw = []byte(blob)
-	}
-	sum := sha256.Sum256(raw)
-	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
 }
 
 func fileIOC(p string) (string, bool) {
@@ -181,8 +165,8 @@ func (p *Profile) trackCmd(cmd string) {
 			p.Emails = addUnique(p.Emails, cut(e, 60), 8)
 		}
 	}
-	for _, m := range reSSHKey.FindAllStringSubmatch(cmd, -1) {
-		fp := m[1] + " " + keyFP(m[2])
+	for _, k := range plantedKeys(full) { // an RSA key alone is longer than cmd
+		fp := k.Algo + " " + k.FP
 		if !slices.Contains(p.Keys, fp) {
 			p.Keys = addUnique(p.Keys, fp, 12)
 			p.beat(now, "planted an SSH key ("+fp+")")

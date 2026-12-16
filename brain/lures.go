@@ -77,6 +77,7 @@ func (b *brain) onLure(line string) {
 	}
 	b.wk.hit(e.Trap, ip, 0)
 	b.weekLure(e.Trap+"/"+e.Action, e.Detail)
+	b.keysIn(ip, e.Detail)
 	b.rollDay(time.Now())
 	g := b.game()
 	p := b.profile(ip)
@@ -164,6 +165,7 @@ func (b *brain) onLure(line string) {
 	case "redis/payload":
 		p.Tags["squatter"] = true
 		p.Sample = addUnique(p.Sample, "redis SET payload: "+cut(d, 90), 6)
+		p.trackCmd("redis> SET " + d) // the planted key or cron line is an IOC like a shell's
 		b.addXP("lures", 15)
 		b.event(2, ip, "planted a payload in Redis")
 		b.lureBan(e.Trap, ip, "planted a payload in Redis")
