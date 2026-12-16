@@ -427,3 +427,38 @@ func mustRFC(s string) time.Time {
 	t, _ := time.Parse(time.RFC3339, s)
 	return t
 }
+
+// countryGaps groups the addresses whose GeoIP country differs from the
+// country their network is registered in. Unknown on either side is no gap.
+// Caller holds b.mu.
+func (b *brain) countryGaps(ips map[string]bool) []CountryGap {
+	by := map[[2]string]int{}
+	for ip := range ips {
+		g := strings.ToUpper(b.geo[ip].CC)
+		if len(g) != 2 || g == "??" {
+			continue
+		}
+		a, ok := publicAddr(ip)
+		if !ok {
+			continue
+		}
+		n := b.cachedNet(a)
+		if n == nil {
+			continue
+		}
+		if r := strings.ToUpper(strings.TrimSpace(n.Country)); len(r) == 2 && r != g {
+			by[[2]string{g, r}]++
+		}
+	}
+	out := make([]CountryGap, 0, len(by))
+	for k, n := range by {
+		out = append(out, CountryGap{Geo: k[0], Reg: k[1], IPs: n})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].IPs != out[j].IPs {
+			return out[i].IPs > out[j].IPs
+		}
+		return out[i].Geo+out[i].Reg < out[j].Geo+out[j].Reg
+	})
+	return out
+}

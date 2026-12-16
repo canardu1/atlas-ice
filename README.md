@@ -385,6 +385,7 @@ Every Monday the brain writes a Markdown report on the week just ended (ISO week
 - **Credentials tried**: login attempts on the fake SSH and Telnet, with the most tried username and password pairs, usernames and passwords.
 - **Looked for, not found**: the paths bots ask the decoys for and no decoy answers: ideas for the next trap.
 - **Payloads and downloads**, **Planted SSH keys** (fingerprint, comment, times, IPs, first and last seen), **AI attackers**, **Families**, and everything **new this week**.
+- **GeoIP country vs registry country**: addresses GeoIP places in one country whose network is registered (RDAP) in another, e.g. GeoIP France, registered in the Seychelles. The dossier shows the registry country next to GeoIP's when they differ.
 - **All commands**: every command typed in the fake shell during the week, most used first.
 
 Reports are kept in `/var/lib/atlas-ice/reports/` (the last 26). Open them from the **Reports** panel of the dashboard, or:

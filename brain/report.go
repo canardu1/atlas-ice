@@ -68,6 +68,14 @@ type reportMeta struct {
 	From, To      time.Time
 	Providers     []ProviderRow // the week's attackers grouped by network owner
 	NoLookup      int           // addresses no RDAP lookup covered yet
+	CountryGaps   []CountryGap  // GeoIP country differs from the registry's
+}
+
+// CountryGap counts the week's addresses GeoIP places in Geo whose network
+// is registered (RDAP) in Reg.
+type CountryGap struct {
+	Geo, Reg string
+	IPs      int
 }
 
 // mdCell makes attacker text inert for one Markdown table cell: one line, pipes
@@ -313,6 +321,22 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 	}
 	if n == 0 {
 		p("Nothing new.")
+	}
+
+	p("\n## GeoIP country vs registry country\n")
+	if len(m.CountryGaps) == 0 {
+		p("No differences among the addresses looked up.")
+	} else {
+		p("GeoIP says where an address seems to be; the registry (RDAP) says where its network is registered. Addresses where the two differ:\n")
+		p("| GeoIP | Registered in | IPs |")
+		p("|---|---|---:|")
+		for i, g := range m.CountryGaps {
+			if i == 20 {
+				p("\n%d more pairs not shown.", len(m.CountryGaps)-20)
+				break
+			}
+			p("| %s | %s | %d |", mdCell(g.Geo), mdCell(g.Reg), g.IPs)
+		}
 	}
 
 	p("\n## Abuse contacts by provider\n")

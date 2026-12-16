@@ -324,7 +324,7 @@ func (w *Week) empty() bool {
 // meta is the report header and provider table. Caller holds b.mu.
 func (b *brain) meta(w *Week) reportMeta {
 	rows, missing := b.providers(w.IPs)
-	return reportMeta{Node: b.cfg.NodeName, Version: version, From: w.From, To: w.From.AddDate(0, 0, 7), Providers: rows, NoLookup: missing}
+	return reportMeta{Node: b.cfg.NodeName, Version: version, From: w.From, To: w.From.AddDate(0, 0, 7), Providers: rows, NoLookup: missing, CountryGaps: b.countryGaps(w.IPs)}
 }
 
 // weekTick closes the stored week once a new ISO week has begun: it writes the

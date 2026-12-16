@@ -641,6 +641,14 @@ func (b *brain) dossier(ip string) map[string]any {
 		"client": p.Client, "tags": tags, "timeline": tl, "banned": b.banned[ip] || b.pushed[ip],
 		"reported": p.Reported, "abuseScore": p.AbuseScore, "node": b.cfg.NodeName,
 		"intents": intentLabels(p.Intents)}
+	// the registry's country (cached RDAP), shown only when GeoIP disagrees
+	if a, ok := publicAddr(p.IP); ok {
+		if n := b.cachedNet(a); n != nil {
+			if r := strings.ToUpper(strings.TrimSpace(n.Country)); len(r) == 2 && r != strings.ToUpper(p.CC) && p.CC != "" && p.CC != "??" {
+				out["regcc"] = r
+			}
+		}
+	}
 	if len(p.HumanWhy) > 0 {
 		out["human"] = p.HumanWhy
 	}
