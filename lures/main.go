@@ -447,15 +447,22 @@ func elastic(w http.ResponseWriter, r *http.Request) {
 		L.put("es", ip, "probe", "GET /")
 		io.WriteString(w, `{"name":"`+MachineHostname+`","cluster_name":"office-cluster","cluster_uuid":"pW3q8Hk2TSq1bV9mZx7a1A","version":{"number":"7.10.2","build_flavor":"default","lucene_version":"8.7.0"},"tagline":"You Know, for Search"}`)
 	case p == "/_cluster/health" || strings.HasPrefix(p, "/_cluster/health/"):
-		L.put("es", ip, "probe", "health")
+		L.put("es", ip, "query", r.Method+" "+p)
 		code, body := esHealth(r, strings.Trim(strings.TrimPrefix(p, "/_cluster/health"), "/"))
 		w.WriteHeader(code)
 		io.WriteString(w, body)
 	case strings.HasPrefix(p, "/_cat/health"):
-		L.put("es", ip, "probe", "health")
+		L.put("es", ip, "query", r.Method+" "+p)
 		w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
 		_, verbose := r.URL.Query()["v"]
 		io.WriteString(w, esCatHealth(verbose))
+	case strings.HasPrefix(p, "/_cat/aliases"), strings.HasPrefix(p, "/_cat/count"), strings.HasPrefix(p, "/_cat/shards"):
+		L.put("es", ip, "query", r.Method+" "+p)
+		w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
+		_, verbose := r.URL.Query()["v"]
+		code, body := esCat(p, verbose)
+		w.WriteHeader(code)
+		io.WriteString(w, body)
 	case strings.HasPrefix(p, "/_cat/nodes"):
 		L.put("es", ip, "probe", "nodes")
 		w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
@@ -501,6 +508,9 @@ func esRead(p, method string) (int, string) {
 	const hits = `{"took":3,"timed_out":false,"hits":{"total":{"value":48211,"relation":"eq"},"hits":[]}}`
 	seg := strings.Split(strings.Trim(p, "/"), "/")
 	search := func(s string) bool { return s == "_search" || s == "_count" }
+	if code, body, ok := esIndexParts(seg); ok {
+		return code, body
+	}
 	switch {
 	case len(seg) == 1 && search(seg[0]):
 		return 200, hits
@@ -530,27 +540,11 @@ func esRead(p, method string) (int, string) {
 // every index has one replica, so each index has its primary active and its
 // replica unassigned: yellow, 50% of shards active.
 func esHealth(r *http.Request, list string) (int, string) {
-	n, missing := 0, false
-	if list == "" || list == "_all" || list == "*" {
-		n = len(esIndices)
-	} else {
-		seen := map[string]bool{}
-		for _, name := range strings.Split(list, ",") {
-			hit := false
-			for _, ix := range esIndices {
-				if ok, _ := path.Match(name, ix); ok || name == "_all" {
-					hit = true
-					if !seen[ix] {
-						seen[ix] = true
-						n++
-					}
-				}
-			}
-			if !hit && !strings.Contains(name, "*") {
-				missing = true
-			}
-		}
+	if list == "" {
+		list = "_all"
 	}
+	names, missingName := esResolve(list)
+	n, missing := len(names), missingName != ""
 	body := func(status string, timedOut bool, shards int, pct string) string {
 		return fmt.Sprintf(`{"cluster_name":"office-cluster","status":"%s","timed_out":%t,"number_of_nodes":1,"number_of_data_nodes":1,"active_primary_shards":%d,"active_shards":%d,"relocating_shards":0,"initializing_shards":0,"unassigned_shards":%d,"delayed_unassigned_shards":0,"number_of_pending_tasks":0,"number_of_in_flight_fetch":0,"task_max_waiting_in_queue_millis":0,"active_shards_percent_as_number":%s}`,
 			status, timedOut, shards, shards, shards, pct)
@@ -569,26 +563,38 @@ func esHealth(r *http.Request, list string) (int, string) {
 	return 200, body("yellow", false, n, "50.0")
 }
 
-// esCatHealth is GET /_cat/health, with the header row and padded columns
-// when ?v is given. Numeric columns are right-aligned, as in ES.
+// esCatHealth is GET /_cat/health, with the header row on ?v.
 func esCatHealth(verbose bool) string {
 	now := esNow().UTC()
 	head := []string{"epoch", "timestamp", "cluster", "status", "node.total", "node.data", "shards", "pri", "relo", "init", "unassign", "pending_tasks", "max_task_wait_time", "active_shards_percent"}
 	row := []string{strconv.FormatInt(now.Unix(), 10), now.Format("15:04:05"), "office-cluster", "yellow", "1", "1", "3", "3", "0", "0", "3", "0", "-", "50.0%"}
-	if !verbose {
-		return strings.Join(row, " ") + "\n"
+	return esCatTable(head, [][]string{row}, func(i int) bool { return i >= 4 }, verbose)
+}
+
+// esCatTable lays out a _cat answer as ES does: every column padded to its
+// widest cell (the header counts only on ?v), right-aligned where right(i).
+func esCatTable(head []string, rows [][]string, right func(int) bool, verbose bool) string {
+	all := rows
+	if verbose {
+		all = append([][]string{head}, rows...)
+	}
+	wd := make([]int, len(head))
+	for _, r := range all {
+		for i, c := range r {
+			wd[i] = max(wd[i], len(c))
+		}
 	}
 	var b strings.Builder
-	for _, line := range [][]string{head, row} {
-		for i, cell := range line {
-			wd := max(len(head[i]), len(row[i]))
-			if i < 4 {
-				b.WriteString(cell + strings.Repeat(" ", wd-len(cell)))
-			} else {
-				b.WriteString(strings.Repeat(" ", wd-len(cell)) + cell)
-			}
-			if i < len(line)-1 {
+	for _, r := range all {
+		for i, c := range r {
+			if i > 0 {
 				b.WriteByte(' ')
+			}
+			pad := strings.Repeat(" ", wd[i]-len(c))
+			if right(i) {
+				b.WriteString(pad + c)
+			} else {
+				b.WriteString(c + pad)
 			}
 		}
 		b.WriteByte('\n')
@@ -596,8 +602,115 @@ func esCatHealth(verbose bool) string {
 	return b.String()
 }
 
+// Per-index figures, the same as /_cat/indices.
+var (
+	esDocs     = map[string]int{"customers": 48211, "invoices": 210430, "payments": 91233}
+	esPriStore = map[string]string{"customers": "15.6mb", "invoices": "95.2mb", "payments": "30.0mb"}
+)
+
+// esResolve expands an index list (comma list, _all, *, wildcards) the way
+// ES does; it returns the first concrete name that does not exist.
+func esResolve(list string) ([]string, string) {
+	var out []string
+	seen := map[string]bool{}
+	for _, name := range strings.Split(list, ",") {
+		hit := false
+		for _, ix := range esIndices {
+			if ok, _ := path.Match(name, ix); ok || name == "_all" {
+				hit = true
+				if !seen[ix] {
+					seen[ix] = true
+					out = append(out, ix)
+				}
+			}
+		}
+		if !hit && !strings.Contains(name, "*") {
+			return nil, name
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int { return slices.Index(esIndices, a) - slices.Index(esIndices, b) })
+	return out, ""
+}
+
+// esIndexParts answers the alias, mapping and settings reads: /_alias,
+// /_aliases, /_mapping(s), /_settings, with or without an index list in front.
+func esIndexParts(seg []string) (int, string, bool) {
+	kind := map[string]string{"_alias": "aliases", "_aliases": "aliases", "_mapping": "mappings", "_mappings": "mappings", "_settings": "settings"}
+	list, key := "_all", ""
+	switch {
+	case len(seg) == 1 && kind[seg[0]] != "":
+		key = kind[seg[0]]
+	case len(seg) == 2 && seg[0] == "_alias":
+		// no index has an alias
+		return 404, `{"error":"alias [` + seg[1] + `] missing","status":404}`, true
+	case len(seg) == 2 && kind[seg[1]] != "":
+		list, key = seg[0], kind[seg[1]]
+	default:
+		return 0, "", false
+	}
+	names, missing := esResolve(list)
+	if missing != "" {
+		code, body := esIndexError(missing)
+		return code, body, true
+	}
+	parts := make([]string, len(names))
+	for i, ix := range names {
+		v := "{}"
+		switch key {
+		case "mappings":
+			v = esMapping
+		case "settings":
+			v = esSettings(ix)
+		}
+		parts[i] = `"` + ix + `":{"` + key + `":` + v + `}`
+	}
+	return 200, "{" + strings.Join(parts, ",") + "}", true
+}
+
+// esCat answers /_cat/aliases, /_cat/count[/<indices>] and /_cat/shards.
+func esCat(p string, verbose bool) (int, string) {
+	rest := strings.Trim(p, "/")
+	name, list, _ := strings.Cut(strings.TrimPrefix(rest, "_cat/"), "/")
+	if list == "" {
+		list = "_all"
+	}
+	names, missing := esResolve(list)
+	if missing != "" {
+		return esIndexError(missing)
+	}
+	switch name {
+	case "aliases":
+		return 200, esCatTable([]string{"alias", "index", "filter", "routing.index", "routing.search", "is_write_index"}, nil, func(int) bool { return false }, verbose)
+	case "count":
+		n := 0
+		for _, ix := range names {
+			n += esDocs[ix]
+		}
+		now := esNow().UTC()
+		return 200, esCatTable([]string{"epoch", "timestamp", "count"},
+			[][]string{{strconv.FormatInt(now.Unix(), 10), now.Format("15:04:05"), strconv.Itoa(n)}}, func(int) bool { return false }, verbose)
+	case "shards":
+		var rows [][]string
+		for _, ix := range names {
+			rows = append(rows, []string{ix, "0", "p", "STARTED", strconv.Itoa(esDocs[ix]), esPriStore[ix], MachineLANIP, MachineHostname},
+				[]string{ix, "0", "r", "UNASSIGNED", "", "", "", ""})
+		}
+		return 200, esCatTable([]string{"index", "shard", "prirep", "state", "docs", "store", "ip", "node"}, rows,
+			func(i int) bool { return i == 1 || i == 4 || i == 5 }, verbose)
+	}
+	return 400, `{"error":"no handler found for uri [` + p + `] and method [GET]"}`
+}
+
+// esMapping is the mapping every decoy index shares.
+const esMapping = `{"properties":{"created_at":{"type":"date"},"company_name":{"type":"text","fields":{"keyword":{"type":"keyword","ignore_above":256}}},"email":{"type":"keyword"},"amount":{"type":"double"}}}`
+
+// esSettings is the "settings" object of one decoy index.
+func esSettings(ix string) string {
+	return `{"index":{"creation_date":"1611590400000","number_of_shards":"1","number_of_replicas":"1","uuid":"` + baitChars("es-"+ix, alnum, 22) + `","version":{"created":"7100299"},"provided_name":"` + ix + `"}}`
+}
+
 func esIndexMeta(ix string) string {
-	return `"` + ix + `":{"aliases":{},"mappings":{"properties":{"created_at":{"type":"date"},"company_name":{"type":"text","fields":{"keyword":{"type":"keyword","ignore_above":256}}},"email":{"type":"keyword"},"amount":{"type":"double"}}},"settings":{"index":{"creation_date":"1611590400000","number_of_shards":"1","number_of_replicas":"1","uuid":"` + baitChars("es-"+ix, alnum, 22) + `","version":{"created":"7100299"},"provided_name":"` + ix + `"}}}`
+	return `"` + ix + `":{"aliases":{},"mappings":` + esMapping + `,"settings":` + esSettings(ix) + `}`
 }
 
 // esIndexError is ES's error for a name that is no index (or no valid index name).
