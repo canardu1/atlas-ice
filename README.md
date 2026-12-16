@@ -18,12 +18,13 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
                            internet
                               │
       ┌───────────────────────┼──────────────────────────────┐
-      │ :2222                 │ :2223 · :23 · :8000          │ :8088 · :9200 · :8545 · :6379 · :2375 …
+      │ :2222                 │ :2223 · :23 · :8000          │ :8088 · :9200 · :8545 · :6379 · :2375 · :7001 · :8332 · :5555 …
       ▼                       ▼                              ▼
    tarpit                  Beelzebub                       decoys
    endless banner,         AI shell, fake router,          maze, WordPress, bait files,
-   slower when they        fake MCP server                 Elasticsearch, Ethereum, Redis,
-   come back                                               Docker API, AI traps
+   slower when they        fake MCP server                 Elasticsearch, Ethereum, Redis, Docker API,
+   come back                                               WebLogic, Pulsar, Bitcoin Core, mail/FTP,
+                                                           ADB, AI traps (+ Galah, go-pot)
       │ logs                  │ logs                         │ logs
       └───────────────────────┼──────────────────────────────┘
                               ▼
@@ -101,13 +102,17 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 
 Besides the tarpit and the AI shell, ATLAS//ICE runs a set of decoys. The installer asks which ones you want (all by default) and leaves out any whose port is already used by a real service: Plesk's MariaDB, a real Redis, and so on.
 
-![The decoys panel: each trap with its counters and a green light when it is busy](docs/images/decoys.png)
+![The Traps armed panel: one tile per trap, with its counters and a green light when it is busy, the hidden baits included, and the traps not armed on this server listed below](docs/images/decoys.png)
+
+The **Traps armed** panel has one tile per trap, with what matters (logins, heists, grabs…) as the big number and every interaction as the small one. The traps hit in the last day come first. It only shows the traps that really run on this server, read from `LURES`, `GALAH` and `GOPOT`. A decoy the installer left out (mail and FTP on a box that runs its own, say) goes in one line below the grid, *Not armed on this server*, instead of a tile that waits forever. An armed trap nobody has touched yet reads *armed, waiting*.
+
+The baits hidden inside other traps have tiles of their own: **Bitcoin wallet**, **Cloud keys**, **AI key files**, **Git & tokens**, **.env & configs**, **SSH keys & passwords** and **Customer data**. Each one counts the fake shell commands and the web downloads that touch its files: a `cat`, a copy, a `grep` or a dump is a *grab*, a plain `ls` only a touch. Every grab in the shell also writes a line in the feed (*went for the Bitcoin wallet in the shell*). Planting a key in `authorized_keys` is persistence, not theft, and does not count.
 
 | Decoy | Port | What bots find | What you get |
 |-------|------|----------------|--------------|
 | `maze` | 8088 `/archive/` | An endless directory listing for scrapers and AI crawlers that ignore `robots.txt`. Every page is generated on the fly and takes seconds to arrive | *Maze Crawler* cards, *Rabbit hole* achievement |
 | `wp` | 8088 `/wp-login.php` | A WordPress login that answers one byte a second: minutes per guess | Their passwords on the wall of shame, *Login Hammer* cards |
-| `bait` | 8088, and your websites | `/.env`, `/.git/config`, `/wp-config.php.bak`, `/.aws/credentials` full of believable secrets, plus AI keys (`/.env.local`, `/api_keys.txt`), data (`/customers.csv`, `/backup.sql`) and a bait `wallet.dat` | *Secret Hunter* cards, an instant ban, and an email if you use canary keys |
+| `bait` | 8088, and your websites | `/.env`, `/.git/config`, `/wp-config.php.bak`, `/.aws/credentials` full of believable secrets, plus AI keys (`/.env.local`, `/api_keys.txt`), data (`/customers.csv`, `/backup.sql`) and a bait `wallet.dat` | *Secret Hunter* cards, an instant ban, an email if you use canary keys, and a count on the tile of each kind of bait |
 | — | 8088 `/health` etc. | A Spring-style health endpoint (`/healthz`, `/status`, `/actuator/health`) that says the box runs MariaDB and Redis | Recon signals on the feed before the real attack |
 | `es` | 9200 | An Elasticsearch with customers and invoices and no password. Bots "delete" it and leave a ransom note | The **ransom note collection** on the wall of shame, *Ransomer* cards |
 | `eth` | 8545 | An Ethereum node with an unlocked wallet holding 100 ETH | The wallets they tried to drain into, *Heist Crew* cards |
@@ -148,9 +153,7 @@ More and more attacks are driven by AI agents, and more and more bots hunt for A
 | **Free GPU** | The fake Ollama shows big models and answers one word every two seconds. You see the prompts they wanted to run for free. |
 | **AI at the keyboard** | Besides the human boss, the brain spots a model driving the fake shell: steady pauses of a few seconds, comments inside commands, long chains of commands. |
 
-They have their own panel on the dashboard, next to the decoys:
-
-![The AI traps panel: free GPU, bait AI key, breadcrumbs, token burner, agent manifests, vector DB and AI at the keyboard](docs/images/ai-traps.png)
+They have their own tiles in the **Traps armed** panel: Free GPU (Ollama), Bait AI key, Breadcrumbs, Token burner, Agent manifests, Vector DB and AI at the keyboard. When a model is caught driving the fake shell, the dashboard says so:
 
 ![The alert when an AI agent is caught driving the fake shell](docs/images/ai-operator-alert.png)
 
@@ -222,6 +225,8 @@ It listens only on `127.0.0.1:8090` and asks for a password (`sudo atlas-ice pas
 
 Opened without a backend, for example as a static file, the page runs in demo mode with simulated traffic.
 
+Every panel, card, button and field shares one shape: a corner cut at the bottom right, with the border and its glow following the cut (on browsers without `corner-shape`, the boxes are square). Drop-down menus and confirmations use the same theme instead of the browser's own.
+
 The page behaves like a console: each section draws its frame and decodes its title the first time you scroll to it, the botnet family graphs build themselves node by node and pulse now and then, numbers glitch when they change, a ban sends a red wave across the screen and a boss shakes it. With *reduce motion* turned on in the system, all of this is off and everything shows at once.
 
 **Fake shell, live.** The fake shell sits next to the globe. When someone is inside, the panel shows **● LIVE** and one tab per attacker: IP, country, SSH client, time inside, and each command with its answer as it happens. Long answers collapse to their first lines behind a "show all" button, and an answer the brain had to cut (over `OUT_MAX`, or past `SESSION_OUT_MAX` for the whole session) is always flagged instead of stopping mid-line. A session quiet for more than 5 minutes is marked *inactive* and does not count in "inside"; a session whose TCP connection is already gone is closed as *connection lost* and one that stays idle past `SESSION_IDLE_MIN` minutes is closed too, so nobody stays "inside" for hours on a dead connection. Scanners that send one command per connection (`ssh host 'cmd'`) appear as one tab per IP, marked *one-off*, until they go quiet for 2 minutes. When nobody is inside, the panel replays the last session and says whose it was, how long ago, and whether that IP is banned. When a session looks like a person typing — an interactive SSH client or human pauses between commands — the tab and the header say **HUMAN** and why. When a new attacker gets in, the panel flashes once and the browser tab title starts with **● LIVE**, so you notice it from another tab; this happens once per IP and at most once a minute. Click an IP to open its dossier. The public page gets an anonymized copy (see [Public showcase](#public-showcase)). With *reduce motion* turned on in the system, there are no flashes, counters or animated replays.
@@ -263,7 +268,9 @@ Defending a server is more fun as a game. Every bot that falls into a trap earns
 - **Three weekly challenges**, rotating every Monday, and a daily streak.
 - **Notifications** when you unlock an achievement, finish a challenge or level up.
 
-![Level and XP sources, weekly challenges and the achievements](docs/images/gamification.png)
+![Level, today's XP by source and the weekly challenges](docs/images/gamification.png)
+
+![The achievements, with the progress of the locked ones](docs/images/achievements.png)
 
 ### Unlocks
 
@@ -335,11 +342,13 @@ Click any card, any line of the live feed or any family member to open its **dos
 - whether it is banned — read live from CrowdSec, with the time left — and whether it was reported;
 - when it looks like a person, not a script, and why (interactive SSH client, pauses between commands).
 
-**Ban now** bans the IP through CrowdSec like the automatic bans do, with a duration you pick and the `atlas-ice/manual` scenario, so `cscli decisions list` tells dashboard bans from automatic ones; **Lift the ban** removes the decision. **Report + ban** does both in one click. Banning also closes the attacker's open sessions on the spot and asks a root helper (`atlas-ice-kick.path` + `scripts/kick.sh`) to drop its sockets with `ss -K`, since the brain itself is unprivileged.
+**Ban now** bans the IP through CrowdSec like the automatic bans do, with a duration you pick and the `atlas-ice/manual` scenario, so `cscli decisions list` tells dashboard bans from automatic ones; **Lift the ban** removes the decision. **Report + ban** does both in one click. Every ban and unban asks first, in a confirmation that says what is about to happen: the address, the duration, and whether it also goes to AbuseIPDB. Banning also closes the attacker's open sessions on the spot and asks a root helper (`atlas-ice-kick.path` + `scripts/kick.sh`) to drop its sockets with `ss -K`, since the brain itself is unprivileged.
 
 **Print / save as PDF** gives a clean black-on-white page, and **Copy as text** gives the same in plain text, to attach to an abuse report to its provider or to the police. The dossier is private: the public page never opens it.
 
-![The dossier of one attacker, with its timeline, commands, family and the AbuseIPDB report](docs/images/dossier.png)
+![The dossier of one attacker, with its timeline, what it typed, the files it dropped and the URLs it tried](docs/images/dossier.png)
+
+![The confirmation before a ban: the address, the duration and the AbuseIPDB report](docs/images/ban-confirm.png)
 
 ### Reporting to AbuseIPDB
 
@@ -398,7 +407,7 @@ Scripts fire commands at a steady pace. People pause, think and change direction
 
 ![The boss alert](docs/images/boss-alert.png)
 
-![A boss fight replayed in the fake shell, and the boss archive](docs/images/boss.png)
+![A boss fight replayed in the fake shell](docs/images/boss.png)
 
 Spotting a human by rhythm alone is a guess: expect the odd miss or false alarm.
 
@@ -406,7 +415,7 @@ Spotting a human by rhythm alone is a guess: expect the odd miss or false alarm.
 
 Every week the dashboard collects the most tried passwords, the most patient bot, the most creative command, the most typed commands, the species of the week, the ransom notes left in the fake databases, the prompts sent to the stolen GPU and the wallets bots tried to drain the fake funds into. Last week's wall stays one click away. **Download image** makes a 1200×630 picture ready for LinkedIn or a blog post, with addresses masked.
 
-![The wall of shame: top passwords, the most patient bot and the most creative command](docs/images/wall.png)
+![The wall of shame: top passwords, the most patient bot, the most creative command, the ransom notes, the stolen GPU prompts and the wallets, next to the boss archive](docs/images/wall.png)
 
 The shareable image:
 
@@ -548,6 +557,6 @@ CrowdSec, and Ollama if the installer added it, stay installed. Remove them with
 
 ## Credits and license
 
-ATLAS//ICE is MIT-licensed. It builds on [Beelzebub](https://github.com/mariocandela/beelzebub) (GPL-3.0) and [CrowdSec](https://github.com/crowdsecurity/crowdsec) (MIT). The tarpit is its own, inspired by [endlessh](https://github.com/skeeto/endlessh) and [endlessh-go](https://github.com/shizunge/endlessh-go). Map data: Natural Earth. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+ATLAS//ICE is MIT-licensed. It builds on [Beelzebub](https://github.com/mariocandela/beelzebub) (GPL-3.0) and [CrowdSec](https://github.com/crowdsecurity/crowdsec) (MIT), and ships the optional companions [Galah](https://github.com/0x4D31/galah) (Apache-2.0) and [go-pot](https://github.com/ryanolee/go-pot) (MIT). The tarpit is its own, inspired by [endlessh](https://github.com/skeeto/endlessh) and [endlessh-go](https://github.com/shizunge/endlessh-go). Map data: Natural Earth. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Made by [Atlastech](https://www.atlastech.it).
