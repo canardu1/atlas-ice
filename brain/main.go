@@ -53,6 +53,7 @@ type config struct {
 	Public                                        bool
 	LuresLog                                      string
 	GalahLog, GoPotLog                            string
+	Lures, Galah, GoPot                           string // what the installer armed: LURES, GALAH, GOPOT
 	LureBan                                       bool
 	AbuseKey                                      string
 	AbuseAuto                                     bool
@@ -118,6 +119,9 @@ func loadConfig() config {
 		LuresLog:        env("LURES_LOG", "/var/log/atlas-ice/lures/lures.log"),
 		GalahLog:        env("GALAH_LOG", "/var/log/atlas-ice/galah/events.jsonl"),
 		GoPotLog:        env("GOPOT_LOG", "/var/log/atlas-ice/gopot/access.log"),
+		Lures:           luresEnv(),
+		Galah:           env("GALAH", ""),
+		GoPot:           env("GOPOT", ""),
 		LureBan:         env("LURE_BAN", "true") != "false",
 		AbuseKey:        env("ABUSEIPDB_KEY", ""),
 		AbuseAuto:       env("ABUSEIPDB_AUTO", "false") == "true",
@@ -1051,7 +1055,7 @@ func (b *brain) routes() http.Handler {
 				"seconds": b.S.Seconds, "bans": b.S.Bans, "ai": b.S.AI, "stages": b.S.Stages,
 				"countries": b.S.Countries, "community": b.S.Community, "now": b.nowOpen(), "version": version,
 				"game": b.gameView(), "bestiary": b.bestiaryView(public), "walls": b.wallsView(public), "public": public,
-				"decoys": b.decoysView(), "families": familiesView(b.families, public),
+				"decoys": b.decoysView(), "armed": armedTraps(b.cfg), "families": familiesView(b.families, public),
 				"home": map[string]any{"lat": b.cfg.HomeLat, "lon": b.cfg.HomeLon, "name": b.cfg.NodeName},
 			}
 			if public {

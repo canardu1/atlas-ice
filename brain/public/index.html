@@ -181,7 +181,7 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 <section class="wrap" id="trapBox" style="padding-bottom:16px">
   <div class="box">
     <div class="sub"><h2>Traps <em>armed</em></h2><span class="small">Everything here is fake. Bots don't know that. The ones hit in the last day come first.</span></div>
-    <div id="decoyBox" hidden><div class="dcg" id="decoys"></div></div>
+    <div id="decoyBox" hidden><div class="dcg" id="decoys"></div><p class="dcoff" id="decoyOff" hidden></p></div>
     <div class="stbar"><p class="kind">The trap in three stages</p><div id="stages"></div></div>
   </div>
 </section>
@@ -374,6 +374,7 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .dc{background:#0b0912;border:1px solid var(--line);padding:12px 14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;align-items:center}
 .dc pre{grid-row:span 3;color:var(--cy);font:11px/1.15 "JetBrains Mono",monospace;margin:0;white-space:pre}
 .dc.hot{border-color:var(--cy)}.dc.off{opacity:.45}
+.dcoff{margin:12px 0 0;font-size:12px;color:var(--dim)}.dcoff b{color:var(--ink);font-weight:500}
 .dc b{font-size:16px;display:flex;align-items:center;gap:8px}
 .dc b i{width:8px;height:8px;border-radius:50%;background:#3a2f58;flex:none}
 .dc.hot b i{background:#39ff88;box-shadow:0 0 8px #39ff88;animation:bl 1.4s infinite}
@@ -1284,17 +1285,20 @@ const AITRAP=[
   ['aiop','AI at the keyboard','SHELL_PORT',[' [o o] ','-|LLM|-','  |_|  '],'agents spotted','']];
 const ROBOT=['  [=====]  ',' |[o] [o]| ',' |  ___  | ',' |_|LLM|_| ','  /|   |\\  '];
 const SKULL=['  .----.  ',' / x  x \\ ','|   /\\   |',' \\ |==| / ','  `----`  '];
-let DEC=null,LIVE=false;
+let DEC=null,LIVE=false,ARMED=null; // ARMED: tiles whose trap runs here (null = unknown, show all)
 const drawDecoys=()=>{
   if(!DEC)return;$('decoyBox').hidden=false;
   const tiles=L=>L.map(([id,name,port,art,bigL,hitL])=>{
     const d=DEC[id]||{hits:0,big:0},hot=d.last&&Date.now()-Date.parse(d.last)<600000,off=!d.hits;
     const main=id==='maze'?`${it(DEC.mazePages||0)} <small>${bigL}</small>`:`${it(d.big)} <small>${bigL}</small>`;
-    const sub=(id==='maze'?`${it(d.hits)} log lines`:id==='burner'&&d.extra?`deepest run ${it(d.extra)} steps`:hitL?`${it(d.hits)} ${hitL}`:'')+(d.last?` · last ${ago(d.last)}`:' · waiting');
+    const sub=(id==='maze'?`${it(d.hits)} log lines`:id==='burner'&&d.extra?`deepest run ${it(d.extra)} steps`:hitL?`${it(d.hits)} ${hitL}`:'')+(d.last?` · last ${ago(d.last)}`:ARMED?' · armed, waiting':' · waiting');
     return `<div class="dc${hot?' hot':''}${off?' off':''}"><pre aria-hidden="true">${esc(art.join('\n'))}</pre><b><i></i>${esc(name)}</b><div class="n">${main}</div><div class="s">${sub}</div></div>`}).join('');
   // one grid: the traps hit in the last day first, the rest in their usual order
-  const all=[...DECOY,...AITRAP],fresh=x=>{const d=DEC[x[0]];return d&&d.last&&Date.now()-Date.parse(d.last)<864e5?1:0};
+  // only the traps that really run on this server; the rest go in one line below
+  const every=[...DECOY,...AITRAP],armed=x=>!ARMED||ARMED.includes(x[0]),all=every.filter(armed),off=every.filter(x=>!armed(x)),fresh=x=>{const d=DEC[x[0]];return d&&d.last&&Date.now()-Date.parse(d.last)<864e5?1:0};
   $('decoys').innerHTML=tiles(all.map((x,i)=>[x,i]).sort((a,b)=>fresh(b[0])-fresh(a[0])||a[1]-b[1]).map(x=>x[0]));
+  $('decoyOff').hidden=!off.length;
+  $('decoyOff').innerHTML=off.length?`Not armed on this server: ${off.map(x=>`<b>${esc(x[1])}</b>`).join(', ')}.`:'';
 };
 /* ---------- botnet families ---------- */
 let FAM=null;
@@ -1782,6 +1786,7 @@ const demo=()=>{
   BOSSES=[{name:'Grumpy Human Operator #217',country:'Romania',ip:'185.12.x.x',secs:1260,date:new Date(now-864e5).toISOString(),cmds:[{cmd:'ls -la',out:'total 32\ndrwx------ 5 root root 4096 .\n-rw-r--r-- 1 root root  220 notes.txt'},{cmd:'cat notes.txt',out:'remember: backup key in /root/.ssh'},{cmd:'ls /root/.ssh',out:'authorized_keys  id_rsa  known_hosts'},{cmd:'ssh -i /root/.ssh/id_rsa backup@10.0.0.4',out:'ssh: connect to host 10.0.0.4 port 22: Connection timed out'}]}];
   if(location.hash==='#public'){PUBLIC=true;for(const id of ['unlockRow','demoBox','bossBox'])$(id).hidden=true;$('credit').hidden=false;$('stat').textContent='Demo of the public page'}
   const ag=m=>new Date(now-m*60000).toISOString();
+  ARMED=[...DECOY,...AITRAP].map(x=>x[0]).filter(x=>!['galah','gopot','ftp'].includes(x)); // a server without the companions
   DEC={mazePages:48210,ssh:{hits:1320,big:141,last:ag(2)},telnet:{hits:2210,big:388,last:ag(1)},mcp:{hits:9,big:9,last:ag(300)},maze:{hits:4821,big:0,last:ag(4)},
     wp:{hits:960,big:860,last:ag(3)},ollama:{hits:410,big:37,last:ag(6)},vector:{hits:26,big:5,last:ag(200)},agentbait:{hits:61,big:23,last:ag(40)},gateway:{hits:19,big:7,last:ag(95)},canary:{hits:12,big:12,last:ag(1)},burner:{hits:388,big:388,extra:137,last:ag(1)},aiop:{hits:3,big:3,last:ag(16)},docker:{hits:1840,big:63,last:ag(3)},bait:{hits:44,big:44,last:ag(25)},es:{hits:310,big:12,last:ag(90)},eth:{hits:120,big:3,last:ag(700)},redis:{hits:540,big:61,last:ag(8)},weblogic:{hits:640,big:9,last:ag(35)},pulsar:{hits:88,big:2,last:ag(150)},btc:{hits:1302,big:14,last:ag(11)},galah:{hits:230,big:6,last:ag(42)},gopot:{hits:57,big:9,last:ag(70)},smtp:{hits:2841,big:163,last:ag(4)},pop3:{hits:912,big:118,last:ag(9)},imap:{hits:1404,big:201,last:ag(7)},ftp:{hits:376,big:41,last:ag(23)},adb:{hits:519,big:88,last:ag(13)}};
   const M=(ip,name,species,rarity,cc,country)=>({ip,name,species,rarity,cc,country});
@@ -1829,7 +1834,7 @@ const live=st=>{
   PUBLIC=!!st.public;
   if(PUBLIC){for(const id of ['unlockRow','demoBox'])$(id).hidden=true;$('credit').hidden=false;
     $('note').textContent='A real server, live. Every attack shown here hit a trap.'}
-  B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];DEC=st.decoys||null;FAM=st.families||null;LIVE=true;drawBestiary();drawWall();drawBosses();drawDecoys();drawFamilies();drawReports();
+  B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];DEC=st.decoys||null;ARMED=Array.isArray(st.armed)?st.armed:null;FAM=st.families||null;LIVE=true;drawBestiary();drawWall();drawBosses();drawDecoys();drawFamilies();drawReports();
   if(!PUBLIC){$('logLink').hidden=false;$('setBtn').hidden=false;if(location.hash==='#log')openLog()}
   LIVES=st.live||[];if(!S.replay||!S.replay.length){replay=[];play()}setReplay(S.replay,S.replayIp,st.replayInfo);onLive(LIVES);
   const es=new EventSource('api/events');
