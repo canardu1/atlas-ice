@@ -25,7 +25,7 @@ func armedTraps(c config) []string {
 	if c.Lures == "" {
 		return nil
 	}
-	out := []string{"ssh", "aiop"} // the shell is always there
+	out := []string{"ssh", "aiop", "wallet", "cloudkeys", "aikeyfiles", "gittokens", "envcfg", "sshkeys", "custdata"} // the shell and its bait files are always there
 	for _, l := range strings.Split(strings.ToLower(c.Lures), ",") {
 		switch l = strings.TrimSpace(l); l {
 		case "", "none":
@@ -35,11 +35,20 @@ func armedTraps(c config) []string {
 			out = append(out, l)
 		}
 	}
-	if c.Galah != "" {
+	if flagOn(c.Galah) {
 		out = append(out, "galah")
 	}
-	if c.GoPot != "" {
+	if flagOn(c.GoPot) {
 		out = append(out, "gopot")
 	}
 	return out
+}
+
+// flagOn reads GALAH and GOPOT: true/false since v1.14.0, a binary path before.
+func flagOn(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", "false", "no", "off", "0":
+		return false
+	}
+	return true
 }

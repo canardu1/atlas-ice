@@ -260,6 +260,7 @@ func (b *brain) bestCommand(ip, cmd string, injection bool) {
 	p.Cmds++
 	p.Sample = addUnique(p.Sample, cut(cmd, 120), 6)
 	p.trackCmd(cmd)
+	b.shellBaits(ip, cmd)
 	if ids := intentsIn(cmd); len(ids) > 0 {
 		p.Intents = addIntents(p.Intents, ids...)
 		for _, id := range ids {
