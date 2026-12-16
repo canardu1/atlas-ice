@@ -32,7 +32,7 @@ func (s Seen) isNew(kind, v string) bool { _, ok := s[seenKey(kind, v)]; return 
 
 // seenKinds lists what the report tracks for novelty, and where each lives in a Week.
 func seenKinds(w *Week) map[string]map[string]int {
-	return map[string]map[string]int{"cmd": w.Cmds, "path": w.Misses, "host": w.Samples["host"], "image": w.Samples["image"]}
+	return map[string]map[string]int{"cmd": w.Cmds, "path": w.Misses, "host": w.Samples["host"], "image": w.Samples["image"], "sshkey": keyCounts(w)}
 }
 
 // absorb adds the week's items; past seenMax the oldest weeks are dropped first.
@@ -253,6 +253,20 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 		p("")
 	}
 
+	p("\n## Planted SSH keys\n")
+	if fps := topKeys(cur, 20); len(fps) == 0 {
+		p("No keys planted.")
+	} else {
+		p("Keys written into authorized_keys (fake shell or Redis), by the fingerprint `ssh-keygen -lf` prints. The comment is the attacker's own label.\n")
+		p("| Fingerprint | Type | Comment | Times | IPs | First seen | Last seen |")
+		p("|---|---|---|---:|---:|---|---|")
+		for _, fp := range fps {
+			k := cur.Keys[fp]
+			p("| `%s`%s | %s | %s | %d | %d | %s | %s |", fp, newMark(seen, "sshkey", fp), mdCell(k.Algo), mdCell(k.Comment), k.Times, len(k.IPs),
+				k.First.UTC().Format("2006-01-02 15:04"), k.Last.UTC().Format("2006-01-02 15:04"))
+		}
+	}
+
 	p("\n## AI attackers\n")
 	p("| Signal | This week | Previous |")
 	p("|---|---:|---:|")
@@ -295,7 +309,7 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 
 	p("\n## New this week\n")
 	n := 0
-	for _, kind := range []string{"cmd", "path", "host", "image"} {
+	for _, kind := range []string{"cmd", "path", "host", "image", "sshkey"} {
 		for _, x := range top(seenKinds(cur)[kind], 1<<30) {
 			if seen.isNew(kind, x.K) && n < 100 {
 				p("- %s: %s (%d)", kind, mdCell(x.K), x.N)

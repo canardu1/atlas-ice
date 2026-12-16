@@ -92,14 +92,12 @@ func (b *brain) shellAccountsTick() {
 		}
 		// planted authorized_keys: fingerprint every real-looking key line
 		for _, l := range strings.Split(a.Keys, "\n") {
-			m := reSSHKey.FindStringSubmatch(l)
-			if m == nil {
-				continue
-			}
-			fp := m[1] + " " + keyFP(m[2])
-			if !slices.Contains(p.Keys, fp) {
-				p.Keys = addUnique(p.Keys, fp, 12)
-				p.beat(now, "planted an SSH key ("+fp+")")
+			for _, k := range plantedKeys(l) {
+				fp := k.Algo + " " + k.FP
+				if !slices.Contains(p.Keys, fp) {
+					p.Keys = addUnique(p.Keys, fp, 12)
+					p.beat(now, "planted an SSH key ("+fp+")")
+				}
 			}
 		}
 		b.acctSeen[stamp] = a.SetAt

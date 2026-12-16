@@ -173,7 +173,7 @@ func TestShellAccountsTick(t *testing.T) {
 	t.Setenv("ATLAS_STATE_DIR", dir)
 	// two IPs set the same password on the same user
 	sum := "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" // sha256("test")
-	body := fmt.Sprintf(`{"users":{"superset":{"pw":%q,"by":"203.0.113.7","at":1700000001,"keys":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJunkJunkJunkJunkJunkJunkJunkJunkJunkJunk9 bot\n"}}}`, sum)
+	body := fmt.Sprintf(`{"users":{"superset":{"pw":%q,"by":"203.0.113.7","at":1700000001,"keys":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJY7WuDEtyHvU5bQPcScputb8iunEwKcZ408tOznX/DS bot\n"}}}`, sum)
 	if err := os.WriteFile(filepath.Join(dir, "shell-accounts.json"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}

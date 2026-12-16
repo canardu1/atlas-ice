@@ -9,14 +9,14 @@ import (
 // A Mirai-style key install is fingerprinted like ssh-keygen -lf would print it.
 func TestIOCSSHKeyFingerprint(t *testing.T) {
 	p := &Profile{Tags: map[string]bool{}}
-	p.trackCmd(`cd ~; rm -rf .ssh; mkdir .ssh; echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJunkJunkJunkJunkJunkJunkJunkJunkJunkJunk9 bot" >> .ssh/authorized_keys`)
+	p.trackCmd(`cd ~; rm -rf .ssh; mkdir .ssh; echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJY7WuDEtyHvU5bQPcScputb8iunEwKcZ408tOznX/DS bot" >> .ssh/authorized_keys`)
 	if len(p.Keys) != 1 {
 		t.Fatalf("want 1 key, got %v", p.Keys)
 	}
 	if !strings.HasPrefix(p.Keys[0], "ssh-ed25519 SHA256:") {
 		t.Fatalf("key should carry its SHA256 fingerprint, got %q", p.Keys[0])
 	}
-	p.trackCmd(`echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJunkJunkJunkJunkJunkJunkJunkJunkJunkJunk9 bot" >> .ssh/authorized_keys`)
+	p.trackCmd(`echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJY7WuDEtyHvU5bQPcScputb8iunEwKcZ408tOznX/DS bot" >> .ssh/authorized_keys`)
 	if len(p.Keys) != 1 {
 		t.Fatalf("the same key twice is still one IOC, got %v", p.Keys)
 	}
@@ -59,7 +59,7 @@ func TestIOCPayloadsDroppedAndRun(t *testing.T) {
 func TestIOCFamilyKeyShared(t *testing.T) {
 	one := &Profile{Tags: map[string]bool{}}
 	two := &Profile{Tags: map[string]bool{}}
-	key := `ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7junkjunkjunkjunkjunkjunkjunkjunkjunkjunkjunkjunkjunkjun ops`
+	key := `ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC6DoKWklqNV3Gsahm17GsnXNNn14IV6IM6TVjsAl6Qygfkl6dJn3YSyBYiy/o3k+pZreUSmuHIPRTcL59ZrTd2xzcY+Yw4G+T3QecNtEbfNZpnKOcLYLjU4NG5j2/cx1iePCcszeiouBUZo+xUBLUqtsoTHUFy4fC8XtX6GYmb2Ar+ITpysXbyE2kpWbO0qi8YcJhpnPGI+PCP12Y7D9E8Mzd1IELLqeyFjLLJPosdfQbHP4ymZyd5fu4BfpbJt4SdB+jejbM5XE4rinSQWQjXlhv7mt1t7QPKGzED8l6V4lXGFJsqf/Ck9ZlobQF8Cv/uohWuTM8dbSVSC0aa3nfp ops`
 	one.trackCmd(`echo '` + key + `' >> .ssh/authorized_keys`)
 	two.trackCmd(`echo '` + key + `' >> .ssh/authorized_keys`)
 	var a, b bool
@@ -100,7 +100,7 @@ func TestIOCURLsAndEmails(t *testing.T) {
 func TestIOCDossierShowsKeys(t *testing.T) {
 	b := testBrain(t)
 	b.onShell(`{"event":{"Protocol":"SSH","SourceIp":"198.51.100.9","Status":"Start","ID":"k1"}}`)
-	b.onShell(`{"event":{"Protocol":"SSH","SourceIp":"198.51.100.9","Status":"Interaction","ID":"k1","Command":"echo ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7junkjunkjunkjunkjunkjunkjunkjunkjunkjunkjunkjunkjunkjun >> .ssh/authorized_keys","CommandOutput":""}}`)
+	b.onShell(`{"event":{"Protocol":"SSH","SourceIp":"198.51.100.9","Status":"Interaction","ID":"k1","Command":"echo ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC6DoKWklqNV3Gsahm17GsnXNNn14IV6IM6TVjsAl6Qygfkl6dJn3YSyBYiy/o3k+pZreUSmuHIPRTcL59ZrTd2xzcY+Yw4G+T3QecNtEbfNZpnKOcLYLjU4NG5j2/cx1iePCcszeiouBUZo+xUBLUqtsoTHUFy4fC8XtX6GYmb2Ar+ITpysXbyE2kpWbO0qi8YcJhpnPGI+PCP12Y7D9E8Mzd1IELLqeyFjLLJPosdfQbHP4ymZyd5fu4BfpbJt4SdB+jejbM5XE4rinSQWQjXlhv7mt1t7QPKGzED8l6V4lXGFJsqf/Ck9ZlobQF8Cv/uohWuTM8dbSVSC0aa3nfp >> .ssh/authorized_keys","CommandOutput":""}}`)
 	d := lockedDossier(b, "198.51.100.9")
 	keys, _ := d["keys"].([]string)
 	if len(keys) == 0 {

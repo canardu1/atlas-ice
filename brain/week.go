@@ -53,6 +53,7 @@ type Week struct {
 	Logins      map[string]int             `json:"logins"` // "user / password"
 	Users       map[string]int             `json:"users"`
 	Passwords   map[string]int             `json:"passwords"`
+	Keys        map[string]*KeyWeek        `json:"keys,omitempty"` // planted SSH keys by fingerprint
 }
 
 // weekStart is Monday 00:00 UTC of t's ISO week.
@@ -111,6 +112,14 @@ func (w *Week) init() {
 	}
 	if w.Passwords == nil {
 		w.Passwords = map[string]int{}
+	}
+	if w.Keys == nil {
+		w.Keys = map[string]*KeyWeek{}
+	}
+	for _, k := range w.Keys {
+		if k.IPs == nil {
+			k.IPs = map[string]bool{}
+		}
 	}
 }
 
