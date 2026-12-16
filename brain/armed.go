@@ -35,11 +35,20 @@ func armedTraps(c config) []string {
 			out = append(out, l)
 		}
 	}
-	if c.Galah != "" {
+	if flagOn(c.Galah) {
 		out = append(out, "galah")
 	}
-	if c.GoPot != "" {
+	if flagOn(c.GoPot) {
 		out = append(out, "gopot")
 	}
 	return out
+}
+
+// flagOn reads GALAH and GOPOT: true/false since v1.14.0, a binary path before.
+func flagOn(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", "false", "no", "off", "0":
+		return false
+	}
+	return true
 }

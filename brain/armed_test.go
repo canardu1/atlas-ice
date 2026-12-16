@@ -32,3 +32,15 @@ func TestArmedTrapsNone(t *testing.T) {
 		t.Errorf("want only the shell and its baits, got %v", got)
 	}
 }
+
+func TestArmedTrapsCompanionFlags(t *testing.T) {
+	// since v1.14.0 the installer writes true/false; older installs stored a binary path
+	got := armedTraps(config{Lures: "redis", Galah: "false", GoPot: "true"})
+	if slices.Contains(got, "galah") || !slices.Contains(got, "gopot") {
+		t.Errorf("galah=false gopot=true: got %v", got)
+	}
+	got = armedTraps(config{Lures: "redis", Galah: "/usr/local/bin/galah", GoPot: "0"})
+	if !slices.Contains(got, "galah") || slices.Contains(got, "gopot") {
+		t.Errorf("galah=path gopot=0: got %v", got)
+	}
+}
