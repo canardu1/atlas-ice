@@ -77,6 +77,9 @@ var reUsermodP = regexp.MustCompile(`\busermod\b[^;|&]*?-p\s+'?([^'\s]+)'?\s+([a
 // token used as a here-doc delimiter is syntax, not a marker.
 var reMarker = regexp.MustCompile(`\b(?:echo|printf)\s+(?:-[a-zA-Z]+\s+)*["']?(_{2,3}[A-Z][A-Z0-9_]{2,}_{0,3})["']?\s*$`)
 
+// reMarkerSep splits a line into its simple commands for the marker scan.
+var reMarkerSep = regexp.MustCompile(`;|&&|\|\||\n`)
+
 // markerExclude are tokens too generic to pin a family on.
 var markerExclude = map[string]bool{
 	"__EOF__": true, "__EOL__": true, "__END__": true, "__DONE__": true,
@@ -115,6 +118,7 @@ func fileIOC(p string) (string, bool) {
 
 // trackCmd keeps the attacker's commands in order and the hosts it downloads from.
 func (p *Profile) trackCmd(cmd string) {
+	full := cut(cmd, 4000) // takeover IOCs (markers, keys) sit late on long one-liners
 	cmd = cut(cmd, 200)
 	now := time.Now().UTC().Format(time.RFC3339)
 	// a pending here-doc body eats lines verbatim until its delimiter —
@@ -194,7 +198,7 @@ func (p *Profile) trackCmd(cmd string) {
 			p.beat(now, "dropped "+f)
 		}
 	}
-	p.trackTakeover(cmd, now)
+	p.trackTakeover(full, now)
 }
 
 // chpwDelimOf returns the delimiter when the command opens a heredoc into
@@ -236,11 +240,13 @@ func (p *Profile) trackTakeover(cmd string, now string) {
 		p.learnSetPW(m[2], m[1], now, true)
 	}
 	// `echo __TOKEN__` script markers
-	if m := reMarker.FindStringSubmatch(cmd); m != nil && !markerExclude[m[1]] {
-		if !slices.Contains(p.Markers, m[1]) {
-			p.Markers = addUnique(p.Markers, m[1], 16)
-			p.beat(now, "printed marker "+m[1])
+	for _, seg := range reMarkerSep.Split(cmd, -1) {
+		m := reMarker.FindStringSubmatch(strings.TrimSpace(seg))
+		if m == nil || markerExclude[m[1]] || slices.Contains(p.Markers, m[1]) {
+			continue
 		}
+		p.Markers = addUnique(p.Markers, m[1], 16)
+		p.beat(now, "printed marker "+m[1])
 	}
 }
 
@@ -270,7 +276,7 @@ func (p *Profile) learnSetPW(user, pw, now string, isHash bool) {
 	sum := sha256.Sum256([]byte(pw))
 	dig := hex.EncodeToString(sum[:])
 	entry := user + "=" + dig
-	if !slices.Contains(p.SetPWD, entry) {
+	if !weakSetPW(pw, isHash) && !slices.Contains(p.SetPWD, entry) {
 		p.SetPWD = addUnique(p.SetPWD, entry, 16)
 	}
 	shown := pw
@@ -348,7 +354,12 @@ func familyKeys(p *Profile) []string {
 		k = append(k, "sshkey:"+fp)
 	}
 	for _, sp := range p.SetPWD {
-		k = append(k, "setpw:"+sp)
+		// the password, not the account, is the crew's fingerprint: the
+		// same one planted on root and on superset is the same operator
+		_, dig, _ := strings.Cut(sp, "=")
+		if !weakDigest[dig] {
+			k = append(k, "setpw:"+dig)
+		}
 	}
 	for _, mk := range p.Markers {
 		k = append(k, "marker:"+mk)
@@ -584,7 +595,18 @@ func (b *brain) transcript(ip string) []Cmd {
 	if len(out) > 120 {
 		out = out[len(out)-120:]
 	}
-	return out
+	// planted passwords never leave the brain in clear (see maskSetPWLines)
+	lines := make([]string, len(out))
+	for i, c := range out {
+		lines[i] = c.Cmd
+	}
+	masked := maskSetPWLines(lines)
+	res := make([]Cmd, len(out))
+	for i, c := range out {
+		c.Cmd = masked[i]
+		res[i] = c
+	}
+	return res
 }
 
 func (b *brain) findProfile(ip string) *Profile {
@@ -627,7 +649,7 @@ func (b *brain) dossier(ip string) map[string]any {
 	}
 	out := map[string]any{"ip": p.IP, "name": p.Name, "species": d.Name, "speciesId": d.ID, "rarity": d.Rarity, "desc": d.Desc,
 		"country": p.Country, "cc": p.CC, "first": p.First, "last": p.Last, "traps": p.Traps, "tarpitSec": p.TarpitSec,
-		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": cmds, "transcript": b.transcript(ip),
+		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": maskSetPWLines(cmds), "transcript": b.transcript(ip),
 		"hosts": p.Hosts, "images": p.Images, "keys": p.Keys, "payloads": p.Payloads,
 		"setpw": p.SetPW, "markers": p.Markers,
 		"urls": p.URLs, "emails": p.Emails,
@@ -907,4 +929,89 @@ func (b *brain) intelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http
 		json.NewEncoder(w).Encode(map[string]any{"ok": true, "score": score})
 	}))
 	b.banRoutes(mux, auth)
+}
+
+// weakList are passwords too common to tie two crews together.
+var weakList = []string{"123456", "12345678", "123456789", "1234567890", "password", "Password1",
+	"P@ssw0rd", "admin", "admin123", "root", "root123", "toor", "qwerty", "qwerty123", "111111",
+	"000000", "abc123", "1q2w3e4r", "passw0rd", "changeme", "letmein", "welcome", "ubuntu", "test", "test123"}
+
+var weakDigest = func() map[string]bool {
+	m := map[string]bool{}
+	for _, w := range weakList {
+		s := sha256.Sum256([]byte(w))
+		m[hex.EncodeToString(s[:])] = true
+	}
+	return m
+}()
+
+// weakSetPW reports a planted password that proves nothing about who set
+// it: short, or on the common list. A hash is never weak (it carries a salt).
+func weakSetPW(pw string, isHash bool) bool {
+	if isHash {
+		return false
+	}
+	return len(pw) < 8 || slices.Contains(weakList, pw)
+}
+
+// maskPW keeps the first four characters of a planted password, like the
+// "Passwords it set" chips.
+func maskPW(pw string) string {
+	if len(pw) > 4 {
+		return pw[:4] + "…"
+	}
+	return pw + "…"
+}
+
+// maskSetPWLines masks the passwords that command lines plant (chpasswd
+// pairs, echo blobs piped into passwd, here-doc bodies), so the dossier and
+// the text copied from it never carry one in clear. Hashes stay as they are.
+func maskSetPWLines(lines []string) []string {
+	out := make([]string, len(lines))
+	delim, kind := "", ""
+	for i, l := range lines {
+		out[i] = l
+		if delim != "" {
+			if strings.TrimSpace(l) == delim {
+				delim = ""
+				continue
+			}
+			if kind == "chpasswd" {
+				out[i] = reUserPass.ReplaceAllStringFunc(l, func(m string) string {
+					u, pw, _ := strings.Cut(m, ":")
+					return u + ":" + maskPW(pw)
+				})
+			} else {
+				out[i] = maskPW(strings.TrimSpace(l))
+			}
+			continue
+		}
+		if d := chpwDelimOf(l); d != "" {
+			delim, kind = d, "chpasswd"
+			if !strings.Contains(l, "chpasswd") {
+				kind = "passwd"
+			}
+			continue
+		}
+		lc := strings.ToLower(l)
+		if !strings.Contains(lc, "passwd") {
+			continue
+		}
+		out[i] = reEchoBlob.ReplaceAllStringFunc(l, func(m string) string {
+			sm := reEchoBlob.FindStringSubmatch(m)
+			blob := sm[1]
+			var parts []string
+			for _, p := range strings.Split(blob, `\n`) {
+				if u, pw, ok := strings.Cut(p, ":"); ok && strings.Contains(lc, "chpasswd") {
+					parts = append(parts, u+":"+maskPW(pw))
+				} else if p != "" {
+					parts = append(parts, maskPW(p))
+				} else {
+					parts = append(parts, p)
+				}
+			}
+			return strings.Replace(m, blob, strings.Join(parts, `\n`), 1)
+		})
+	}
+	return out
 }

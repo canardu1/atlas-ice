@@ -205,7 +205,7 @@ The shell also **keeps state** (`patches/beelzebub/0003-ssh-fake-filesystem.patc
 
 The shell answers like a real Ubuntu box **deterministically** (`patches/beelzebub/0006`): it splits each line on `;`, `&&`, `||` and `|`, honors quotes, escapes, heredocs and `VAR=x` prefixes, runs the first stage against the machine profile and then really applies the filters — `grep`/`egrep`/`fgrep` (`-i -v -c -o -h -w -m`), `cut` (`-d -f -c`), `awk` (`'{print $2" "$3}'`, `-F`, `NR==`, `END`), `sed` (`s/…/…/g`, `-n p`), `head`/`tail` (`-n`, `-c`), `wc`, `tr`, `sort`, `uniq`, `xargs`, `echo -e/-n`, `for x in …; do … done`. `grep` exit codes drive `&&`/`||`, byte-exact output included (no newline where a real `printf` would not put one), and anything unsupported falls through to the AI unnoticed. The same command always answers the same: AI replies are cached per normalized command and discarded when they contradict the machine profile.
 
-Takeovers work like the real thing. `passwd` (interactive, piped `echo -e "old\nnew\nnew" | passwd`, or `passwd user` as root), `chpasswd` from a pipe or heredoc, `usermod -p`, `chattr -i`/`lsattr` and a missing `lockr` (`command not found`) all behave byte-for-byte as Ubuntu 22.04, and the password the attacker plants becomes that user's real one: `ATLAS_STATE_DIR` persists the fake accounts, and with `SHELL_PASSWORD_REALISM` (`true` by default) only the last password set opens the shell — earlier stolen passwords stop working, like a real sshd, at the cost of fewer repeat visits from the crews that keep them. The brain mines all of it: planted passwords, SSH keys and script markers (`echo ___END___`-style tokens) become `setpw:`/`sshkey:`/`marker:` family keys — stronger than shared brute-force tries — shown in the dossier (passwords masked, never in reports).
+Takeovers work like the real thing. `passwd` (interactive, piped `echo -e "old\nnew\nnew" | passwd`, or `passwd user` as root), `chpasswd` from a pipe or heredoc, `usermod -p`, `chattr -i`/`lsattr` and a missing `lockr` (`command not found`) all behave byte-for-byte as Ubuntu 22.04, and the password the attacker plants becomes that user's real one: `ATLAS_STATE_DIR` persists the fake accounts, and with `SHELL_PASSWORD_REALISM` (`true` by default) the crew that changed a password finds a real box: the last password it set opens the shell from any address (so a second machine of the same crew is linked at once), the passwords it set before are refused, and so is anything else it tries from the addresses that changed it, after sshd's two-second pause. Other bots keep the normal admission rules, so one takeover never locks every later brute-forcer out of root. A password set as a hash (`usermod -p`) cannot be checked against what is typed, so it changes nothing. Uptime runs from one boot time kept in `ATLAS_STATE_DIR`, the same in every session and after restarts. The brain mines all of it: planted passwords, SSH keys and script markers (`echo ___END___`-style tokens) become `setpw:`/`sshkey:`/`marker:` family keys — stronger than shared brute-force tries — shown in the dossier (passwords masked, never in reports).
 
 ## The dashboard
 
@@ -307,7 +307,12 @@ Bots rarely work alone: the same crew hits you from dozens of infected machines.
 - the same **dropper host** in their `wget`/`curl`/`tftp` commands;
 - the same **rare password** (passwords everyone tries, like `123456`, don't count);
 - the same **opening script**: their first three commands, with numbers and links ignored;
-- the same **Docker image** (except plain base images such as `alpine`).
+- the same **Docker image** (except plain base images such as `alpine`);
+- the same **password it set** (`setpw:`) with `passwd`, `chpasswd` or `usermod -p`, whatever the account: the strongest link there is, because a crew reuses its own password; short or common ones (`123456`, `root123`) don't count;
+- the same **SSH key it planted** (`sshkey:`, the `SHA256:` fingerprint `ssh-keygen -lf` prints);
+- the same **script marker** (`marker:`), a progress token such as `echo __RP_A__` anywhere on the line; generic ones like `__EOF__` or `__END__` don't count.
+
+Planted passwords are shown masked (`Rp-9…`) in the dossier, in its command log and in the text you copy from it, and never go into an AbuseIPDB report.
 
 Linked attackers form a **family** with a generated name, such as *Rusty Hydra*. Each family shows its members as a small graph, the countries it attacks from and the traits that give it away. A new family of three or more triggers a notification.
 
@@ -477,7 +482,7 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `URLHAUS_SUBMIT` / `URLHAUS_DAILY` | `false` / `100` | submit the dropper URLs bots try to URLhaus, anonymously, at most this many a day |
 | `QUICKSAND` | `true` | slower tarpit for returning bots |
 | `SHELL_ADMIT_AFTER` | `3` | the fake shell lets in, whatever the password, the n-th attempt of the same IP or the n-th time the same password is tried from any IP (botnets spread one list over many IPs); `0`: only the passwords in its list |
-| `SHELL_PASSWORD_REALISM` | `true` | after an attacker changes a user's password, only that password opens the shell — old ones are refused like a real sshd; `false` keeps accepting everything |
+| `SHELL_PASSWORD_REALISM` | `true` | after an attacker changes a user's password, that password opens the shell and its older ones are refused; the addresses that changed it get nothing else in. Other bots keep the `SHELL_ADMIT_AFTER` rules. `false`: changed passwords never decide a login. Trade-off: on, a crew sees its takeover stick and comes back with its own password (best for linking); off, it may notice its old password still works |
 | `TARPIT_BAN` | `false` | also ban IPs that scan the tarpit (see Quicksand) |
 | `AI_PROVIDER` / `AI_MODEL` | `deepseek` / `deepseek-chat` | the model behind the fake shell; change with `sudo atlas-ice reconfigure` |
 | `PUBLIC_PAGE` | `false` | anonymized public page at `/atlas-ice/public/` |
