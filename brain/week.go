@@ -202,6 +202,9 @@ func (w *Week) session(cmds int, secs float64, last string) {
 
 // login counts a username and password a bot tried on the fake SSH or Telnet.
 func (w *Week) login(user, pass string) {
+	if protocolNoise(user) || protocolNoise(pass) {
+		return
+	}
 	w.LoginTries++
 	user, pass = cutChars(user, maxItemChars), cutChars(pass, maxItemChars)
 	if pass == "" {
@@ -402,3 +405,9 @@ func (b *brain) reportList() []reportInfo {
 	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
 	return out
 }
+
+var reProtoNoise = regexp.MustCompile(`(?i)xmlns|://|^(GET|POST|HEAD|PUT|OPTIONS|CONNECT) /|HTTP/1\.|<\?xml|[\x00-\x08\x0a-\x1f\x7f]|\t`)
+
+// protocolNoise reports a "username" or "password" that is really a piece of
+// another protocol (HTTP, SOAP, binary) sent to a login prompt.
+func protocolNoise(s string) bool { return reProtoNoise.MatchString(s) }
