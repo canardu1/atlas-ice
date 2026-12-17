@@ -22,7 +22,7 @@ body{counter-reset:sec}
 .box::before,.box::after{position:absolute;font:14px/1 "JetBrains Mono",monospace;color:var(--cy);opacity:.7;pointer-events:none}
 .box::before{content:"┌─";left:-1px;top:-1px}
 .box::after{content:"─┘";right:-1px;bottom:-1px}
-.box h2::before{counter-increment:sec;content:"//" counter(sec,decimal-leading-zero) " ";font:600 13px "JetBrains Mono",monospace;color:var(--dim);vertical-align:middle;margin-right:4px}
+.box h2::before{counter-increment:sec;content:"■ //" counter(sec,decimal-leading-zero) " ";font:600 13px "JetBrains Mono",monospace;color:var(--dim);vertical-align:middle;margin-right:4px}
 .ascii{font:11px/1.15 "JetBrains Mono",monospace;white-space:pre;margin:0;color:var(--dim)}
 /* sections reveal once as they scroll in: the frame draws itself from the corners, the
    content rises, the bars fill */
@@ -306,7 +306,13 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .ch .h span:last-child{color:var(--yl);font-size:14px}
 .ch .b{display:flex;align-items:center;gap:10px;margin-top:6px}
 .ch .bar{flex:1;height:10px;margin:0}
-.ch .b span{font-family:"JetBrains Mono",monospace;font-size:13px;color:var(--dim);min-width:80px;text-align:right}
+.ch .b span{font-family:"JetBrains Mono",monospace;font-size:13px;color:var(--dim);min-width:80px;text-align:left}
+.ch .b .aw{min-width:0;color:var(--cy);font-size:10px}
+.mr{position:relative;width:52px;height:52px;flex:none;display:grid;place-items:center}
+.mr svg{position:absolute;inset:0;width:100%;height:100%}
+.mr line{stroke:#2a2340;stroke-width:2.4}.mr line.on{stroke:var(--c);filter:drop-shadow(0 0 2px var(--c))}
+.mr b{position:relative;font:600 11px "JetBrains Mono",monospace;color:var(--ink)}
+.rk .mr{width:48px;height:48px}.rk b small{font-size:11px;color:var(--cy);letter-spacing:.06em}
 .ach{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px}
 .ach .a.sec{border-style:dashed;opacity:.7}
 .a{display:flex;gap:12px;align-items:center;padding:12px;background:#0b0912;border:1px solid var(--line)}
@@ -328,6 +334,18 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .box{background:var(--panel);border:1px solid var(--line);padding:16px}
 .box h2{font-size:22px;margin-bottom:12px}
 .box h2 em{font-style:normal;color:var(--cy)}
+/* HUD header shared by every panel: the title sits in a solid bar, like the trap tiles */
+.box.box>h2,.box.box>.sub{margin:-16px -16px 14px;padding:7px 14px 7px 12px;background:var(--cy);color:#07060b;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;position:relative}
+.box.box>.sub{justify-content:flex-start}
+.box.box>.sub h2{color:#07060b;margin:0}
+.box.box>h2,.box.box>.sub h2{font-size:18px;text-shadow:none!important}
+.box.box>h2 em,.box.box>.sub h2 em{color:#07060b!important;text-shadow:none!important;text-decoration:underline 2px;text-underline-offset:4px}
+.box.box>h2::before,.box.box>.sub h2::before{color:#07060bb0!important}
+.box.box>.sub .small,.box.box>.sub>span{color:#07060bcc!important;font-size:12px;flex:1;min-width:200px}
+.box.box>h2::after,.box.box>.sub::after{content:"";margin-left:auto;flex:none;width:54px;height:10px;background:repeating-linear-gradient(135deg,#07060b 0 3px,#0000 3px 7px)}
+.box.box>h2 a,.box.box>h2 .livebadge{color:#07060b!important;border-color:#07060b!important;background:none!important;box-shadow:none!important}
+.box.box>h2 [hidden]{display:none!important}
+
 .feed{height:300px;overflow:hidden;font-size:13px;display:flex;flex-direction:column;gap:3px}
 .feed div{flex:none;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:in .4s}
 @keyframes in{from{opacity:0;transform:translateX(-8px)}}
@@ -902,6 +920,9 @@ document.querySelectorAll('.k .ring svg').forEach(sv=>{
   for(let i=0;i<RT;i++){const a=(i/RT)*2*Math.PI-Math.PI/2,c=Math.cos(a),n=Math.sin(a);h+=`<line x1="${(50+41*c).toFixed(2)}" y1="${(50+41*n).toFixed(2)}" x2="${(50+47*c).toFixed(2)}" y2="${(50+47*n).toFixed(2)}"/>`}
   for(const [x1,y1,x2,y2] of [[50,-2,50,4],[50,96,50,102],[-2,50,4,50],[96,50,102,50]])h+=`<line class="cross" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
   sv.innerHTML=h});
+const miniRing=(f,c,label)=>{const N=32;let h='';f=Math.max(0,Math.min(1,f||0));const on=Math.round(N*f);
+  for(let i=0;i<N;i++){const a=i/N*2*Math.PI-Math.PI/2,x=Math.cos(a),y=Math.sin(a);h+=`<line x1="${(24+15*x).toFixed(1)}" y1="${(24+15*y).toFixed(1)}" x2="${(24+21*x).toFixed(1)}" y2="${(24+21*y).toFixed(1)}"${i<on?` class="on"`:''}/>`}
+  return `<span class="mr" style="--c:${c}" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 48 48" aria-hidden="true">${h}</svg><b>${Math.round(f*100)}%</b></span>`};
 const nextMile=v=>{let m=1;for(;;){for(const k of [1,2,5]){if(k*m>v)return k*m}m*=10}};
 const ringSet=(id,v,fmt)=>{
   const r=document.querySelector(`.ring[data-for="${id}"]`);if(!r)return;
@@ -1208,12 +1229,12 @@ const drawGame=()=>{
   $('holder').innerHTML=H?`Most patient visitor: <b style="color:var(--ink)">${hrs(H.secs)}</b> in the ${esc((TRAPS[H.trap]||[H.trap])[0])}`:'';
   const left=Math.max(0,Date.parse(G.weekEnds)-Date.now()),dd=Math.floor(left/864e5),hh=Math.floor(left%864e5/36e5);
   $('weekLeft').textContent=`Reset in ${dd} days ${hh} hours`;
-  $('challenges').innerHTML=G.challenges.map(c=>`<div class="ch"><div class="h"><span>${c.done?'✓ ':''}${esc(c.name)}</span><span>+${it(c.reward)} XP</span></div><div class="b"><div class="bar" style="--c:${c.done?'#39ff88':'var(--cy)'}"><i style="width:${Math.min(100,c.progress/c.target*100)}%"></i></div><span>${it(c.progress)}/${it(c.target)}${c.unit?' '+c.unit:''}</span></div></div>`).join('');
+  $('challenges').innerHTML=G.challenges.map(c=>`<div class="ch"><div class="h"><span>${c.done?'✓ ':''}${esc(c.name)}</span><span>+${it(c.reward)} XP</span></div><div class="b">${miniRing(c.progress/c.target,c.done?'#39ff88':'var(--cy)',`${Math.round(Math.min(1,c.progress/c.target)*100)} percent done`)}<span class="aw" aria-hidden="true">▸</span><span>${it(c.progress)}/${it(c.target)}${c.unit?' '+c.unit:''}</span></div></div>`).join('');
   const A=G.achievements;
   $('achCount').textContent=`${A.filter(a=>a.unlocked).length} of ${A.length}`;
   $('ach').innerHTML=A.map(a=>a.secret&&!a.unlocked?`<div class="a sec"><div class="ic">${svg(IC.lock)}</div><div style="flex:1;min-width:0"><b>???</b><div class="d">A secret achievement</div></div></div>`:`<div class="a${a.unlocked?' on':''}"><div class="ic">${svg(IC[a.id]||IC.first_blood)}</div><div style="flex:1;min-width:0"><b>${esc(a.name)}</b><div class="d">${esc(a.desc)}</div>${a.unlocked?'':`<div class="pb"><div class="bar" style="--c:var(--dim)"><i style="width:${a.progress/a.target*100}%"></i></div><span>${it(a.progress)}/${it(a.target)}</span></div>`}</div></div>`).join('');
   $('ranks').innerHTML=G.ranks.map((r,i)=>{const n=G.ranks[i+1],cur=G.level>=r.lv&&(!n||G.level<n.lv),past=n&&G.level>=n.lv;
-    return `<div class="rk${cur?' cur':past?' past':''}"><span class="mono">Lv ${r.lv}</span><b>${esc(r.name)}</b><span>${cur?'current':past?'passed':i===G.ranks.length-1?'final rank':`in ${r.lv-G.level} levels`}</span></div>`}).join('');
+    return `<div class="rk${cur?' cur':past?' past':''}">${cur&&G.levelNext>G.levelStart?miniRing((G.xp-G.levelStart)/(G.levelNext-G.levelStart),'var(--cy)',`level ${G.level}, progress to the next level`):`<span class="mono">Lv ${r.lv}</span>`}<b>${cur?`<small class="mono">LV ${r.lv} ▸ </small>`:''}${esc(r.name)}</b><span>${cur?'current':past?'passed':i===G.ranks.length-1?'final rank':`in ${r.lv-G.level} levels`}</span></div>`}).join('');
   const btn=(u,pressed,sw)=>`<button class="u" type="button" data-u="${u.id}" aria-pressed="${pressed}" ${owned(u)?'':'disabled'}>${sw}<span>${esc(u.name)}<small>${owned(u)?(pressed?'In use':'Unlocked'):`Unlocks at level ${u.lv}`}</small></span></button>`;
   $('uTheme').innerHTML=G.unlocks.filter(u=>u.kind==='theme').map(u=>btn(u,P.theme===u.id,`<i style="background:${u.color};box-shadow:0 0 10px ${u.color}"></i>`)).join('');
   $('uGlobe').innerHTML=G.unlocks.filter(u=>u.kind==='globe').map(u=>btn(u,P.globe===u.id,svg(IC.globetrotter))).join('');
