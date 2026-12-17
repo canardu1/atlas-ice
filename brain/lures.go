@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -19,9 +20,24 @@ type DecoyStat struct {
 	Big   int    `json:"big"`   // the ones that matter: logins, notes, heists, tool calls...
 	Last  string `json:"last"`  // time of the latest interaction
 	Extra int    `json:"extra"` // decoy-specific: maze pages, bytes...
+	// the latest counted actions, for the dashboard's Review: kept out of the
+	// tile view, which the public page also gets
+	Recent []DecoyHit `json:"recent,omitempty"`
 }
 
-func (b *brain) decoy(id string, big bool, extra int) {
+// DecoyHit is one counted action: who did what, and when. What is attacker data.
+type DecoyHit struct {
+	T       string `json:"t"`
+	IP      string `json:"ip"`
+	Country string `json:"country,omitempty"`
+	What    string `json:"what"`
+}
+
+const decoyRecentMax = 30
+
+// decoy counts an interaction with a trap tile; a big one is also kept, with
+// the address and what it did, among the tile's latest counted actions.
+func (b *brain) decoy(id string, big bool, extra int, ip, what string) {
 	if b.S.Decoys == nil {
 		b.S.Decoys = map[string]*DecoyStat{}
 	}
@@ -33,6 +49,14 @@ func (b *brain) decoy(id string, big bool, extra int) {
 	d.Hits++
 	if big {
 		d.Big++
+		h := DecoyHit{T: time.Now().UTC().Format(time.RFC3339), IP: ip, What: cut(strings.TrimSpace(what), 200)}
+		if p := b.S.Profiles[ip]; p != nil {
+			h.Country = p.Country
+		}
+		d.Recent = append(d.Recent, h)
+		if n := len(d.Recent) - decoyRecentMax; n > 0 {
+			d.Recent = append([]DecoyHit(nil), d.Recent[n:]...)
+		}
 	}
 	if extra > d.Extra {
 		d.Extra = extra
@@ -583,7 +607,11 @@ func (b *brain) onLure(line string) {
 		extra, _ = strconv.Atoi(d)
 		b.S.MazePages += 10
 	}
-	b.decoy(tile, big, extra)
+	what := e.Action
+	if d != "" {
+		what += ": " + d
+	}
+	b.decoy(tile, big, extra, ip, what)
 	b.reclassify(p)
 	b.bestiaryDirty = true
 }
@@ -602,7 +630,7 @@ func (b *brain) onMCP(ip, call string) {
 	if g.Agents == 1 || p.Cmds == 1 {
 		b.toast("agent", "Rogue AI agent", "An agent is calling the fake tools: "+cut(tool, 30), 50)
 	}
-	b.decoy("mcp", true, 0)
+	b.decoy("mcp", true, 0, ip, tool+" "+args)
 	b.event(2, ip, "AI agent called "+cut(tool, 30)+" "+cut(args, 50))
 	b.reclassify(p)
 	b.lureBan("mcp", ip, "AI agent on the fake MCP server")
@@ -644,7 +672,9 @@ func ransomView(list []RansomNote, public bool) []RansomNote {
 func (b *brain) decoysView() map[string]any {
 	out := map[string]any{"mazePages": b.S.MazePages}
 	for k, v := range b.S.Decoys {
-		out[k] = v
+		c := *v
+		c.Recent = nil
+		out[k] = &c
 	}
 	return out
 }
@@ -664,4 +694,28 @@ func commas(n int) string {
 		s = s[:i] + "," + s[i:]
 	}
 	return s
+}
+
+// decoyAPI answers GET /api/decoy?id=eth with the tile's latest counted actions,
+// newest first. Password only: it names attacker addresses.
+func (b *brain) decoyAPI(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	id := r.URL.Query().Get("id")
+	b.mu.Lock()
+	out := map[string]any{"id": id, "big": 0, "recent": []DecoyHit{}}
+	if d := b.S.Decoys[id]; d != nil {
+		rec := make([]DecoyHit, len(d.Recent))
+		for i, h := range d.Recent {
+			rec[len(rec)-1-i] = h
+		}
+		out["big"], out["recent"] = d.Big, rec
+	}
+	j, _ := json.Marshal(out)
+	b.mu.Unlock()
+	w.Header().Set("content-type", "application/json")
+	w.Header().Set("cache-control", "no-store")
+	w.Write(j)
 }

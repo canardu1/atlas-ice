@@ -385,6 +385,13 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .dc .n{font:600 20px "Chakra Petch",sans-serif;color:var(--ink)}
 .dc .n small{font-size:13px;color:var(--dim);font-weight:400}
 .dc .s{font-size:12px;color:var(--dim)}
+.dc b .rv{margin:0 0 0 auto;min-height:28px;padding:2px 10px;font:600 11px "JetBrains Mono",monospace;letter-spacing:.08em;text-transform:uppercase;background:#0b0912;color:var(--cy);border:1px solid var(--cy);clip-path:none;cursor:pointer}
+.dc b .rv:hover,.dc b .rv:focus-visible{background:var(--cy);color:#07060b}
+.rev{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.rev li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;padding:10px 12px;border:1px solid var(--line);background:#0b0912}
+.rev .w{grid-column:1/-1;font:13px/1.45 "JetBrains Mono",monospace;color:var(--ink);overflow-wrap:anywhere;white-space:pre-wrap}
+.rev time{font-size:12px;color:var(--dim)}
+.rev button{justify-self:start;margin:0;padding:0;min-height:0;background:none;border:0;clip-path:none;color:var(--cy);font:600 13px "JetBrains Mono",monospace;cursor:pointer;text-decoration:underline}
 .dc .d{grid-column:1/-1;margin:6px 0 0;padding-top:8px;border-top:1px solid var(--line);font-size:12px;line-height:1.45;color:var(--dim)}
 .dc .d span{display:block;margin-top:3px}.dc .d b{font-size:11px;display:inline;color:var(--cy);letter-spacing:.06em;text-transform:uppercase;margin-right:4px}
 </style>
@@ -666,6 +673,10 @@ option{background:#0b0912;color:var(--ink)}
   <p class="tag" aria-hidden="true">// CONFIRM</p><h4 id="askT"></h4><p id="askP"></p>
   <div class="btns"><button type="submit" class="sec" value="no" id="askNo">Cancel</button><button type="submit" class="ok" value="ok" id="askOk"></button></div>
 </form></dialog>
+<div class="dos" id="revv" hidden role="dialog" aria-modal="true" aria-labelledby="revTitle"><div class="dosIn">
+  <div class="hd" style="display:flex;justify-content:space-between;align-items:center"><h3 id="revTitle" style="margin:0">Review</h3><button type="button" class="x" id="revX">Close</button></div>
+  <p class="help" id="revInfo" style="margin:8px 0 14px"></p><ol class="rev" id="revList"></ol>
+</div></div>
 <div class="dos" id="setv" hidden role="dialog" aria-modal="true" aria-labelledby="setTitle"><div class="dosIn sets">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h3 id="setTitle" style="margin:0">Settings</h3><button type="button" class="x" id="setX">Close</button></div>
   <p class="help" style="margin:0 0 14px">Keys are never shown again once saved: you can replace or remove them. Saving restarts the services, which takes about a minute.</p>
@@ -1415,7 +1426,7 @@ const drawDecoys=()=>{
     const d=DEC[id]||{hits:0,big:0},hot=d.last&&Date.now()-Date.parse(d.last)<600000,off=!d.hits;
     const main=id==='maze'?`${it(DEC.mazePages||0)} <small>${bigL}</small>`:`${it(d.big)} <small>${bigL}</small>`;
     const sub=(id==='maze'?`${it(d.hits)} log lines`:id==='burner'&&d.extra?`deepest run ${it(d.extra)} steps`:hitL?`${it(d.hits)} ${hitL}`:'')+(d.last?` · last ${ago(d.last)}`:ARMED?' · armed, waiting':' · waiting');
-    return `<div class="dc${hot?' hot':''}${off?' off':''}"><pre aria-hidden="true">${esc(art.join('\n'))}</pre><b><i></i>${esc(name)}</b><div class="n">${main}</div><div class="s">${sub}</div>${TRAPDESC[id]?`<p class="d">${esc(TRAPDESC[id][0])}<span><b>Keeps</b> ${esc(TRAPDESC[id][1])}</span></p>`:''}</div>`}).join('');
+    return `<div class="dc${hot?' hot':''}${off?' off':''}"><pre aria-hidden="true">${esc(art.join('\n'))}</pre><b><i></i>${esc(name)}${!PUBLIC&&LIVE&&d.big>0?`<button type="button" class="rv" data-rev="${esc(id)}" aria-label="Review what ${esc(name)} counted">Review</button>`:''}</b><div class="n">${main}</div><div class="s">${sub}</div>${TRAPDESC[id]?`<p class="d">${esc(TRAPDESC[id][0])}<span><b>Keeps</b> ${esc(TRAPDESC[id][1])}</span></p>`:''}</div>`}).join('');
   // one grid: the traps hit in the last day first, the rest in their usual order
   // only the traps that really run on this server; the rest go in one line below
   const every=[...DECOY,...AITRAP],armed=x=>!ARMED||ARMED.includes(x[0]),all=every.filter(armed),off=every.filter(x=>!armed(x)),fresh=x=>{const d=DEC[x[0]];return d&&d.last&&Date.now()-Date.parse(d.last)<864e5?1:0};
@@ -1423,6 +1434,25 @@ const drawDecoys=()=>{
   $('decoyOff').hidden=!off.length;
   $('decoyOff').innerHTML=off.length?`Not armed on this server: ${off.map(x=>`<b>${esc(x[1])}</b>`).join(', ')}.`:'';
 };
+/* ---------- review: what a trap's counter counted ---------- */
+let revBack=null;
+const revOpen=()=>!$('revv').hidden;
+const closeRev=()=>{$('revv').hidden=true;document.body.style.overflow='';if(revBack&&revBack.focus)revBack.focus()};
+const openRev=async id=>{
+  if(PUBLIC||!LIVE)return;
+  const t=[...DECOY,...AITRAP].find(x=>x[0]===id);if(!t)return;
+  revBack=document.activeElement;$('revTitle').textContent=`${t[1]}: ${t[4]}`;$('revInfo').textContent='Loading…';$('revList').innerHTML='';
+  $('revv').hidden=false;document.body.style.overflow='hidden';$('revX').focus();
+  let j=null;try{const r=await fetch('api/decoy?id='+encodeURIComponent(id),{cache:'no-store'});if(r.ok)j=await r.json()}catch{}
+  if(!j){$('revInfo').textContent='Could not load the details.';return}
+  const n=j.recent.length,older=j.big-n;
+  $('revInfo').textContent=(n?`The latest ${it(n)} of ${it(j.big)} counted, newest first.`:'No details kept yet.')+(older>0?` The other ${it(older)} ${older===1?'was':'were'} counted before details were kept, or ${older===1?'is':'are'} older than the latest ${it(30)}.`:'')+' What the attacker sent is shown as text only.';
+  $('revList').innerHTML=j.recent.map(h=>`<li><button type="button" data-rip="${esc(h.ip)}">${esc(h.ip)}</button><time datetime="${esc(h.t)}" title="${esc(h.t)}">${esc(h.country?h.country+' · ':'')}${ago(h.t)}</time><div class="w">${esc(h.what)}</div></li>`).join('');
+};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-rev]');if(b){e.stopPropagation();openRev(b.dataset.rev)}});
+$('revX').addEventListener('click',closeRev);
+$('revv').addEventListener('click',e=>{if(e.target.id==='revv')closeRev()});
+$('revList').addEventListener('click',e=>{const b=e.target.closest('[data-rip]');if(!b)return;e.stopPropagation();const ip=b.dataset.rip;closeRev();openDossier(ip)});
 /* ---------- botnet families ---------- */
 let FAM=null;
 const RC={common:'#8a93a8',uncommon:'#39ff88',rare:'#3aa0ff',epic:'#b46bff',legendary:'#ffb02e'};
@@ -1826,7 +1856,7 @@ document.addEventListener('click',async e=>{
   const t=e.target.closest('[data-ip]');if(t&&!e.target.closest('a'))openDossier(t.dataset.ip);
 });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){if($('ask').open)return;if(!$('dos').hidden)closeDossier();else if(setOpen())closeSet();else if(logOpen())closeLog()}
+  if(e.key==='Escape'){if($('ask').open)return;if(!$('dos').hidden)closeDossier();else if(revOpen())closeRev();else if(setOpen())closeSet();else if(logOpen())closeLog()}
   if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('article[data-ip]')){e.preventDefault();openDossier(e.target.dataset.ip)}
 });
 

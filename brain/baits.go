@@ -62,7 +62,7 @@ func webBaitTile(detail string) string {
 // shellBaits counts a shell command on the bait tiles it touches. Under b.mu.
 func (b *brain) shellBaits(ip, cmd string) {
 	for _, h := range baitsIn(cmd) {
-		b.decoy(h.id, h.big, 0)
+		b.decoy(h.id, h.big, 0, ip, h.what+": "+cmd)
 		if h.big {
 			b.event(2, ip, "went for "+h.what+" in the shell")
 		}

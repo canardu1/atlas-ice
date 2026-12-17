@@ -795,7 +795,11 @@ func (b *brain) onShell(line string) {
 		}
 	case "Start":
 		b.S.AI++
-		b.decoy(strings.ToLower(e.Protocol), true, 0)
+		opened := "session opened (" + cut(e.User, 30) + " / " + cut(e.Password, 30) + ")"
+		if e.Command != "" {
+			opened = "direct command: " + e.Command
+		}
+		b.decoy(strings.ToLower(e.Protocol), true, 0, ip, opened)
 		s := &session{ip: ip, client: e.Client, start: time.Now(), oneOff: e.Command != "", proto: strings.ToLower(e.Protocol)}
 		b.sessions[e.ID] = s
 		b.wk.Sessions++
@@ -827,7 +831,7 @@ func (b *brain) onShell(line string) {
 		c := Cmd{Cmd: cut(e.Command, 200)}
 		c.Out, c.Trunc = b.keepOut(e.CommandOutput, &s.outLen)
 		s.cmds = append(s.cmds, c)
-		b.decoy(strings.ToLower(e.Protocol), false, 0)
+		b.decoy(strings.ToLower(e.Protocol), false, 0, ip, "")
 		s.times = append(s.times, time.Now())
 		b.gameCommand(e.Command, e.CommandOutput)
 		b.wk.cmd(e.Command)
@@ -1105,6 +1109,7 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/api/state", auth(state(false)))
 	mux.HandleFunc("/api/history", auth(b.historyAPI))
 	mux.HandleFunc("/api/settings", auth(b.settingsAPI))
+	mux.HandleFunc("/api/decoy", auth(b.decoyAPI))
 	b.intelRoutes(mux, auth)
 	b.weeklyRoutes(mux, auth)
 	mux.HandleFunc("/api/events", auth(b.stream(false)))
