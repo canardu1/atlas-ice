@@ -294,7 +294,7 @@ func newBrain(cfg config) *brain {
 		banCache: map[string]*banStat{},
 	}
 	b.pubLiveEvery = time.Second
-	b.netLookup, b.research = b.lookupNet, map[string]bool{}
+	b.netLookup, b.research = b.netForBan, map[string]bool{}
 	b.pubKey = make([]byte, 32)
 	if _, err := crand.Read(b.pubKey); err != nil {
 		panic(err)

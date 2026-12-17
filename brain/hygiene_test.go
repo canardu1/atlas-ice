@@ -101,3 +101,17 @@ func TestLoginDropsProtocolNoise(t *testing.T) {
 		t.Fatalf("tries %d logins %v", w.LoginTries, w.Logins)
 	}
 }
+
+// The research check before a ban uses the cache and never waits on the network
+// when the lookup is off.
+func TestNetForBanUsesCache(t *testing.T) {
+	b := testBrain(t)
+	b.S.Nets = map[string]*NetInfo{"x": {Start: "185.220.100.0", End: "185.220.103.255", Abuse: "abuse@censys.com", At: time.Now().UTC().Format(time.RFC3339)}}
+	if n := b.netForBan("185.220.101.4"); researchNet(n) != "censys.com" {
+		t.Fatalf("cache not used: %+v", n)
+	}
+	start := time.Now()
+	if n := b.netForBan("185.220.104.4"); n != nil || time.Since(start) > time.Second {
+		t.Fatalf("looked up the network with the lookup off: %+v", n)
+	}
+}

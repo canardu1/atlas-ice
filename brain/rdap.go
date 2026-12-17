@@ -463,6 +463,32 @@ func (b *brain) countryGaps(ips map[string]bool) []CountryGap {
 	return out
 }
 
+// banLookupWait is the longest a ban waits for its turn in the RDAP queue to learn
+// whether the address is a research scanner; past it the ban goes ahead on the
+// cache alone. Zero turns the lookup off (tests: no network).
+var banLookupWait = 10 * time.Second
+
+// netForBan answers the network of ip for the research-scanner check: from the
+// cache, else one RDAP lookup if the queue is short. Runs outside b.mu.
+func (b *brain) netForBan(ip string) *NetInfo {
+	a, ok := publicAddr(ip)
+	if !ok {
+		return nil
+	}
+	b.mu.Lock()
+	if n := b.cachedNet(a); n != nil {
+		cp := *n
+		b.mu.Unlock()
+		return &cp
+	}
+	busy := banLookupWait <= 0 || time.Until(b.rdapNext) > banLookupWait
+	b.mu.Unlock()
+	if busy {
+		return nil
+	}
+	return b.lookupNet(ip)
+}
+
 // researchDomains are the abuse-mailbox domains of research scanners: projects
 // that scan the whole internet and publish or sell what they find to network
 // owners. Banning or reporting them helps nobody.
