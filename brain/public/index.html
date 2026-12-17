@@ -385,8 +385,8 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .dc .n{font:600 20px "Chakra Petch",sans-serif;color:var(--ink)}
 .dc .n small{font-size:13px;color:var(--dim);font-weight:400}
 .dc .s{font-size:12px;color:var(--dim)}
-.dc b .rv{margin:0 0 0 auto;min-height:28px;padding:2px 10px;font:600 11px "JetBrains Mono",monospace;letter-spacing:.08em;text-transform:uppercase;background:#0b0912;color:var(--cy);border:1px solid var(--cy);clip-path:none;cursor:pointer}
-.dc b .rv:hover,.dc b .rv:focus-visible{background:var(--cy);color:#07060b}
+.dc .rv{grid-column:2;justify-self:start;margin:4px 0 0;white-space:nowrap;min-height:28px;padding:2px 10px;font:600 11px "JetBrains Mono",monospace;letter-spacing:.08em;text-transform:uppercase;background:#0b0912;color:var(--cy);border:1px solid var(--cy);clip-path:none;cursor:pointer}
+.dc .rv:hover,.dc .rv:focus-visible{background:var(--cy);color:#07060b}
 .rev{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .rev li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;padding:10px 12px;border:1px solid var(--line);background:#0b0912}
 .rev .w{grid-column:1/-1;font:13px/1.45 "JetBrains Mono",monospace;color:var(--ink);overflow-wrap:anywhere;white-space:pre-wrap}
@@ -1426,7 +1426,7 @@ const drawDecoys=()=>{
     const d=DEC[id]||{hits:0,big:0},hot=d.last&&Date.now()-Date.parse(d.last)<600000,off=!d.hits;
     const main=id==='maze'?`${it(DEC.mazePages||0)} <small>${bigL}</small>`:`${it(d.big)} <small>${bigL}</small>`;
     const sub=(id==='maze'?`${it(d.hits)} log lines`:id==='burner'&&d.extra?`deepest run ${it(d.extra)} steps`:hitL?`${it(d.hits)} ${hitL}`:'')+(d.last?` · last ${ago(d.last)}`:ARMED?' · armed, waiting':' · waiting');
-    return `<div class="dc${hot?' hot':''}${off?' off':''}"><pre aria-hidden="true">${esc(art.join('\n'))}</pre><b><i></i>${esc(name)}${!PUBLIC&&LIVE&&d.big>0?`<button type="button" class="rv" data-rev="${esc(id)}" aria-label="Review what ${esc(name)} counted">Review</button>`:''}</b><div class="n">${main}</div><div class="s">${sub}</div>${TRAPDESC[id]?`<p class="d">${esc(TRAPDESC[id][0])}<span><b>Keeps</b> ${esc(TRAPDESC[id][1])}</span></p>`:''}</div>`}).join('');
+    return `<div class="dc${hot?' hot':''}${off?' off':''}"><pre aria-hidden="true">${esc(art.join('\n'))}</pre><b><i></i>${esc(name)}</b><div class="n">${main}</div><div class="s">${sub}</div>${!PUBLIC&&LIVE&&d.big>0?`<button type="button" class="rv" data-rev="${esc(id)}" aria-label="Review what ${esc(name)} counted">Review</button>`:''}${TRAPDESC[id]?`<p class="d">${esc(TRAPDESC[id][0])}<span><b>Keeps</b> ${esc(TRAPDESC[id][1])}</span></p>`:''}</div>`}).join('');
   // one grid: the traps hit in the last day first, the rest in their usual order
   // only the traps that really run on this server; the rest go in one line below
   const every=[...DECOY,...AITRAP],armed=x=>!ARMED||ARMED.includes(x[0]),all=every.filter(armed),off=every.filter(x=>!armed(x)),fresh=x=>{const d=DEC[x[0]];return d&&d.last&&Date.now()-Date.parse(d.last)<864e5?1:0};
