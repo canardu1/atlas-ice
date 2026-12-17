@@ -7,7 +7,7 @@ description: "ATLAS ICE IoT telnet"
 serverVersion: "BusyBox v1.24.1"
 serverName: "router"
 passwordRegex: "^(admin|root|1234|12345|123456|password|default|user|support|guest|vizxv|xc3511|888888|7ujMko0admin|hi3518|realtek)$"
-deadlineTimeoutSeconds: 120
+deadlineTimeoutSeconds: 600
 commands:
   - regex: "^(enable|system|shell|sh|linuxshell)$"
     handler: ""

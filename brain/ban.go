@@ -360,6 +360,7 @@ func (b *brain) endSession(id, why string) {
 	if s.proto != "" {
 		b.wk.trap(s.proto).Seconds += secs
 	}
+	b.gameStolen(s.proto, secs)
 	restore()
 	b.send("tick", b.counters())
 	if len(s.cmds) > 0 {

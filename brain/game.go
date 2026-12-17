@@ -40,10 +40,16 @@ type Game struct {
 	Aliases     int               `json:"aliases"`     // renamed curl/wget caught
 	AIProbes    int               `json:"aiProbes"`    // probes for AI infrastructure
 	MaxCmdsIP   int               `json:"maxCmdsIP"`   // most commands typed by one attacker
+	Stalls      int               `json:"stalls"`      // payload downloads the shells made crawl (v1.18)
+	MazeCmds    int               `json:"mazeCmds"`    // commands typed inside the backup NAS that never ends
+	LongShell   float64           `json:"longShell"`   // longest fake shell session, seconds
 	Unlocked    map[string]string `json:"unlocked"`    // achievement id -> date
 
 	TodayDay string         `json:"todayDay"`
 	TodaySrc map[string]int `json:"todaySrc"`
+	// time stolen today, per trap, and the visitor held longest in one go
+	Stolen map[string]float64 `json:"stolen"`
+	Holder *Holder            `json:"holder,omitempty"`
 
 	WeekKey       string             `json:"weekKey"`
 	WeekProg      map[string]float64 `json:"weekProg"`
@@ -64,6 +70,9 @@ func (g *Game) init() {
 	}
 	if g.TodaySrc == nil {
 		g.TodaySrc = map[string]int{}
+	}
+	if g.Stolen == nil {
+		g.Stolen = map[string]float64{}
 	}
 	if g.WeekProg == nil {
 		g.WeekProg = map[string]float64{}
@@ -169,9 +178,16 @@ var achievements = []achDef{
 	{"minotaur", "Minotaur", "A crawler read 10,000 junk pages in the maze", 10000, func(g *Game) float64 { return float64(g.MaxMaze) }, false},
 	{"poacher", "Poacher", "10 tries to steal the fake GPU or the bait AI key", 10, func(g *Game) float64 { return float64(g.GPU) }, false},
 
+	// stealing their time (v1.18): slow downloads, the endless NAS
+	{"slow_mirror", "Slow mirror", "A bot waited on a payload download that crawled", 1, func(g *Game) float64 { return float64(g.Stalls) }, false},
+	{"lost_archive", "Lost in the archive", "10 commands typed inside the backup NAS that never ends", 10, func(g *Game) float64 { return float64(g.MazeCmds) }, false},
+	{"patience", "Patience of a saint", "One fake shell session lasted 10 minutes", 1, func(g *Game) float64 { return flag(g.LongShell >= 600) }, false},
+	{"buffering", "Buffering...", "100 payload downloads that crawled", 100, func(g *Game) float64 { return float64(g.Stalls) }, false},
+
 	// secrets: "???" until they happen
 	{"ghost_shell", "Ghost in the shell", "One attacker typed 100 commands", 100, func(g *Game) float64 { return float64(g.MaxCmdsIP) }, true},
 	{"eternal_sleep", "Eternal sleep", "A bot stuck in the tarpit for 72 hours", 1, func(g *Game) float64 { return flag(g.MaxTrap >= 72*3600) }, true},
+	{"sisyphus", "Sisyphus", "One fake shell session lasted an hour", 1, func(g *Game) float64 { return flag(g.LongShell >= 3600) }, true},
 	{"bestiary_master", "Bestiary master", "20 species in the bestiary", 20, func(g *Game) float64 { return float64(g.speciesFound) }, true},
 }
 
@@ -279,6 +295,7 @@ func (b *brain) rollDay(now time.Time) {
 	day := now.Format("2006-01-02")
 	if g.TodayDay != day {
 		g.TodayDay, g.TodaySrc = day, map[string]int{}
+		g.Stolen, g.Holder = map[string]float64{}, nil
 	}
 	if k, _ := weekKey(now); g.WeekKey != k {
 		g.WeekKey, g.WeekProg, g.WeekDone, g.WeekCountries = k, map[string]float64{}, map[string]bool{}, map[string]bool{}
@@ -417,8 +434,47 @@ func (b *brain) gameCommand(cmd, out string) {
 	if reInjection.MatchString(cmd) && strings.TrimSpace(out) == "command not found" {
 		g.Injection = true
 	}
+	if reFetchCmd.MatchString(cmd) {
+		g.Stalls++
+	}
+	if strings.Contains(cmd, "backups/nas") || reMazeOut.MatchString(out) {
+		g.MazeCmds++
+	}
 	b.weekly("cmds", 1)
 	b.checkAchievements()
+}
+
+// Holder is the visitor a trap held longest today.
+// No IP: the public page gets the game view too.
+type Holder struct {
+	Trap string  `json:"trap"`
+	Secs float64 `json:"secs"`
+}
+
+var (
+	// a payload fetch: both shells now make it crawl (patch 0016)
+	reFetchCmd = regexp.MustCompile(`(?:^|[;&|\s/])(?:wget|curl|tftp)\s+\S`)
+	// what only the endless NAS prints
+	reMazeOut = regexp.MustCompile(`NAS archive, mounted read-only|dump_[\w-]+_\d{4}\.sql\.gz|files_\d{4}\.tar\.zst`)
+)
+
+// gameStolen books secs of a visitor's time against trap: today's total per
+// trap, today's most patient visitor, and the longest shell session ever.
+func (b *brain) gameStolen(trap string, secs float64) {
+	if secs <= 0 || trap == "" {
+		return
+	}
+	b.rollDay(time.Now())
+	g := b.game()
+	g.Stolen[trap] += secs
+	if g.Holder == nil || secs > g.Holder.Secs {
+		g.Holder = &Holder{Trap: trap, Secs: secs}
+	}
+	if trap != "tarpit" && secs > g.LongShell {
+		g.LongShell = secs
+	}
+	b.checkAchievements()
+	b.gameDirty = true
 }
 
 // a returning bot sinks deeper: a little bonus for each one
@@ -470,14 +526,16 @@ func (b *brain) gameView() map[string]any {
 			"progress": math.Floor(p*10) / 10, "reward": c.Reward, "done": g.WeekDone[c.ID] && g.WeekKey == key})
 	}
 	today := map[string]int{}
+	stolen := map[string]float64{}
+	var holder *Holder
 	if g.TodayDay == now.Format("2006-01-02") {
-		today = g.TodaySrc
+		today, stolen, holder = g.TodaySrc, g.Stolen, g.Holder
 	}
 	return map[string]any{
 		"xp": g.XP, "level": lv, "levelStart": start, "levelNext": next,
 		"rank": rankOf(lv), "nextRank": nextRank, "ranks": ranks,
 		"streak": g.Streak, "today": today,
 		"achievements": achs, "challenges": chs, "weekEnds": weekEnd(now).UTC().Format(time.RFC3339),
-		"unlocks": unlocks,
+		"unlocks": unlocks, "stolen": stolen, "holder": holder,
 	}
 }

@@ -702,6 +702,7 @@ func (b *brain) onTarpit(line string) {
 		b.wk.trap("tarpit").Seconds += sec
 		b.wk.Seconds += sec
 		b.gameTarpitClosed(sec)
+		b.gameStolen("tarpit", sec)
 		b.bestTarpitClosed(ip, sec)
 		if sec >= 60 {
 			b.event(1, ip, "broke free after "+fmtDur(sec))
