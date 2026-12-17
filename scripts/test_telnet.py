@@ -36,13 +36,13 @@ class Telnet(unittest.TestCase):
         for word in ["MIRAI", "ECCHI", "MASUTA", "SATORI", "SORA", "OWARI", "JOSHO", "LZRD"]:
             self.assertEqual(reply(f"/bin/busybox {word}"), f"{word}: applet not found", word)
 
-    def test_shell_checks_are_echoed(self):
-        self.assertEqual(reply("echo SHELL_TEST"), "SHELL_TEST")
-        self.assertEqual(reply("echo OK"), "OK")
-        self.assertEqual(reply("echo ok"), "ok")
-        self.assertEqual(reply("echo foo"), "")
+    def test_echo_is_left_to_beelzebub(self):
+        # patches/beelzebub/0015 echoes any word itself: no fixed echo words here,
+        # only the fallback for lines it cannot follow, such as "echo $(id)"
+        echo = [rx for rx, _ in rules() if rx.startswith("^echo")]
+        self.assertEqual(echo, ["^echo( .*)?$"])
+        self.assertEqual(reply("echo $(id)"), "")
         self.assertEqual(reply("ps aux"), "sh: not found")
-
 
 if __name__ == "__main__":
     unittest.main()
