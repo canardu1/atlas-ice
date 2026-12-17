@@ -120,7 +120,7 @@ func (b *brain) onGalah(line string) {
 		p.Tags["squatter"] = true
 		big = true
 	}
-	b.decoy("galah", big, p.Galah)
+	b.decoy("galah", big, p.Galah, ip, method+" "+target)
 	b.reclassify(p)
 	b.bestiaryDirty = true
 }
@@ -164,7 +164,11 @@ func (b *brain) onGoPot(line string) {
 	} else {
 		big, extra = b.gopotHTTP(ip, p, e)
 	}
-	b.decoy("gopot", big, extra)
+	what := strings.TrimSpace(e.Method + " " + e.Path)
+	if ftp {
+		what = strings.TrimSpace("ftp " + e.Command + " " + e.User)
+	}
+	b.decoy("gopot", big, extra, ip, what)
 	b.reclassify(p)
 	b.bestiaryDirty = true
 }
