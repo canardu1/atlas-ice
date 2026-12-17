@@ -41,8 +41,8 @@ func TestOneUnlockPerLevel(t *testing.T) {
 }
 
 func TestAchievementsUnique(t *testing.T) {
-	if len(achievements) != 43 {
-		t.Fatalf("%d achievements, want 43", len(achievements))
+	if len(achievements) != 48 {
+		t.Fatalf("%d achievements, want 48", len(achievements))
 	}
 	ids := map[string]achDef{}
 	for _, a := range achievements {
@@ -51,7 +51,7 @@ func TestAchievementsUnique(t *testing.T) {
 		}
 		ids[a.ID] = a
 	}
-	for _, id := range []string{"ghost_shell", "eternal_sleep", "bestiary_master"} {
+	for _, id := range []string{"ghost_shell", "eternal_sleep", "bestiary_master", "sisyphus"} {
 		if !ids[id].Secret {
 			t.Errorf("%s should be secret", id)
 		}

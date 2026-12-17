@@ -240,6 +240,9 @@ details.fold>.box,details.fold>.row{margin-top:10px}
     <div class="next" id="lvUnlock"></div>
     <div class="small" style="margin-bottom:8px">Today: <b style="color:var(--ink)" id="todayXp">+0 XP</b></div>
     <div id="sources"></div>
+    <div class="small" style="margin:12px 0 8px" title="how long the traps held visitors today: every minute here is a minute they did not spend on someone else">Time stolen today: <b style="color:var(--ink)" id="stolenTot">0 s</b></div>
+    <div id="stolen"></div>
+    <div class="small" id="holder" style="margin-top:6px"></div>
   </div>
   <div class="box">
     <h2>Weekly <em>challenges</em></h2>
@@ -1108,7 +1111,9 @@ const IC={first_blood:'M12 2l3 7h7l-6 4 3 8-7-5-7 5 3-8-6-4h7z',hourglass:'M6 2h
 Object.assign(IC,{paranoid:IC.not_today,keyring:IC.key_keeper,ai_hunters:IC.explorer,passport:IC.globetrotter,cartographer:IC.explorer,
   atlas:IC.globetrotter,glacier:IC.wall_of_ice,permafrost:IC.wall_of_ice,storyteller:IC.chatterbox,time_thief:IC.stolen_time,
   iron_will:IC.week_streak,graveyard:IC.night_shift,minotaur:IC.hourglass,poacher:IC.bait,ghost_shell:IC.chatterbox,
-  eternal_sleep:IC.night_shift,bestiary_master:IC.first_blood});
+  eternal_sleep:IC.night_shift,bestiary_master:IC.first_blood,slow_mirror:IC.hourglass,buffering:IC.hourglass,lost_archive:IC.explorer,
+  patience:IC.stolen_time,sisyphus:IC.stolen_time});
+const TRAPS={tarpit:['Tarpit','var(--yl)'],ssh:['AI shell (SSH)','#b46bff'],telnet:['Fake router (Telnet)','var(--cy)']};
 const SRC=[['tarpit','Minutes in the tarpit','1 XP/min','var(--yl)'],['shell','AI shell commands','5 XP','#b46bff'],['bans','Bans','25 XP','var(--rd)'],
   ['countries','New countries','40 XP','var(--cy)'],['lures','Decoys','per bait','#ff7be5'],['streak','Streak bonus','daily','var(--dim)'],['bonus','Achievements and challenges','','#39ff88']];
 const svg=d=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -1196,6 +1201,11 @@ const drawGame=()=>{
   const T=G.today||{},tot=Object.values(T).reduce((a,b)=>a+b,0),mx=Math.max(1,...Object.values(T));
   $('todayXp').textContent=`+${it(tot)} XP`;
   $('sources').innerHTML=SRC.map(([k,l,r,c])=>`<div class="src"><div><div style="display:flex;justify-content:space-between;gap:8px"><span>${l}</span><span class="small">${k==='streak'?G.streak+' days':r}</span></div><div class="bar" style="--c:${c}"><i style="width:${(T[k]||0)/mx*100}%"></i></div></div><span style="color:${c}">+${it(T[k]||0)}</span></div>`).join('');
+  const St=G.stolen||{},sk=Object.keys(St).sort((a,b)=>St[b]-St[a]),smx=Math.max(1,...Object.values(St));
+  $('stolenTot').textContent=hrs(Object.values(St).reduce((a,b)=>a+b,0));
+  $('stolen').innerHTML=sk.length?sk.map(k=>{const [l,c]=TRAPS[k]||[k,'var(--dim)'];return `<div class="src"><div><span>${esc(l)}</span><div class="bar" style="--c:${c}"><i style="width:${St[k]/smx*100}%"></i></div></div><span style="color:${c};white-space:nowrap">${hrs(St[k])}</span></div>`}).join(''):'<div class="small">Nobody held yet today.</div>';
+  const H=G.holder;
+  $('holder').innerHTML=H?`Most patient visitor: <b style="color:var(--ink)">${hrs(H.secs)}</b> in the ${esc((TRAPS[H.trap]||[H.trap])[0])}`:'';
   const left=Math.max(0,Date.parse(G.weekEnds)-Date.now()),dd=Math.floor(left/864e5),hh=Math.floor(left%864e5/36e5);
   $('weekLeft').textContent=`Reset in ${dd} days ${hh} hours`;
   $('challenges').innerHTML=G.challenges.map(c=>`<div class="ch"><div class="h"><span>${c.done?'✓ ':''}${esc(c.name)}</span><span>+${it(c.reward)} XP</span></div><div class="b"><div class="bar" style="--c:${c.done?'#39ff88':'var(--cy)'}"><i style="width:${Math.min(100,c.progress/c.target*100)}%"></i></div><span>${it(c.progress)}/${it(c.target)}${c.unit?' '+c.unit:''}</span></div></div>`).join('');
@@ -1932,7 +1942,7 @@ const demo=()=>{
   for(let i=0;i<600;i++){const e=mk({stage:Math.random()<.62?1:Math.random()<.55?2:3});S.stages[e.stage-1]++;const c=S.countries[e.cc]||(S.countries[e.cc]={name:e.country,n:0});c.n++;if(e.stage===1)S.seconds+=900+Math.random()*4000;if(e.stage===2&&Math.random()<.4)S.ai++;if(e.stage===3)S.bans++}
   S.now=17;draw();
   const now=Date.now(),wk=new Date(now+(3*24+7)*36e5).toISOString();
-  G={xp:4900,level:0,levelStart:0,levelNext:0,rank:'',streak:12,today:{tarpit:612,shell:340,bans:225,countries:40,lures:410,streak:50,bonus:150},weekEnds:wk,
+  G={xp:4900,level:0,levelStart:0,levelNext:0,rank:'',streak:12,today:{tarpit:612,shell:340,bans:225,countries:40,lures:410,streak:50,bonus:150},weekEnds:wk,stolen:{tarpit:15400,ssh:2160,telnet:660},holder:{trap:'tarpit',secs:9800},
     ranks:[{lv:1,name:'Script Kiddie Hunter'},{lv:4,name:'Packet Ghoul'},{lv:7,name:'Ghost Operator'},{lv:10,name:'ICE Architect'},{lv:15,name:'Black Ice'},{lv:20,name:'Daemon Warden'},{lv:25,name:'Neural Sentinel'},{lv:30,name:'Zero-Day Oracle'}],
     achievements:[['first_blood','First blood','Your very first ban',1,1],['hourglass','Hourglass','A bot stuck in the tarpit for 6+ hours',1,1],['quicksand','Quicksand','A bot stuck in the tarpit for 24 hours',0,1],['bait','Took the bait','Someone read bank_credentials.txt',1,1],['not_today','Not today','Prompt injection blocked by the AI shell',0,1],['explorer','Explorer','Attacks from 10 countries',10,10],['globetrotter','Globetrotter','Attacks from 30 countries',23,30],['night_shift','Night shift','100 attacks between 3 and 6 am',64,100],['week_streak','Always on','A 7-day streak',7,7],['chatterbox','Chatterbox','500 commands typed in the fake shell',318,500],['iron_curtain','Iron curtain','100 IPs banned',100,100],['wall_of_ice','Wall of ice','1,000 IPs banned',412,1000],['stolen_time','Stolen time','1,000 hours wasted by bots',318,1000],['boss_fight','Boss fight','A human typed in the fake shell',1,1],['zoologist','Zoologist','8 species in the bestiary',10,8],['ransom_collector','Ransom collector','5 ransom notes left in the fake databases',6,5],['rabbit_hole','Rabbit hole','A crawler read 1,000 junk pages in the maze',1000,1000],['rogue_ai','Rogue AI','An AI agent called the fake MCP tools',1,1],['heist_foiled','Heist foiled','A bot tried to drain the fake wallet',1,1],['machine_spotted','Machine spotted','An AI agent attacking the server was unmasked',3,1],['token_furnace','Token furnace','An AI agent went 25 steps down the token burner',37,25],['whale_watcher','Whale watcher','Someone tried to run a container on the fake Docker',6,1],['gpu_heist','GPU heist','Someone tried to steal the fake GPU or the bait AI key',27,1],['key_keeper','Key keeper','An SSH key planted in the fake shell',3,1],['keyring','Keyring','10 SSH keys planted',3,10],['paranoid','Paranoid crowd','10 commands looking for a honeypot',7,10]].map(([id,name,desc,p,t])=>({id,name,desc,progress:p,target:t,unlocked:p>=t}))
       .concat([{id:'ghost_shell',name:'Ghost in the shell',desc:'One attacker typed 100 commands',secret:true,unlocked:true,progress:100,target:100},{id:'eternal_sleep',name:'???',desc:'???',secret:true,unlocked:false}]),
