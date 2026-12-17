@@ -9,8 +9,8 @@
 # Usage: atlas-ice-redirect.sh apply|remove|status
 # Env overrides (also set by install.sh): IPTABLES, LURE_SMTP_PORT (2525),
 # LURE_POP3_PORT (8110), LURE_IMAP_PORT (8143), LURE_FTP_PORT (8021),
-# REDIRECT_ENABLE="25 110 143 21" (the real ports to redirect; install.sh
-# drops the ones a real service already owns).
+# REDIRECT_ENABLE="25,110,143,21" (the real ports to redirect, comma or space
+# separated; install.sh drops the ones a real service already owns).
 set -u
 IPT="${IPTABLES:-iptables}"
 SMTP="${LURE_SMTP_PORT:-2525}"; POP3="${LURE_POP3_PORT:-8110}"
@@ -23,7 +23,7 @@ dst() { case "$1" in 25) echo "$SMTP";; 110) echo "$POP3";; 143) echo "$IMAP";; 
 
 case "${1:-apply}" in
 apply)
-  for p in $REDIRECT_ENABLE; do
+  for p in ${REDIRECT_ENABLE//,/ }; do
     d="$(dst "$p")" || continue
     [ -n "$d" ] || continue
     $IPT -t nat -C PREROUTING -p tcp --dport "$p" -m addrtype --dst-type LOCAL -m comment --comment "$MARK" -j REDIRECT --to-ports "$d" 2>/dev/null \

@@ -237,9 +237,10 @@ LURES="$KEPT"
 # the real ports the redirect service claims, one per kept mail/FTP decoy
 REDIRECT_ENABLE=""
 lure_on() { [[ ",$LURES," == *",$1,"* ]]; }
-lure_on smtp && REDIRECT_ENABLE+=" 25"; lure_on pop3 && REDIRECT_ENABLE+=" 110"
-lure_on imap && REDIRECT_ENABLE+=" 143"; lure_on ftp && REDIRECT_ENABLE+=" 21"
-REDIRECT_ENABLE="${REDIRECT_ENABLE# }"
+# a comma list: the env file is also sourced by bash, where an unquoted space breaks it
+lure_on smtp && REDIRECT_ENABLE+=",25"; lure_on pop3 && REDIRECT_ENABLE+=",110"
+lure_on imap && REDIRECT_ENABLE+=",143"; lure_on ftp && REDIRECT_ENABLE+=",21"
+REDIRECT_ENABLE="${REDIRECT_ENABLE#,}"
 D_BAITD="${BAIT_DOMAINS:-$(getv BAIT_DOMAINS "$CONF")}"
 BAIT_DOMAINS=""
 if [ "$PLESK" -eq 1 ] && lure_on bait; then
