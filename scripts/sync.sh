@@ -43,4 +43,11 @@ if systemctl is-active --quiet crowdsec-firewall-bouncer; then
     systemctl restart crowdsec-firewall-bouncer
   fi
 fi
+# ...and the NAT rules that put the mail/FTP decoys on the real ports
+if systemctl is-active --quiet atlas-ice-redirect; then
+  if ! iptables -t nat -S PREROUTING 2>/dev/null | grep -q atlas-ice-redirect; then
+    echo "Mail/FTP redirect rules missing: restarting atlas-ice-redirect"
+    systemctl restart atlas-ice-redirect
+  fi
+fi
 exit 0

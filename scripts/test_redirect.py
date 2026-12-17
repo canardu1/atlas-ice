@@ -97,6 +97,16 @@ class TestRedirect(unittest.TestCase):
         run("remove", env, self.state)
         self.assertEqual(self.rules(), [])
 
+    def test_comma_list(self):
+        # the env file writes a comma list: an unquoted "25 110" breaks `. atlas-ice.env`
+        env = dict(self.env, REDIRECT_ENABLE="110,21")
+        r = run("apply", env, self.state)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rules = self.rules()
+        self.assertEqual(len(rules), 2, rules)
+        self.assertTrue(any("--dport 110 " in x for x in rules))
+        self.assertTrue(any("--dport 21 " in x for x in rules))
+
     def test_empty_enable_means_none(self):
         # the env file writes REDIRECT_ENABLE= when no mail/FTP decoy is kept:
         # empty must mean "no rules", not "all four"

@@ -7,7 +7,7 @@
 #   plesk-firewall.sh close                        remove the rule
 #
 # Applying Plesk firewall rules rewrites iptables and drops the CrowdSec bouncer's
-# rule, so the bouncer is restarted right after (sync.sh would also restore it
+# rule and the mail/FTP NAT redirects, so both are restarted right after (sync.sh would also restore them
 # within 5 minutes).
 set -uo pipefail
 NAME="ATLAS ICE traps"
@@ -39,6 +39,10 @@ apply() {
   }
   if systemctl is-active --quiet crowdsec-firewall-bouncer; then
     systemctl restart crowdsec-firewall-bouncer
+  fi
+  # the rewrite also drops the NAT rules that put the mail/FTP decoys on the real ports
+  if systemctl is-active --quiet atlas-ice-redirect; then
+    systemctl restart atlas-ice-redirect
   fi
 }
 
