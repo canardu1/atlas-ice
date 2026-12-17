@@ -23,6 +23,25 @@ type DecoyStat struct {
 	// the latest counted actions, for the dashboard's Review: kept out of the
 	// tile view, which the public page also gets
 	Recent []DecoyHit `json:"recent,omitempty"`
+	// interactions per hour over the last day: Hrs[23] is the hour HrAt
+	// (unix hours); the view shifts them to the current hour
+	Hrs     []int  `json:"hrs,omitempty"`
+	HrAt    int64  `json:"hrAt,omitempty"`
+	LastBig string `json:"lastBig,omitempty"` // time of the latest counted action
+}
+
+var decoyNow = time.Now
+
+// hours returns the interactions of the 24 hours up to now, oldest first.
+func (d *DecoyStat) hours(now time.Time) []int {
+	out := make([]int, 24)
+	shift := now.Unix()/3600 - d.HrAt
+	for i, n := range d.Hrs {
+		if j := int64(i) - shift; j >= 0 && j < 24 && i < 24 {
+			out[j] = n
+		}
+	}
+	return out
 }
 
 // DecoyHit is one counted action: who did what, and when. What is attacker data.
@@ -47,9 +66,13 @@ func (b *brain) decoy(id string, big bool, extra int, ip, what string) {
 		b.S.Decoys[id] = d
 	}
 	d.Hits++
+	now := decoyNow().UTC()
+	d.Hrs, d.HrAt = d.hours(now), now.Unix()/3600
+	d.Hrs[23]++
 	if big {
 		d.Big++
-		h := DecoyHit{T: time.Now().UTC().Format(time.RFC3339), IP: ip, What: cut(strings.TrimSpace(what), 200)}
+		d.LastBig = now.Format(time.RFC3339)
+		h := DecoyHit{T: now.Format(time.RFC3339), IP: ip, What: cut(strings.TrimSpace(what), 200)}
 		if p := b.S.Profiles[ip]; p != nil {
 			h.Country = p.Country
 		}
@@ -61,7 +84,7 @@ func (b *brain) decoy(id string, big bool, extra int, ip, what string) {
 	if extra > d.Extra {
 		d.Extra = extra
 	}
-	d.Last = time.Now().UTC().Format(time.RFC3339)
+	d.Last = now.Format(time.RFC3339)
 	b.decoysDirty = true
 }
 
@@ -674,6 +697,7 @@ func (b *brain) decoysView() map[string]any {
 	for k, v := range b.S.Decoys {
 		c := *v
 		c.Recent = nil
+		c.Hrs, c.HrAt = v.hours(decoyNow()), decoyNow().Unix()/3600
 		out[k] = &c
 	}
 	return out
