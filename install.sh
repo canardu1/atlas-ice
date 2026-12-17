@@ -750,10 +750,12 @@ if [ "$PLESK" -eq 1 ]; then
   lure_on weblogic && FW_PORTS+=",$LURE_WEBLOGIC_PORT/tcp"
   lure_on pulsar && FW_PORTS+=",$LURE_PULSAR_PORT/tcp"
   lure_on btc && FW_PORTS+=",$LURE_BTC_PORT/tcp"
-  lure_on smtp && FW_PORTS+=",25/tcp"
-  lure_on pop3 && FW_PORTS+=",110/tcp"
-  lure_on imap && FW_PORTS+=",143/tcp"
-  lure_on ftp && FW_PORTS+=",21/tcp"
+  # the filter table sees a redirected packet after NAT, on the decoy's high port:
+  # allow both, or the default DROP eats every connection to :25/:110/:143/:21
+  lure_on smtp && FW_PORTS+=",25/tcp,$LURE_SMTP_PORT/tcp"
+  lure_on pop3 && FW_PORTS+=",110/tcp,$LURE_POP3_PORT/tcp"
+  lure_on imap && FW_PORTS+=",143/tcp,$LURE_IMAP_PORT/tcp"
+  lure_on ftp && FW_PORTS+=",21/tcp,$LURE_FTP_PORT/tcp"
   lure_on adb && FW_PORTS+=",$LURE_ADB_PORT/tcp"
   bash "$REL/scripts/plesk-firewall.sh" open "$FW_PORTS" || warn "Open the trap ports ($FW_PORTS) in Tools & Settings > Firewall."
 fi
