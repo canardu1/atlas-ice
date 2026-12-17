@@ -377,7 +377,7 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .dcg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px}
 .dc{background:#0b0912;border:1px solid var(--line);padding:12px 14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;align-items:center}
 .dc pre{grid-row:span 3;color:var(--cy);font:11px/1.15 "JetBrains Mono",monospace;margin:0;white-space:pre}
-.dc.hot{border-color:var(--cy)}.dc.off{opacity:.45}
+.dc.hot{border-color:var(--cy)}.dc.off>:not(.d){opacity:.45}.dc.off .d{opacity:.8}
 .dcoff{margin:12px 0 0;font-size:12px;color:var(--dim)}.dcoff b{color:var(--ink);font-weight:500}
 .dc b{font-size:16px;display:flex;align-items:center;gap:8px}
 .dc b i{width:8px;height:8px;border-radius:50%;background:#3a2f58;flex:none}
@@ -385,6 +385,8 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .dc .n{font:600 20px "Chakra Petch",sans-serif;color:var(--ink)}
 .dc .n small{font-size:13px;color:var(--dim);font-weight:400}
 .dc .s{font-size:12px;color:var(--dim)}
+.dc .d{grid-column:1/-1;margin:6px 0 0;padding-top:8px;border-top:1px solid var(--line);font-size:12px;line-height:1.45;color:var(--dim)}
+.dc .d span{display:block;margin-top:3px}.dc .d b{font-size:11px;display:inline;color:var(--cy);letter-spacing:.06em;text-transform:uppercase;margin-right:4px}
 </style>
 
 <style>
@@ -1371,6 +1373,41 @@ const AITRAP=[
   ['aiop','AI at the keyboard','SHELL_PORT',[' [o o] ','-|LLM|-','  |_|  '],'agents spotted','']];
 const ROBOT=['  [=====]  ',' |[o] [o]| ',' |  ___  | ',' |_|LLM|_| ','  /|   |\\  '];
 const SKULL=['  .----.  ',' / x  x \\ ','|   /\\   |',' \\ |==| / ','  `----`  '];
+// what each trap pretends to be, and what it keeps: shown under every tile
+const TRAPDESC={
+  ssh:['A fake Linux server over SSH: after a few wrong passwords it lets the bot in, and an AI model answers every command.','Passwords tried, every command typed, files planted and the addresses of the malware it tries to fetch (never downloaded).'],
+  telnet:['A home router with telnet open, the classic target of IoT botnets.','Logins tried and the commands typed after them.'],
+  mcp:['An exposed MCP server, the kind AI tools use to run actions.','Every tool call and its arguments; nothing runs.'],
+  maze:['An endless web archive: every page links to more made-up pages, so a scraper never reaches the end.','Every page asked for and how deep each crawler goes.'],
+  wp:['A WordPress login that answers at a crawl, one byte a second.','The usernames and passwords bots guess.'],
+  es:['An Elasticsearch with no password, holding 350,000 made-up customer records.','Searches, dumps, ransom notes and index deletes.'],
+  eth:['An Ethereum node with an “unlocked” wallet.','The RPC calls and the transfers bots try; nothing is ever sent.'],
+  redis:['A Redis with no password.','Every command, including the CONFIG SET cron trick and ransom notes; nothing is written to disk.'],
+  docker:['An open Docker API with a few busy containers.','The images pulled and the containers and commands bots try to run; none ever runs.'],
+  weblogic:['A WebLogic admin console, the most scanned exploit target on the internet.','The exploit requests and what they try to run.'],
+  pulsar:['An Apache Pulsar admin API, where an open function upload means code execution.','The uploads and the requests around them; nothing runs.'],
+  btc:['A Bitcoin Core node left open, with an encrypted wallet.','Login guesses, unlock attempts with the bait passphrases and drain attempts; no transaction is ever made.'],
+  galah:['Answers any web path the other traps do not know, with a believable reply written by an AI model.','The exploit probes and the paths they hit.'],
+  gopot:['Streams fake secrets (.env files, configs, keys) a few bytes at a time to hold a bot as long as possible.','What each bot asked for and how long it stayed.'],
+  smtp:['A mail server on port 25 that never relays.','Login guesses and the spam bots try to send, which is dropped.'],
+  pop3:['A POP3 mailbox on port 110 with two canned messages.','The usernames and passwords bots guess.'],
+  imap:['An IMAP mailbox on port 143 with two canned messages.','The usernames and passwords bots guess.'],
+  ftp:['An FTP server on port 21 with a fake website backup share.','Login guesses, the files bots download and what they try to upload; nothing is kept or run.'],
+  adb:['An Android device with debugging left open, the target of ADB miner botnets.','The shell commands and the files bots push; nothing runs.'],
+  wallet:['A Bitcoin wallet file and its password note, hidden in the fake shell.','Who finds them, reads them or copies them.'],
+  cloudkeys:['AWS and other cloud credentials in the fake shell, unique to this server.','Who reads them, and any later use of the keys.'],
+  aikeyfiles:['AI API key files in the fake shell.','Who reads them, and any later use of the keys.'],
+  gittokens:['Git configs and access tokens in the fake shell.','Who reads them.'],
+  envcfg:['.env files and configs with secrets, in the fake shell and on the bait website.','Who reads them.'],
+  sshkeys:['SSH private keys and password notes in the fake shell; the keys are made for this server only.','Who reads or copies them.'],
+  custdata:['Made-up customer databases and CSV exports in the fake shell.','Who reads or dumps them.'],
+  ollama:['A “free GPU”: an open Ollama AI server that answers very slowly.','The prompts and models attackers try to use for free.'],
+  gateway:['An OpenAI-compatible API whose key sits in the bait .env file.','Every use of that key, and the prompts sent with it.'],
+  canary:['Hidden instructions that only an AI agent would follow, asking it to visit a check-in address.','The agents that check in.'],
+  burner:['An endless, “almost exploitable” task chain that burns an AI agent’s tokens.','How many steps each agent runs before giving up.'],
+  agentbait:['Files only AI agents read: llms.txt, MCP and OpenAPI manifests.','The agents that read them and the API calls they make.'],
+  vector:['An open vector database with “confidential” collections.','Searches and dumps.'],
+  aiop:['Watches the fake shell for an AI agent at the keyboard, from how the commands are written.','The sessions that look driven by an AI.']};
 let DEC=null,LIVE=false,ARMED=null; // ARMED: tiles whose trap runs here (null = unknown, show all)
 const drawDecoys=()=>{
   if(!DEC)return;$('decoyBox').hidden=false;
@@ -1378,7 +1415,7 @@ const drawDecoys=()=>{
     const d=DEC[id]||{hits:0,big:0},hot=d.last&&Date.now()-Date.parse(d.last)<600000,off=!d.hits;
     const main=id==='maze'?`${it(DEC.mazePages||0)} <small>${bigL}</small>`:`${it(d.big)} <small>${bigL}</small>`;
     const sub=(id==='maze'?`${it(d.hits)} log lines`:id==='burner'&&d.extra?`deepest run ${it(d.extra)} steps`:hitL?`${it(d.hits)} ${hitL}`:'')+(d.last?` · last ${ago(d.last)}`:ARMED?' · armed, waiting':' · waiting');
-    return `<div class="dc${hot?' hot':''}${off?' off':''}"><pre aria-hidden="true">${esc(art.join('\n'))}</pre><b><i></i>${esc(name)}</b><div class="n">${main}</div><div class="s">${sub}</div></div>`}).join('');
+    return `<div class="dc${hot?' hot':''}${off?' off':''}"><pre aria-hidden="true">${esc(art.join('\n'))}</pre><b><i></i>${esc(name)}</b><div class="n">${main}</div><div class="s">${sub}</div>${TRAPDESC[id]?`<p class="d">${esc(TRAPDESC[id][0])}<span><b>Keeps</b> ${esc(TRAPDESC[id][1])}</span></p>`:''}</div>`}).join('');
   // one grid: the traps hit in the last day first, the rest in their usual order
   // only the traps that really run on this server; the rest go in one line below
   const every=[...DECOY,...AITRAP],armed=x=>!ARMED||ARMED.includes(x[0]),all=every.filter(armed),off=every.filter(x=>!armed(x)),fresh=x=>{const d=DEC[x[0]];return d&&d.last&&Date.now()-Date.parse(d.last)<864e5?1:0};
