@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -216,5 +217,30 @@ func TestGapIPsOnlyProfiled(t *testing.T) {
 	b.checkAchievements()
 	if got := b.game().gapIPs; got != 1 {
 		t.Fatalf("gapIPs = %d, want 1", got)
+	}
+}
+
+// A dump through the fake Elasticsearch shows in the feed once at the start,
+// then at every 10,000 records, not at every scroll page.
+func TestESDumpFeed(t *testing.T) {
+	b := testBrain(t)
+	ip := "198.51.100.9"
+	b.onLure(lureEv(ip, "es", "dump", "customers 500"))
+	for i := 0; i < 25; i++ {
+		b.onLure(lureEv(ip, "es", "dump", "customers 500 scroll"))
+	}
+	p := b.profile(ip)
+	if p.Dumped != 13000 {
+		t.Fatalf("Dumped = %d", p.Dumped)
+	}
+	var msgs []string
+	for _, e := range b.S.Feed {
+		if strings.Contains(e.Msg, "records") {
+			msgs = append(msgs, e.Msg)
+		}
+	}
+	// the feed is newest first
+	if len(msgs) != 2 || !strings.Contains(msgs[1], "500 fake records") || !strings.Contains(msgs[0], "10,000") {
+		t.Fatalf("feed: %q", msgs)
 	}
 }
