@@ -152,3 +152,19 @@ func TestFTPStorIsADrop(t *testing.T) {
 		t.Fatalf("DELE not logged:\n%s", logs())
 	}
 }
+
+// The Plesk firewall only lets passive data ports 49152-65535 through, while the
+// kernel's ephemeral range starts at 32768: pick the data port in the open range.
+func TestFTPPassivePortInFirewallRange(t *testing.T) {
+	for i := 0; i < 50; i++ {
+		d, err := pasvListen()
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := d.Addr().(*net.TCPAddr).Port
+		d.Close()
+		if p < pasvMin || p > pasvMax {
+			t.Fatalf("passive port %d outside %d-%d", p, pasvMin, pasvMax)
+		}
+	}
+}

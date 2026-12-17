@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand/v2"
 	"net"
 	"strings"
 	"time"
@@ -45,6 +46,22 @@ func ftpList(path string) string {
 		}
 	}
 	return b.String()
+}
+
+// Passive data ports come from the range Plesk's firewall leaves open, not from
+// the kernel's ephemeral range (32768-60999), half of which it drops.
+const pasvMin, pasvMax = 49152, 65535
+
+func pasvListen() (net.Listener, error) {
+	var err error
+	for i := 0; i < 20; i++ {
+		var d net.Listener
+		d, err = net.Listen("tcp", fmt.Sprintf(":%d", pasvMin+rand.IntN(pasvMax-pasvMin+1)))
+		if err == nil {
+			return d, nil
+		}
+	}
+	return nil, err
 }
 
 func serveFTP(addr string) {
@@ -139,7 +156,7 @@ func ftpConn(c net.Conn) {
 			if pasv != nil {
 				pasv.Close()
 			}
-			d, err := net.Listen("tcp", ":0")
+			d, err := pasvListen()
 			if err != nil {
 				mailLine(c, "425 Cannot open data connection")
 				continue
@@ -151,7 +168,7 @@ func ftpConn(c net.Conn) {
 			if pasv != nil {
 				pasv.Close()
 			}
-			d, err := net.Listen("tcp", ":0")
+			d, err := pasvListen()
 			if err != nil {
 				mailLine(c, "425 Cannot open data connection")
 				continue
