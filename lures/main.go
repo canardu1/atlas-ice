@@ -446,6 +446,9 @@ func elastic(w http.ResponseWriter, r *http.Request) {
 	}
 	// 7.10.2 sends no X-elastic-product header: that came with 7.14
 	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
+	if esDataRoute(w, r, ip) { // searches, scrolls, counts, documents, stats: es_docs.go
+		return
+	}
 	switch {
 	case p == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
 		L.put("es", ip, "probe", "GET /")
@@ -509,26 +512,17 @@ var (
 // esRead answers a read the way a real 7.10.2 with these three indices does,
 // so unknown paths (/favicon.ico, ...) don't give the decoy away.
 func esRead(p, method string) (int, string) {
-	const hits = `{"took":3,"timed_out":false,"hits":{"total":{"value":48211,"relation":"eq"},"hits":[]}}`
 	seg := strings.Split(strings.Trim(p, "/"), "/")
-	search := func(s string) bool { return s == "_search" || s == "_count" }
 	if code, body, ok := esIndexParts(seg); ok {
 		return code, body
 	}
 	switch {
-	case len(seg) == 1 && search(seg[0]):
-		return 200, hits
 	case len(seg) == 1 && (seg[0] == "_all" || seg[0] == "*"):
 		parts := make([]string, len(esIndices))
 		for i, ix := range esIndices {
 			parts[i] = esIndexMeta(ix)
 		}
 		return 200, "{" + strings.Join(parts, ",") + "}"
-	case len(seg) == 2 && search(seg[1]):
-		if seg[0] == "_all" || seg[0] == "*" || slices.Contains(esIndices, seg[0]) {
-			return 200, hits
-		}
-		return esIndexError(seg[0])
 	case len(seg) == 1 && seg[0] == "":
 		return 405, `{"error":"Incorrect HTTP method for uri [/] and method [` + method + `], allowed: [HEAD, GET]","status":405}`
 	case len(seg) == 1:

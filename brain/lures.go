@@ -143,6 +143,26 @@ func (b *brain) onLure(line string) {
 		b.addXP("lures", 10)
 		b.event(2, ip, "wrote to the fake Elasticsearch ("+cut(d, 40)+")")
 		b.lureBan(e.Trap, ip, "wrote to Elasticsearch")
+	case "es/dump": // "<indices> <n>[ scroll]": a page of fake records handed out
+		f := strings.Fields(d)
+		n := 0
+		if len(f) >= 2 {
+			n, _ = strconv.Atoi(f[1])
+		}
+		if n <= 0 {
+			break
+		}
+		before := p.Dumped
+		p.Dumped += n
+		p.Sample = addUnique(p.Sample, "dumped Elasticsearch "+cut(f[0], 40), 6)
+		switch {
+		case before == 0:
+			b.addXP("lures", 10)
+			b.event(2, ip, fmt.Sprintf("downloaded %s fake records from Elasticsearch (%s)", commas(n), cut(f[0], 40)))
+		case p.Dumped/10000 > before/10000:
+			b.addXP("lures", 5)
+			b.event(2, ip, fmt.Sprintf("has dumped %s fake Elasticsearch records", commas(p.Dumped/10000*10000)))
+		}
 	case "es/query":
 		b.event(2, ip, "queried the fake Elasticsearch ("+cut(d, 40)+")")
 	case "es/ransom", "redis/ransom":
@@ -635,4 +655,13 @@ func (b *brain) wallPrompt(pr string) {
 		w.Prompts = map[string]int{}
 	}
 	bump(w.Prompts, cut(pr, 120))
+}
+
+// commas writes n with thousands separators: 10000 → "10,000".
+func commas(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }

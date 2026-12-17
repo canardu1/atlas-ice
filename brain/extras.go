@@ -33,6 +33,7 @@ type Profile struct {
 	Sample    []string        `json:"sample"`
 	Client    string          `json:"client,omitempty"`
 	Maze      int             `json:"maze,omitempty"`
+	Dumped    int             `json:"dumped,omitempty"` // fake Elasticsearch records downloaded
 	EthProbe  int             `json:"ethProbe,omitempty"`
 	Tags      map[string]bool `json:"tags"`
 	Counted   map[string]bool `json:"counted"`
