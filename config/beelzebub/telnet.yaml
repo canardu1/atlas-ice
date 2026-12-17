@@ -12,17 +12,8 @@ commands:
   - regex: "^(enable|system|shell|sh|linuxshell)$"
     handler: ""
   # Beelzebub replies are fixed text: "$1" is not replaced by the match, so no reply may contain it.
-  # Bots check that the shell answers with "echo <word>": echo back the words they use most.
-  - regex: "^echo -?e? ?[\"']?SHELL_TEST[\"']?$"
-    handler: "SHELL_TEST"
-  - regex: "^echo -?e? ?[\"']?ok[\"']?$"
-    handler: "ok"
-  - regex: "^echo -?e? ?[\"']?OK[\"']?$"
-    handler: "OK"
-  - regex: "^echo -?e? ?[\"']?1[\"']?$"
-    handler: "1"
-  - regex: "^echo -?e? ?[\"']?hello[\"']?$"
-    handler: "hello"
+  # Bots check that the shell answers with "echo <word>": our Beelzebub patch 0015 echoes any word
+  # (also in chains like "echo OK; uname -m"). This rule only gets the echo lines it cannot follow.
   - regex: "^echo( .*)?$"
     handler: ""
   # Mirai and its branches run "/bin/busybox <WORD>" and expect "<WORD>: applet not found".
