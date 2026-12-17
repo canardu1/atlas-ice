@@ -145,6 +145,19 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .k div.calm{white-space:normal;font-size:13px;font-weight:500;color:var(--dim);text-shadow:none;line-height:1.3;padding-top:6px;min-height:2.6em}
 .k div{white-space:nowrap;font-size:clamp(20px,2.1vw,30px);font-weight:700;color:var(--c,var(--cy));text-shadow:0 0 16px color-mix(in srgb,var(--c,var(--cy)) 50%,#0000)}
 .k small{font-size:13px;color:var(--dim)}
+.k .ring,.k .sc{text-shadow:none;white-space:normal}
+.k .ring{position:relative;width:min(100%,112px);aspect-ratio:1;margin:8px auto 2px;display:grid;place-items:center}
+.k .ring svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.k .ring svg line{stroke:#2a2340;stroke-width:3.2}
+.k .ring svg line.on{stroke:var(--c,var(--cy));filter:drop-shadow(0 0 2px var(--c,var(--cy)))}
+.k .ring svg circle{fill:none;stroke:var(--line);stroke-width:.8}
+.k .ring svg .cross{stroke:color-mix(in srgb,var(--c,var(--cy)) 55%,#0000);stroke-width:1}
+.k .ring>div{position:relative;font-size:clamp(16px,1.5vw,22px);text-align:center;line-height:1.05;max-width:66%}
+.k .ring>div.calm{font-size:10px;padding:0;min-height:0;line-height:1.25;max-width:62%}
+.k .ring .aw{position:absolute;top:50%;transform:translateY(-50%);font-size:10px;color:var(--c,var(--cy));opacity:.8}
+.k .ring .aw.l{left:-11px}.k .ring .aw.r{right:-11px}
+.k .sc{display:flex;justify-content:space-between;font:10px/1 "JetBrains Mono",monospace;color:var(--dim);letter-spacing:.06em;margin-top:2px}
+.k .sc i{font-style:normal}.k .sc .nx{color:var(--c,var(--cy))}
 .note{grid-column:1/-1;font-size:13px;color:var(--dim);margin:0}
 </style>
 <section class="wrap hero">
@@ -153,11 +166,11 @@ details.fold>.box,details.fold>.row{margin-top:10px}
     <div class="gbtn"><button type="button" id="tlPlay" aria-pressed="false">Time-lapse</button><button type="button" id="tlRec" aria-pressed="false">Record video</button></div>
     <div class="tlbar" id="tlBar" hidden><div><span id="tlSpan">replaying the last 7 days</span><b id="tlDate"></b></div><div class="pb"><i id="tlProg"></i></div><div style="text-align:right"><span>attacks</span><b id="tlCount">0</b></div></div></div>
     <div class="kstrip">
-      <div class="k" style="--c:var(--yl)" title="open tarpit connections"><p>Trapped now</p><div id="kNow">0</div></div>
-      <div class="k" title="time bots spent stuck in the tarpit and in the fake shell"><p>Time wasted</p><div id="kTime">0 h</div></div>
-      <div class="k" style="--c:var(--rd)" title="sent to the firewall"><p>IPs banned</p><div id="kBan">0</div></div>
-      <div class="k" style="--c:#b46bff" title="they think they got in"><p>AI shell</p><div id="kAi">0</div></div>
-      <div class="k" style="--c:var(--cy)" title="IPs other nodes reported, blocked here too"><p>Community</p><div id="kComm">0</div></div>
+      <div class="k" style="--c:var(--yl)" title="open tarpit connections"><p>Trapped now</p><div class="ring" data-for="kNow"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><span class="aw l" aria-hidden="true">◂</span><span class="aw r" aria-hidden="true">▸</span><div id="kNow">0</div></div><div class="sc" aria-hidden="true"><i>0</i><i class="nx"></i></div></div>
+      <div class="k" title="time bots spent stuck in the tarpit and in the fake shell"><p>Time wasted</p><div class="ring" data-for="kTime"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><span class="aw l" aria-hidden="true">◂</span><span class="aw r" aria-hidden="true">▸</span><div id="kTime">0 h</div></div><div class="sc" aria-hidden="true"><i>0</i><i class="nx"></i></div></div>
+      <div class="k" style="--c:var(--rd)" title="sent to the firewall"><p>IPs banned</p><div class="ring" data-for="kBan"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><span class="aw l" aria-hidden="true">◂</span><span class="aw r" aria-hidden="true">▸</span><div id="kBan">0</div></div><div class="sc" aria-hidden="true"><i>0</i><i class="nx"></i></div></div>
+      <div class="k" style="--c:#b46bff" title="they think they got in"><p>AI shell</p><div class="ring" data-for="kAi"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><span class="aw l" aria-hidden="true">◂</span><span class="aw r" aria-hidden="true">▸</span><div id="kAi">0</div></div><div class="sc" aria-hidden="true"><i>0</i><i class="nx"></i></div></div>
+      <div class="k" style="--c:var(--cy)" title="IPs other nodes reported, blocked here too"><p>Community</p><div class="ring" data-for="kComm"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><span class="aw l" aria-hidden="true">◂</span><span class="aw r" aria-hidden="true">▸</span><div id="kComm">0</div></div><div class="sc" aria-hidden="true"><i>0</i><i class="nx"></i></div></div>
     </div>
     <p class="note" id="note"></p>
   </div>
@@ -879,6 +892,20 @@ const initReveal=()=>{
     document.querySelectorAll('.rv:not(.in)').forEach(el=>{const r=el.getBoundingClientRect();if(r.height&&r.bottom<0){offSeen(el);el.classList.add('in')}})})},{passive:true});
 };
 const CALM={now:'no bots in the tarpit right now',time:'no time wasted yet',bans:'no bans yet',ai:'nobody in the fake shell yet',community:'no community reports yet'};
+/* ---------- rings round the headline numbers: progress to the next milestone ---------- */
+const RT=48;
+document.querySelectorAll('.k .ring svg').forEach(sv=>{
+  let h='<circle cx="50" cy="50" r="33"/>';
+  for(let i=0;i<RT;i++){const a=(i/RT)*2*Math.PI-Math.PI/2,c=Math.cos(a),n=Math.sin(a);h+=`<line x1="${(50+41*c).toFixed(2)}" y1="${(50+41*n).toFixed(2)}" x2="${(50+47*c).toFixed(2)}" y2="${(50+47*n).toFixed(2)}"/>`}
+  for(const [x1,y1,x2,y2] of [[50,-2,50,4],[50,96,50,102],[-2,50,4,50],[96,50,102,50]])h+=`<line class="cross" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+  sv.innerHTML=h});
+const nextMile=v=>{let m=1;for(;;){for(const k of [1,2,5]){if(k*m>v)return k*m}m*=10}};
+const ringSet=(id,v,fmt)=>{
+  const r=document.querySelector(`.ring[data-for="${id}"]`);if(!r)return;
+  const nx=nextMile(Math.max(0,v)),on=Math.round(RT*Math.max(0,v)/nx);
+  r.querySelectorAll('line:not(.cross)').forEach((l,i)=>l.classList.toggle('on',i<on));
+  const sc=r.nextElementSibling;if(sc)sc.querySelector('.nx').textContent='→ '+fmt(nx);
+  r.closest('.k').title=r.closest('.k').title.replace(/ ·.*$/,'')+` · next milestone ${fmt(nx)}`};
 const countTo=(el,v,fmt,calm)=>{
   if(!el)return;v=+v||0;
   if(!v&&calm){cancelAnimationFrame(el._raf);el.classList.add('calm');el.textContent=calm;el._v=0;return}
@@ -890,11 +917,11 @@ const countTo=(el,v,fmt,calm)=>{
   el._raf=requestAnimationFrame(step);
 };
 const draw=()=>{
-  countTo($('kNow'),S.now,itr,CALM.now);
-  countTo($('kTime'),S.seconds,hrs,CALM.time);
-  countTo($('kBan'),S.bans,itr,CALM.bans);
-  countTo($('kAi'),S.ai,itr,CALM.ai);
-  countTo($('kComm'),S.community,itr,CALM.community);
+  countTo($('kNow'),S.now,itr,CALM.now);ringSet('kNow',+S.now||0,itr);
+  countTo($('kTime'),S.seconds,hrs,CALM.time);ringSet('kTime',(+S.seconds||0)/3600,h=>it(h)+' h');
+  countTo($('kBan'),S.bans,itr,CALM.bans);ringSet('kBan',+S.bans||0,itr);
+  countTo($('kAi'),S.ai,itr,CALM.ai);ringSet('kAi',+S.ai||0,itr);
+  countTo($('kComm'),S.community,itr,CALM.community);ringSet('kComm',+S.community||0,itr);
   countTo($('pBan'),S.bans,itr);countTo($('pAi'),S.ai,itr);countTo($('pTime'),S.seconds,hrs);
   const tot=S.stages[0]||1;
   $('stages').innerHTML=ST.map((s,i)=>`<div class="stage"><header><span>${i+1}. ${s[0]}</span><span class="mono">${it(S.stages[i])}</span></header><div class="bar" style="--c:${s[2]}"><i style="width:${Math.min(100,Math.max(2,S.stages[i]/tot*100))}%"></i></div><p>${s[1]}</p></div>`).join('');
