@@ -280,6 +280,8 @@ type brain struct {
 	wk            *Week
 	prevWk        *Week
 	seen          Seen
+	netLookup     func(ip string) *NetInfo // RDAP lookup; tests swap it
+	research      map[string]bool          // research scanners already found: never banned
 }
 
 func newBrain(cfg config) *brain {
@@ -292,6 +294,7 @@ func newBrain(cfg config) *brain {
 		banCache: map[string]*banStat{},
 	}
 	b.pubLiveEvery = time.Second
+	b.netLookup, b.research = b.lookupNet, map[string]bool{}
 	b.pubKey = make([]byte, 32)
 	if _, err := crand.Read(b.pubKey); err != nil {
 		panic(err)
@@ -818,7 +821,7 @@ func (b *brain) onShell(line string) {
 	case "Interaction":
 		s := b.sessions[e.ID]
 		if s == nil {
-			s = &session{ip: ip, start: time.Now()}
+			s = &session{ip: ip, start: time.Now(), proto: strings.ToLower(e.Protocol)}
 			b.sessions[e.ID] = s
 		}
 		c := Cmd{Cmd: cut(e.Command, 200)}
@@ -914,7 +917,24 @@ func (b *brain) ban(ip, reason string) { b.banTrap(ip, reason, "") }
 // (on trap, when known).
 func (b *brain) banTrap(ip, reason, trap string) {
 	b.mu.Lock()
-	if ip == "" || b.pushed[ip] || b.allowed(ip) {
+	if ip == "" || b.pushed[ip] || b.allowed(ip) || b.research[ip] {
+		b.mu.Unlock()
+		return
+	}
+	b.mu.Unlock()
+	// research scanners (Shadowserver, Censys…) map the internet for its owners'
+	// benefit: no ban, no AbuseIPDB report. The RDAP lookup may wait a few seconds.
+	if who := researchNet(b.netLookup(ip)); who != "" {
+		b.mu.Lock()
+		if !b.research[ip] {
+			b.research[ip] = true
+			log.Printf("ban skipped: %s is a research scanner (%s)", ip, who)
+		}
+		b.mu.Unlock()
+		return
+	}
+	b.mu.Lock()
+	if b.pushed[ip] {
 		b.mu.Unlock()
 		return
 	}

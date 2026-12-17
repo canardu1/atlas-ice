@@ -462,3 +462,29 @@ func (b *brain) countryGaps(ips map[string]bool) []CountryGap {
 	})
 	return out
 }
+
+// researchDomains are the abuse-mailbox domains of research scanners: projects
+// that scan the whole internet and publish or sell what they find to network
+// owners. Banning or reporting them helps nobody.
+var researchDomains = []string{"shadowserver.org", "censys.com", "censys.io", "modat.io", "onyphe.io",
+	"internet-census.org", "abuseradar.com", "netutils.io", "infrawat.ch"}
+
+// researchNet answers the research scanner that owns n, or "".
+func researchNet(n *NetInfo) string {
+	if n == nil {
+		return ""
+	}
+	_, dom, _ := strings.Cut(strings.ToLower(strings.TrimSpace(n.Abuse)), "@")
+	for _, d := range researchDomains {
+		if dom == d || strings.HasSuffix(dom, "."+d) {
+			return d
+		}
+	}
+	org := strings.ToLower(n.Org)
+	for _, o := range []string{"shadowserver", "censys"} {
+		if strings.Contains(org, o) {
+			return o
+		}
+	}
+	return ""
+}

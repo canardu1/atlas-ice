@@ -127,7 +127,11 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 	p("| Metric | This week | Previous | Change |")
 	p("|---|---:|---:|---:|")
 	row := func(name string, c, pv float64, show func(float64) string) {
-		p("| %s | %s | %s | %s |", name, show(c), show(pv), delta(c, pv, hasPrev))
+		prevCell := "—"
+		if hasPrev {
+			prevCell = show(pv)
+		}
+		p("| %s | %s | %s | %s |", name, show(c), prevCell, delta(c, pv, hasPrev))
 	}
 	num := func(x float64) string { return fmt.Sprintf("%.0f", x) }
 	row("Tarpit connections", float64(cur.Conns), float64(prev.Conns), num)
@@ -137,6 +141,9 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 	row("Sent to AbuseIPDB", float64(cur.Reports), float64(prev.Reports), num)
 	row("Shell sessions", float64(cur.Sessions), float64(prev.Sessions), num)
 	row("Decoy hits", float64(cur.decoyHits()), float64(prev.decoyHits()), num)
+	if !hasPrev {
+		p("\nThis is the first week with statistics: there is no previous week to compare.")
+	}
 
 	p("\n## Decoys\n")
 	ids := make([]string, 0, len(cur.Traps))
@@ -162,7 +169,7 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 		if pt := prev.Traps[id]; pt != nil {
 			pv = float64(pt.Hits)
 		}
-		p("| %s | %d | %d | %.1f | %d | %s | %s |", mdCell(id), tw.Hits, len(tw.IPs), depth, tw.Bans, fmtDur(tw.Seconds), delta(float64(tw.Hits), pv, hasPrev))
+		p("| %s | %d | %d | %.1f | %d | %s | %s |", mdCell(id), tw.Hits, len(tw.IPs), depth, tw.Bans, held(tw.Seconds), delta(float64(tw.Hits), pv, hasPrev))
 	}
 	var silent []string
 	for id, pt := range prev.Traps {
@@ -475,4 +482,13 @@ func fmtSecs(s float64) string {
 		out += " (" + fmtDur(s) + ")"
 	}
 	return out
+}
+
+// held is a decoy's time-held cell: "—" for decoys that answer requests and hold
+// no connection, so they measure no time.
+func held(sec float64) string {
+	if sec <= 0 {
+		return "—"
+	}
+	return fmtDur(sec)
 }

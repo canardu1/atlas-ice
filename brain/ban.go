@@ -351,10 +351,16 @@ func (b *brain) endSession(id, why string) {
 		last = s.cmds[len(s.cmds)-1].Cmd
 	}
 	secs := time.Since(s.start).Seconds()
+	restore := b.muteWeek(s.ip)
 	b.wk.session(len(s.cmds), secs, last)
-	// time wasted counts every trap that holds a bot: the tarpit and the fake shell
+	// time wasted counts every trap that holds a bot: the tarpit and the fake shell,
+	// each in its own row of the report
 	b.S.Seconds += secs
 	b.wk.Seconds += secs
+	if s.proto != "" {
+		b.wk.trap(s.proto).Seconds += secs
+	}
+	restore()
 	b.send("tick", b.counters())
 	if len(s.cmds) > 0 {
 		b.finish(s.ip, s.client, s.start, time.Now(), s.cmds, false)
