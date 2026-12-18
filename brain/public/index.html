@@ -335,14 +335,15 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .box h2{font-size:22px;margin-bottom:12px}
 .box h2 em{font-style:normal;color:var(--cy)}
 /* HUD header shared by every panel: the title sits in a solid bar, like the trap tiles */
-.box.box>h2,.box.box>.sub{margin:-16px -16px 14px;padding:7px 14px 7px 12px;background:var(--cy);color:#07060b;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;position:relative}
-.box.box>.sub{justify-content:flex-start}
-.box.box>.sub h2{color:#07060b;margin:0}
-.box.box>h2,.box.box>.sub h2{font-size:18px;text-shadow:none!important}
-.box.box>h2 em,.box.box>.sub h2 em{color:#07060b!important;text-shadow:none!important;text-decoration:underline 2px;text-underline-offset:4px}
+.box.box>h2,.box.box>.sub>h2{margin:-16px -16px 14px;height:30px;padding:0 14px 0 12px;background:var(--cy);color:#07060b;display:flex;flex-wrap:nowrap;align-items:center;gap:12px;position:relative;white-space:nowrap;overflow:hidden}
+.box.box>.sub{display:block;margin:0 0 14px}
+.box.box>.sub>h2{margin:-16px -16px 8px}
+.box.box>h2,.box.box>.sub>h2{font-size:15px;line-height:1;text-shadow:none!important}
+.box.box>h2 em,.box.box>.sub h2 em{color:#07060b!important;text-shadow:none!important;text-decoration:underline 2px;text-underline-offset:3px}
 .box.box>h2::before,.box.box>.sub h2::before{color:#07060bb0!important}
-.box.box>.sub .small,.box.box>.sub>span{color:#07060bcc!important;font-size:12px;flex:1;min-width:200px}
-.box.box>h2::after,.box.box>.sub::after{content:"";margin:-7px -14px -7px auto;flex:none;width:142px;align-self:stretch;min-height:22px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M0 0L10 6L0 12z' fill='%2307060b'/%3E%3C/svg%3E") 2px 50%/10px 12px no-repeat,linear-gradient(90deg,var(--cy) 0 18px,#07060b 18px 22px,var(--cy) 22px 28px,#07060b 28px 32px,#0000 32px),repeating-linear-gradient(135deg,#07060b 0 8px,#0000 8px 16px)}
+.box.box>.sub .small,.box.box>.sub>span{display:block;font-size:12px}
+.box.box>h2::after,.box.box>.sub>h2::after{content:"";margin:0 -14px 0 auto;flex:none;width:142px;align-self:stretch;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M0 0L10 6L0 12z' fill='%2307060b'/%3E%3C/svg%3E") 2px 50%/10px 12px no-repeat,linear-gradient(90deg,var(--cy) 0 18px,#07060b 18px 22px,var(--cy) 22px 28px,#07060b 28px 32px,#0000 32px),repeating-linear-gradient(135deg,#07060b 0 8px,#0000 8px 16px)}
+.note:empty{display:none}
 /* panels with a HUD bar get a border in the bar colour, like the trap tiles */
 .box.box:has(>h2,>.sub),.rv.in .box.box:has(>h2,>.sub){border-color:var(--cy)}
 .box.box>h2 a,.box.box>h2 .livebadge{color:#07060b!important;border-color:#07060b!important;background:none!important;box-shadow:none!important}
@@ -2055,7 +2056,7 @@ const live=st=>{
   if(st.home){HOME=[st.home.lat,st.home.lon];setHome(...HOME)}
   const name=st.home&&st.home.name||'node';
   $('stat').textContent=`LIVE · ${name}`;
-  $('note').textContent='Live data from the traps on this server.';
+  $('note').textContent='';
   [...(S.feed||[])].reverse().forEach(line);
   for(const e of [...(S.feed||[])].reverse())if(e.lat!=null&&e.lon!=null&&e.t&&Date.now()-Date.parse(e.t)<36e5){RECENT.push([Date.parse(e.t),e.lat,e.lon,e.stage]);if(RECENT.length>300)RECENT.shift()}
   if(S.feed&&S.feed[0])$('last').textContent=S.feed[0].country;
