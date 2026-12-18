@@ -342,7 +342,9 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .box.box>h2 em,.box.box>.sub h2 em{color:#07060b!important;text-shadow:none!important;text-decoration:underline 2px;text-underline-offset:4px}
 .box.box>h2::before,.box.box>.sub h2::before{color:#07060bb0!important}
 .box.box>.sub .small,.box.box>.sub>span{color:#07060bcc!important;font-size:12px;flex:1;min-width:200px}
-.box.box>h2::after,.box.box>.sub::after{content:"";margin-left:auto;flex:none;width:54px;height:10px;background:repeating-linear-gradient(135deg,#07060b 0 3px,#0000 3px 7px)}
+.box.box>h2::after,.box.box>.sub::after{content:"";margin:-7px -14px -7px auto;flex:none;width:64px;align-self:stretch;min-height:22px;background:repeating-linear-gradient(135deg,#07060b 0 3px,#0000 3px 7px)}
+/* panels with a HUD bar get a border in the bar colour, like the trap tiles */
+.box.box:has(>h2,>.sub),.rv.in .box.box:has(>h2,>.sub){border-color:var(--cy)}
 .box.box>h2 a,.box.box>h2 .livebadge{color:#07060b!important;border-color:#07060b!important;background:none!important;box-shadow:none!important}
 .box.box>h2 [hidden]{display:none!important}
 
@@ -424,7 +426,8 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .dc .tg em{font:600 20px "Chakra Petch",sans-serif;font-style:normal;letter-spacing:0;color:var(--ink)}
 .dc.alert .tg{border-color:var(--cy)}
 .dc pre{grid-row:span 2;color:var(--cy);font:11px/1.15 "JetBrains Mono",monospace;margin:0;white-space:pre}
-.dc.hot{border-color:var(--cy)}.dc.off>:not(.d){opacity:.45}.dc.off .d{opacity:.8}
+.dc.dc{border-color:#18f0ff55}.dc .bar{border-bottom-color:#18f0ff55}
+.dc.dc.hot{border-color:var(--cy)}.dc.off>:not(.d){opacity:.45}.dc.off .d{opacity:.8}
 .dcoff{margin:12px 0 0;font-size:12px;color:var(--dim)}.dcoff b{color:var(--ink);font-weight:500}
 .dc .n{font:600 20px "Chakra Petch",sans-serif;color:var(--ink)}
 .dc .s{font-size:12px;color:var(--dim)}
