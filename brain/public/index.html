@@ -342,7 +342,7 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .box.box>h2 em,.box.box>.sub h2 em{color:#07060b!important;text-shadow:none!important;text-decoration:underline 2px;text-underline-offset:4px}
 .box.box>h2::before,.box.box>.sub h2::before{color:#07060bb0!important}
 .box.box>.sub .small,.box.box>.sub>span{color:#07060bcc!important;font-size:12px;flex:1;min-width:200px}
-.box.box>h2::after,.box.box>.sub::after{content:"";margin:-7px -14px -7px auto;flex:none;width:64px;align-self:stretch;min-height:22px;background:repeating-linear-gradient(135deg,#07060b 0 3px,#0000 3px 7px)}
+.box.box>h2::after,.box.box>.sub::after{content:"";margin:-7px -14px -7px auto;flex:none;width:142px;align-self:stretch;min-height:22px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M0 0L10 6L0 12z' fill='%2307060b'/%3E%3C/svg%3E") 2px 50%/10px 12px no-repeat,linear-gradient(90deg,var(--cy) 0 18px,#07060b 18px 22px,var(--cy) 22px 28px,#07060b 28px 32px,#0000 32px),repeating-linear-gradient(135deg,#07060b 0 8px,#0000 8px 16px)}
 /* panels with a HUD bar get a border in the bar colour, like the trap tiles */
 .box.box:has(>h2,>.sub),.rv.in .box.box:has(>h2,>.sub){border-color:var(--cy)}
 .box.box>h2 a,.box.box>h2 .livebadge{color:#07060b!important;border-color:#07060b!important;background:none!important;box-shadow:none!important}
@@ -420,8 +420,8 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .dc .seg{grid-column:1/-1;display:grid;grid-template-columns:repeat(24,1fr);gap:2px;margin:0 -14px 8px;padding:4px 12px 5px;border-bottom:1px solid var(--line)}
 .dc .seg u{height:5px;background:#221c33;text-decoration:none}
 .dc .seg u.on{background:var(--cy)}
-.dc .hz{flex:none;width:38px;height:11px;background:repeating-linear-gradient(135deg,var(--cy) 0 3px,#0000 3px 6px)}
-.dc.hot .hz{background:repeating-linear-gradient(135deg,#07060b 0 3px,#0000 3px 6px)}
+.dc .hz{flex:none;width:52px;align-self:stretch;margin:-5px 0;background:repeating-linear-gradient(135deg,var(--cy) 0 6px,#0000 6px 12px)}
+.dc.hot .hz{background:repeating-linear-gradient(135deg,#07060b 0 6px,#0000 6px 12px)}
 .dc .tg{display:inline-flex;align-items:baseline;gap:8px;padding:2px 8px;border:1px solid var(--line);font:500 11px "JetBrains Mono",monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
 .dc .tg em{font:600 20px "Chakra Petch",sans-serif;font-style:normal;letter-spacing:0;color:var(--ink)}
 .dc.alert .tg{border-color:var(--cy)}
