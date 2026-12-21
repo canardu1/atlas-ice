@@ -498,7 +498,7 @@ func (b *brain) computeFamilies() []*Family {
 	return out
 }
 
-var traitLabel = map[string]string{"host": "same dropper host", "pw": "same rare password", "script": "same opening script", "image": "same Docker image", "key": "same planted SSH key"}
+var traitLabel = map[string]string{"host": "same dropper host", "pw": "same rare password", "script": "same opening script", "image": "same Docker image", "key": "same planted SSH key", "sshkey": "same planted SSH key", "setpw": "same password it set", "marker": "same script marker"}
 
 func familiesView(fs []*Family, public bool) []map[string]any {
 	out := make([]map[string]any, 0, len(fs))
