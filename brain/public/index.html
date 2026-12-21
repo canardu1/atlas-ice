@@ -416,11 +416,11 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 <style>
 .dcg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px}
 .dc{position:relative;background:#0b0912;border:1px solid var(--line);padding:0 14px 12px;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto auto auto auto 1fr;gap:4px 14px;align-items:center}
-.dc .bar{grid-column:1/-1;margin:0 -14px;padding:5px 10px 5px 12px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);background:#120f1c;font:600 12px "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--ink)}
-.dc .bar .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dc .bar i{width:7px;height:7px;background:#3a2f58;flex:none}
-.dc.hot .bar{background:var(--cy);color:#07060b;border-bottom-color:var(--cy)}
-.dc.hot .bar i{background:#07060b;animation:bl 1.4s infinite}
+.dc .hd{grid-column:1/-1;margin:0 -14px;padding:5px 10px 5px 12px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);background:#120f1c;font:600 12px "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--ink)}
+.dc .hd .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dc .hd i{width:7px;height:7px;background:#3a2f58;flex:none}
+.dc.hot .hd{background:var(--cy);color:#07060b;border-bottom-color:var(--cy)}
+.dc.hot .hd i{background:#07060b;animation:bl 1.4s infinite}
 .dc .seg{grid-column:1/-1;display:grid;grid-template-columns:repeat(24,1fr);gap:2px;margin:0 -14px 8px;padding:4px 12px 5px;border-bottom:1px solid var(--line)}
 .dc .seg u{height:5px;background:#221c33;text-decoration:none}
 .dc .seg u.on{background:var(--cy)}
@@ -430,7 +430,7 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .dc .tg em{font:600 20px "Chakra Petch",sans-serif;font-style:normal;letter-spacing:0;color:var(--ink)}
 .dc.alert .tg{border-color:var(--cy)}
 .dc pre{grid-row:span 2;color:var(--cy);font:11px/1.15 "JetBrains Mono",monospace;margin:0;white-space:pre}
-.dc.dc{border-color:#18f0ff55}.dc .bar{border-bottom-color:#18f0ff55}
+.dc.dc{border-color:#18f0ff55}.dc .hd{border-bottom-color:#18f0ff55}
 .dc.dc.hot{border-color:var(--cy)}.dc.off>:not(.d){opacity:.45}.dc.off .d{opacity:.8}
 .dcoff{margin:12px 0 0;font-size:12px;color:var(--dim)}.dcoff b{color:var(--ink);font-weight:500}
 .dc .n{font:600 20px "Chakra Petch",sans-serif;color:var(--ink)}
@@ -510,7 +510,7 @@ button.tchip:hover,button.tchip:focus-visible{background:#1c1728}
 .tabs{display:flex;gap:8px;flex-wrap:wrap}
 .tabs button,.dl{margin:0;min-height:40px;padding:6px 14px;font-size:14px;background:#0b0912;color:var(--ink);border:1px solid var(--line);clip-path:none}
 .tabs button[aria-pressed=true]{border-color:var(--cy);color:var(--cy)}
-.dl{background:var(--cy);color:#07060b;border-color:var(--cy)}
+.tabs .dl,.dl{background:var(--cy);color:#07060b;border-color:var(--cy)}
 .wall{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:14px}
 .wall .w{background:#0b0912;border:1px solid var(--line);padding:14px}
 .wall h3{margin:0 0 10px;font-size:16px;color:var(--dim);font-weight:600}
@@ -1054,7 +1054,7 @@ const outRest=(w,key,rest,trunc,nl)=>{
   if(trunc)r.append(ocutMark());
   const m=document.createElement('button');m.type='button';m.className='more';m.dataset.k=key;
   m.textContent=nl>0?`+ ${nl} lines — show all`:'+ more — show all';
-  w.append(r,m);
+  w.append(r,m,'\n');
 };
 const outNode=(key,out,trunc)=>{
   const w=document.createElement('span');w.className='o';
@@ -1121,7 +1121,7 @@ const onLive=list=>{
 document.addEventListener('click',e=>{const t=e.target.closest('[data-live]');if(t){SEL=t.dataset.live;drawLive()}});
 // "show all" under a long command output expands it in place and stays open on redraws
 document.addEventListener('click',e=>{const m=e.target.closest('.more');if(!m)return;EXPAND.add(m.dataset.k);
-  const r=m.parentElement&&m.parentElement.querySelector('.oRest');if(r)r.hidden=false;m.remove()});
+  const r=m.parentElement&&m.parentElement.querySelector('.oRest');if(r)r.hidden=false;if(m.nextSibling)m.nextSibling.remove();m.remove()});
 // tick only the clock: redrawing the header would replace the IP button under the pointer
 setInterval(()=>{const c=$('termHead').querySelector('.clk'),cur=LIVES.find(x=>x.id===SEL);if(c&&cur)c.textContent=clock(Math.max(0,(Date.now()-Date.parse(cur.start))/1000))},1000);
 
@@ -1504,8 +1504,8 @@ const drawDecoys=()=>{
     const hrs=Array.isArray(d.hrs)&&d.hrs.length===24?d.hrs:Array(24).fill(0),peak=Math.max(1,...hrs);
     const seg=`<span class="seg" role="img" aria-label="activity in the last 24 hours, ${hrs.filter(Boolean).length} active hours">${hrs.map(n=>`<u${n?` class="on" style="opacity:${(.45+.55*n/peak).toFixed(2)}"`:''}></u>`).join('')}</span>`;
     const alert=d.lastBig&&Date.now()-Date.parse(d.lastBig)<864e5;
-    const sub=(id==='maze'?`${it(d.hits)} log lines`:id==='burner'&&d.extra?`deepest run ${it(d.extra)} steps`:hitL?`${it(d.hits)} ${hitL}`:'')+(d.last?` · last ${ago(d.last)}`:ARMED?' · armed, waiting':' · waiting');
-    return `<div class="dc${hot?' hot':''}${off?' off':''}${alert?' alert':''}"><div class="bar"><i></i><span class="nm">${esc(name)}</span>${alert?'<span class="hz" aria-hidden="true"></span>':''}</div>${seg}<pre aria-hidden="true">${esc(art.join('\n'))}</pre><div class="n">${main}</div><div class="s">${sub}</div>${TRAPDESC[id]?`<p class="d">${esc(TRAPDESC[id][0])}<span><b>Keeps</b> ${esc(TRAPDESC[id][1])}</span></p>`:''}${!PUBLIC&&LIVE&&d.big>0?`<button type="button" class="rv" data-rev="${esc(id)}" aria-label="Review what ${esc(name)} counted">Review</button>`:''}</div>`}).join('');
+    const sub=[id==='maze'?`${it(d.hits)} log lines`:id==='burner'&&d.extra?`deepest run ${it(d.extra)} steps`:hitL?`${it(d.hits)} ${hitL}`:'',d.last?`last ${ago(d.last)}`:ARMED?'armed, waiting':'waiting'].filter(Boolean).join(' · ');
+    return `<div class="dc${hot?' hot':''}${off?' off':''}${alert?' alert':''}"><div class="hd"><i></i><span class="nm">${esc(name)}</span>${alert?'<span class="hz" aria-hidden="true"></span>':''}</div>${seg}<pre aria-hidden="true">${esc(art.join('\n'))}</pre><div class="n">${main}</div><div class="s">${sub}</div>${TRAPDESC[id]?`<p class="d">${esc(TRAPDESC[id][0])}<span><b>Keeps</b> ${esc(TRAPDESC[id][1])}</span></p>`:''}${!PUBLIC&&LIVE&&d.big>0?`<button type="button" class="rv" data-rev="${esc(id)}" aria-label="Review what ${esc(name)} counted">Review</button>`:''}</div>`}).join('');
   // one grid: the traps hit in the last day first, the rest in their usual order
   // only the traps that really run on this server; the rest go in one line below
   const every=[...DECOY,...AITRAP],armed=x=>!ARMED||ARMED.includes(x[0]),all=every.filter(armed),off=every.filter(x=>!armed(x)),fresh=x=>{const d=DEC[x[0]];return d&&d.last&&Date.now()-Date.parse(d.last)<864e5?1:0};

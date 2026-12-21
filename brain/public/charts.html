@@ -38,6 +38,7 @@ body{counter-reset:sec}
 .rv .box::before{transform:translate(-8px,-8px)}.rv .box::after{transform:translate(8px,8px)}
 .rv.in .box::before,.rv.in .box::after{opacity:.7;transform:none}
 .rv>*>*{opacity:0;transform:translateY(12px)}
+.read:empty{display:none}
 .rv.in>*>*{opacity:1;transform:none;transition:opacity .5s calc(.15s + var(--i,0)*70ms),transform .5s calc(.15s + var(--i,0)*70ms)}
 
 header{border-bottom:1px solid var(--line);background:linear-gradient(90deg,#b46bff22,#0000 40%)}
@@ -59,7 +60,8 @@ section.wrap,footer.wrap{padding-block:16px}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(12,minmax(0,1fr))}
 .g7{grid-column:span 7}.g5{grid-column:span 5}.g6{grid-column:span 6}.g4{grid-column:span 4}.g8{grid-column:span 8}.g12{grid-column:span 12}
 @media(max-width:900px){.g4,.g5,.g6,.g7,.g8{grid-column:span 12}}
-canvas.chart{display:block;width:100%}
+/* a fixed height: width:100% alone scales a canvas by its aspect ratio */
+canvas.chart{display:block;width:100%;height:var(--h,240px)}
 .read{position:absolute;font:11px "JetBrains Mono",monospace;color:var(--ink);background:#0b0912ee;border:1px solid var(--cy);padding:5px 9px;pointer-events:none;opacity:0;transition:opacity .15s;white-space:pre;z-index:5}
 .cwrap{position:relative}
 
@@ -113,7 +115,7 @@ canvas.chart{display:block;width:100%}
 
 <section class="wrap"><div class="box cwrap scanline">
   <div class="sub"><h2>Signal <em>scope</em></h2><span class="small">Attacks per hour, last 7 days. Red pips: banned. Yellow pips: they got inside.</span></div>
-  <canvas class="chart" id="wave" height="300" aria-label="Attacks per hour over the last 7 days"></canvas>
+  <canvas class="chart" id="wave" style="--h:300px" aria-label="Attacks per hour over the last 7 days"></canvas>
   <div class="read" id="waveRead"></div>
   <div class="legend"><span><i style="color:var(--cy);background:var(--cy)"></i>attacks</span><span><i style="color:var(--rd);background:var(--rd)"></i>banned</span><span><i style="color:var(--yl);background:var(--yl)"></i>got inside</span></div>
 </div></section>
@@ -121,12 +123,12 @@ canvas.chart{display:block;width:100%}
 <section class="wrap"><div class="grid">
   <div class="box g7 cwrap">
     <div class="sub"><h2>Temporal <em>grid</em></h2><span class="small">Hour of day × day. The bright cell is now.</span></div>
-    <canvas class="chart" id="heat" height="240" aria-label="Attack heatmap by hour and day"></canvas>
+    <canvas class="chart" id="heat" style="--h:240px" aria-label="Attack heatmap by hour and day"></canvas>
     <div class="read" id="heatRead"></div>
   </div>
   <div class="box g5 cwrap">
     <div class="sub"><h2>Bait <em>matrix</em></h2><span class="small">Interactions per decoy, log scale.</span></div>
-    <canvas class="chart" id="radar" height="240" aria-label="Decoy hits radar chart"></canvas>
+    <canvas class="chart" id="radar" style="--h:240px" aria-label="Decoy hits radar chart"></canvas>
     <div class="read" id="radarRead"></div>
   </div>
 </div></section>
@@ -134,18 +136,18 @@ canvas.chart{display:block;width:100%}
 <section class="wrap"><div class="grid">
   <div class="box g5 cwrap">
     <div class="sub"><h2>Kill <em>chain</em></h2><span class="small">Probe → inside → dealt with.</span></div>
-    <canvas class="chart" id="funnel" height="230" aria-label="Attack funnel in three stages"></canvas>
+    <canvas class="chart" id="funnel" style="--h:230px" aria-label="Attack funnel in three stages"></canvas>
   </div>
   <div class="box g7 cwrap">
     <div class="sub"><h2>Origin <em>vector</em></h2><span class="small">Top attacking countries, all time.</span></div>
-    <canvas class="chart" id="ctry" height="230" aria-label="Top attacking countries"></canvas>
+    <canvas class="chart" id="ctry" style="--h:230px" aria-label="Top attacking countries"></canvas>
   </div>
 </div></section>
 
 <section class="wrap"><div class="grid">
   <div class="box g7 cwrap">
     <div class="sub"><h2>Specimen <em>spectrum</em></h2><span class="small">Botnet species caught, colored by rarity.</span></div>
-    <canvas class="chart" id="spec" height="260" aria-label="Species counts by rarity"></canvas>
+    <canvas class="chart" id="spec" style="--h:260px" aria-label="Species counts by rarity"></canvas>
   </div>
   <div class="box g5">
     <div class="sub"><h2>Family <em>signal</em></h2><span class="small">What ties each crew together.</span></div>
@@ -217,7 +219,7 @@ const animate=(cv,fn)=>{
   cancelAnimationFrame(cv._raf);cv._raf=requestAnimationFrame(step);
 };
 const tip=(read,cv,html,px,py)=>{
-  if(!html){read.style.opacity=0;return}
+  if(!html){read.textContent='';read.style.opacity=0;return}
   read.innerHTML=html;read.style.opacity=1;
   const cw=cv.clientWidth,ch=cv.clientHeight,rw=read.offsetWidth,rh=read.offsetHeight;
   read.style.left=Math.min(Math.max(4,px+12),cw-rw-4)+'px';
