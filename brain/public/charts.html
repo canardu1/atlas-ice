@@ -7,24 +7,41 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#07060b;--panel:#100d18;--ink:#e9f6ff;--dim:#8a93a8;--cy:#18f0ff;--rd:#ff2a5f;--yl:#f6ff3a;--pu:#b46bff;--line:#2a2140}
+/* tokens: the same block in index.html and charts.html (tokens_test.go checks it) */
+:root{color-scheme:dark;
+  --bg:#07060b;--panel:#100d18;--tile:#0b0912;--well:#030207;--track:#1c1728;
+  --line:#2a2140;--line-control:#6f6496;--ink:#e9f6ff;--dim:#8a93a8;--code:#9fb3c8;
+  --accent:#18f0ff;--on-accent:#07060b;--focus:#f6ff3a;
+  --red:#ff2a5f;--yellow:#f6ff3a;--violet:#b46bff;--green:#39ff88;--blue:#3aa0ff;--amber:#ffb02e;--pink:#ff5ac8;
+  --space-4:4px;--space-8:8px;--space-12:12px;--space-16:16px;--space-24:24px;
+  --cut-xs:5px;--cut-s:8px;--cut-m:14px;--cut-l:22px;
+  --control-sm:28px;--control-md:40px;--bar:32px;--meter-sm:6px;--meter-md:12px}
+/* end tokens */
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Chakra Petch",system-ui,sans-serif;overflow-x:clip}
+:where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.5 "Chakra Petch",system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3{font-weight:700;line-height:1.05;margin:0}
 .mono{font-family:"JetBrains Mono",monospace}
 .wrap{max-width:1240px;margin:0 auto;padding:0 16px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 body{counter-reset:sec}
-.box{position:relative;border:1px solid var(--line);background:var(--panel);padding:14px 16px;min-width:0;
-  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px))}
-.box::before,.box::after{position:absolute;font:14px/1 "JetBrains Mono",monospace;color:var(--cy);opacity:.7;pointer-events:none}
-.box::before{content:"┌─";left:-1px;top:-1px}
-.box::after{content:"─┘";right:-1px;bottom:-1px}
-.box h2::before{counter-increment:sec;content:"//" counter(sec,decimal-leading-zero) " ";font:600 13px "JetBrains Mono",monospace;color:var(--dim);vertical-align:middle;margin-right:4px}
-.box h2{font-size:19px;margin-bottom:10px}
-.box h2 em{font-style:normal;color:var(--cy);text-shadow:0 0 10px color-mix(in srgb,var(--cy) 55%,#0000)}
+.box{position:relative;border:1px solid var(--line);background:var(--panel);padding:var(--space-16);min-width:0}
+/* the panel bar, as in index.html */
+.box.box>h2,.box.box>.sub>h2{margin:-16px -16px 14px;height:var(--bar);padding:0 14px 0 12px;background:var(--accent);color:var(--on-accent);display:flex;flex-wrap:nowrap;align-items:center;gap:var(--space-4);position:relative;white-space:nowrap;overflow:hidden}
+.box.box>.sub{display:block;margin:0 0 14px}
+.box.box>.sub>h2{margin:-16px -16px 8px}
+.box.box>h2,.box.box>.sub>h2{font-size:16px;line-height:1;text-shadow:none!important}
+.box.box>h2::after,.box.box>.sub>h2::after{content:"";margin:0 -14px 0 auto;flex:none;width:142px;align-self:stretch;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M0 0L10 6L0 12z' fill='%2307060b'/%3E%3C/svg%3E") 2px 50%/10px 12px no-repeat,linear-gradient(90deg,var(--accent) 0 18px,#07060b 18px 22px,var(--accent) 22px 28px,#07060b 28px 32px,#0000 32px),repeating-linear-gradient(135deg,#07060b 0 8px,#0000 8px 16px)}
+.box.box:has(>h2,>.sub),.rv.in .box.box:has(>h2,>.sub){border-color:var(--accent)}
+.box h2::before{counter-increment:sec;content:"■ //" counter(sec,decimal-leading-zero) " ";font:600 13px "JetBrains Mono",monospace;color:var(--on-accent);margin-right:4px}
+.box h2 em{font-style:normal}
+@supports (corner-shape:bevel){
+  .navlink{border-radius:0 0 var(--cut-s) 0;corner-shape:bevel}
+  .k,.read{border-radius:0 0 var(--cut-m) 0;corner-shape:bevel}.read{border-radius:0 0 var(--cut-xs) 0}
+  .box{border-radius:0 0 var(--cut-l) 0;corner-shape:bevel}
+}
 .sub{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
-.sub .small{max-width:52ch}
+.sub .small{display:block}
 .small{font-size:13px;color:var(--dim)}
 @property --edge{syntax:'<color>';inherits:false;initial-value:#18f0ff}
 .rv .box{border-color:transparent;background:
@@ -34,99 +51,111 @@ body{counter-reset:sec}
   linear-gradient(var(--edge),var(--edge)) right bottom/1px 0 no-repeat border-box,var(--panel)}
 .rv.in .box{background-size:100% 1px,1px 100%,100% 1px,1px 100%,auto;--edge:var(--line);
   transition:background-size .55s cubic-bezier(.6,0,.2,1),--edge .8s .7s}
-.rv .box::before,.rv .box::after{opacity:0;transition:opacity .3s,transform .5s}
-.rv .box::before{transform:translate(-8px,-8px)}.rv .box::after{transform:translate(8px,8px)}
-.rv.in .box::before,.rv.in .box::after{opacity:.7;transform:none}
 .rv>*>*{opacity:0;transform:translateY(12px)}
+.read:empty{display:none}
 .rv.in>*>*{opacity:1;transform:none;transition:opacity .5s calc(.15s + var(--i,0)*70ms),transform .5s calc(.15s + var(--i,0)*70ms)}
 
-header{border-bottom:1px solid var(--line);background:linear-gradient(90deg,#b46bff22,#0000 40%)}
+header{border-bottom:1px solid var(--line);background:linear-gradient(90deg,color-mix(in srgb,var(--red) 13%,#0000),#0000 40%)}
 header .wrap{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding-block:14px;flex-wrap:wrap}
-.logo{font-size:clamp(26px,4vw,40px);letter-spacing:.06em}
-.logo span{color:var(--cy);text-shadow:0 0 14px #18f0ff88}
-.logo em{font-style:normal;color:var(--pu);text-shadow:0 0 14px #b46bff77}
-.deck{font-size:12px;letter-spacing:.3em;color:var(--dim);font-family:"JetBrains Mono",monospace;text-transform:uppercase}
-.me{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.logo{font-size:clamp(26px,5vw,40px);letter-spacing:.02em}
+.logo b{color:var(--red);text-shadow:0 0 14px color-mix(in srgb,var(--red) 60%,#0000)}
+.logo span{color:var(--accent);text-shadow:0 0 14px color-mix(in srgb,var(--accent) 53%,#0000)}
+.deck{font-size:12px;letter-spacing:.08em;color:var(--dim);font-family:"JetBrains Mono",monospace;text-transform:uppercase}
+.me{display:flex;align-items:center;gap:var(--space-12);flex-wrap:wrap}
 .status{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim);font-family:"JetBrains Mono",monospace}
-.dot{width:8px;height:8px;background:var(--cy);border-radius:0;box-shadow:0 0 10px var(--cy);animation:bl 2.4s infinite}
+.dot{width:8px;height:8px;background:var(--yellow);box-shadow:0 0 10px var(--yellow);animation:bl 2.4s infinite}
 @keyframes bl{50%{opacity:.25}}
 .glitch{animation:gl 6s infinite}
 @keyframes gl{0%,92%,100%{transform:none}93%{transform:translate(2px,-1px);filter:hue-rotate(40deg)}95%{transform:translate(-2px,1px)}}
-.navlink{font:600 13px "JetBrains Mono",monospace;color:var(--cy);border:1px solid var(--line);padding:8px 14px;text-decoration:none;background:#0b0912;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px))}
-.navlink:hover{border-color:var(--cy);box-shadow:0 0 14px #18f0ff44;color:var(--ink)}
+
+.navlink{display:inline-flex;align-items:center;min-height:var(--control-md);padding:0 var(--space-16);font:700 14px/20px "Chakra Petch",sans-serif;color:var(--ink);background:var(--tile);border:1px solid var(--line-control);text-decoration:none;transition:border-color .15s}
+.navlink:hover{border-color:var(--accent)}
 
 section.wrap,footer.wrap{padding-block:16px}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(12,minmax(0,1fr))}
 .g7{grid-column:span 7}.g5{grid-column:span 5}.g6{grid-column:span 6}.g4{grid-column:span 4}.g8{grid-column:span 8}.g12{grid-column:span 12}
 @media(max-width:900px){.g4,.g5,.g6,.g7,.g8{grid-column:span 12}}
-canvas.chart{display:block;width:100%}
-.read{position:absolute;font:11px "JetBrains Mono",monospace;color:var(--ink);background:#0b0912ee;border:1px solid var(--cy);padding:5px 9px;pointer-events:none;opacity:0;transition:opacity .15s;white-space:pre;z-index:5}
+/* a fixed height: width:100% alone scales a canvas by its aspect ratio */
+canvas.chart{display:block;width:100%;height:var(--h,240px)}
+.read{position:absolute;font:12px "JetBrains Mono",monospace;color:var(--ink);background:color-mix(in srgb,var(--tile) 93%,#0000);border:1px solid var(--accent);padding:5px 9px;pointer-events:none;opacity:0;transition:opacity .15s;white-space:pre;z-index:5}
 .cwrap{position:relative}
 
-.kstrip{display:flex;gap:10px;flex-wrap:wrap}
-.k{background:var(--panel);border:1px solid var(--line);padding:10px 12px;position:relative;min-width:120px;flex:1}
-.k::before{content:"";position:absolute;left:0;top:0;width:28px;height:2px;background:var(--c,var(--cy));box-shadow:0 0 10px var(--c,var(--cy))}
-.k p{margin:0 0 2px;font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
-.k div{white-space:nowrap;font-size:clamp(20px,2.1vw,28px);font-weight:700;color:var(--c,var(--cy));text-shadow:0 0 16px color-mix(in srgb,var(--c,var(--cy)) 50%,#0000)}
-.k div.calm{font-size:15px;color:var(--dim);text-shadow:none;white-space:normal}
-@keyframes ngl{0%{text-shadow:2px 0 var(--rd),-2px 0 var(--cy);transform:translateX(1px)}50%{text-shadow:-2px 0 var(--rd),2px 0 var(--cy);transform:translateX(-1px)}100%{text-shadow:none;transform:none}}
+.kstrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:var(--space-8)}
+.k{background:var(--panel);border:1px solid var(--line);padding:10px 12px;position:relative;min-width:0}
+.k::before{content:"";position:absolute;left:0;top:0;width:28px;height:2px;background:var(--c,var(--accent));box-shadow:0 0 10px var(--c,var(--accent))}
+.k p{margin:0;font-size:13px;color:var(--dim)}
+.k div{white-space:nowrap;font-size:clamp(20px,2.1vw,30px);font-weight:700;color:var(--c,var(--accent));text-shadow:0 0 16px color-mix(in srgb,var(--c,var(--accent)) 50%,#0000)}
+.k .ring,.k .sc{text-shadow:none;white-space:normal}
+.k .ring{position:relative;width:min(100%,112px);aspect-ratio:1;margin:8px auto 2px;display:grid;place-items:center}
+.k .ring svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.k .ring svg line{stroke:var(--track);stroke-width:3.2}
+.k .ring svg line.on{stroke:var(--c,var(--accent));filter:drop-shadow(0 0 2px var(--c,var(--accent)))}
+.k .ring svg circle{fill:none;stroke:var(--line);stroke-width:.8}
+.k .ring svg .cross{stroke:color-mix(in srgb,var(--c,var(--accent)) 55%,#0000);stroke-width:1}
+.k .ring>div{position:relative;font-size:clamp(16px,1.5vw,22px);text-align:center;line-height:1.05;max-width:66%}
+.k .ring>div.calm{font-size:12px;padding:0;min-height:0;line-height:1.25;max-width:62%}
+.k .ring .aw{position:absolute;top:50%;transform:translateY(-50%);font-size:10px;color:var(--c,var(--accent));opacity:.8}
+.k .ring .aw.l{left:-11px}.k .ring .aw.r{right:-11px}
+.k .sc{display:flex;justify-content:space-between;font:11px/1 "JetBrains Mono",monospace;color:var(--dim);letter-spacing:.06em;margin-top:2px}
+.k .sc i{font-style:normal}.k .sc .nx{color:var(--c,var(--accent))}
+@keyframes ngl{0%{text-shadow:2px 0 var(--red),-2px 0 var(--accent);transform:translateX(1px)}50%{text-shadow:-2px 0 var(--red),2px 0 var(--accent);transform:translateX(-1px)}100%{text-shadow:none;transform:none}}
 .gl{animation:ngl .3s}
 
-.legend{display:flex;gap:14px;flex-wrap:wrap;font:11px "JetBrains Mono",monospace;color:var(--dim);margin-top:8px}
+.legend{display:flex;gap:var(--space-12);flex-wrap:wrap;font:12px "JetBrains Mono",monospace;color:var(--dim);margin-top:8px}
 .legend i{display:inline-block;width:10px;height:10px;margin-right:5px;vertical-align:-1px;box-shadow:0 0 8px currentColor}
-.fam{display:grid;grid-template-columns:180px 1fr;gap:10px;align-items:center;padding:7px 0;border-top:1px solid #ffffff08}
+.fam{display:grid;grid-template-columns:180px 1fr;gap:var(--space-8);align-items:center;padding:7px 0;border-top:1px solid #ffffff08}
 .fam:first-of-type{border-top:0}
-.fam .fname{font:600 13px "Chakra Petch",sans-serif}
-.fam .fmeta{font:11px "JetBrains Mono",monospace;color:var(--dim)}
-.segs{display:flex;height:14px;background:#ffffff08;clip-path:polygon(0 0,calc(100% - 6px) 0,100% 6px,100% 100%,6px 100%,0 calc(100% - 6px))}
+.fam .fname{font:700 14px "Chakra Petch",sans-serif}
+.fam .fmeta{font:12px "JetBrains Mono",monospace;color:var(--dim)}
+.segs{display:flex;height:14px;background:#ffffff08}
 .segs i{display:block;height:100%;opacity:.85;box-shadow:0 0 8px currentColor}
 .note{color:var(--dim);font-size:14px}
 .empty{color:var(--dim);font:13px "JetBrains Mono",monospace;padding:18px 0}
 .scanline{position:relative;overflow:hidden}
-.scanline::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,#18f0ff08 0 1px,transparent 1px 3px)}
+.scanline::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,color-mix(in srgb,var(--accent) 3%,#0000) 0 1px,transparent 1px 3px)}
 .credit{font-size:12px;color:var(--dim);text-align:center;padding:26px 0 40px}
 </style>
 </head>
 <body>
 <header><div class="wrap">
   <div>
-    <div class="deck">telemetry // signal deck</div>
-    <h1 class="logo glitch"><b>ATLAS</b><span>//ICE</span> <em>SIG</em></h1>
+    <div class="deck">Signal deck</div>
+    <h1 class="logo glitch"><b>ATLAS</b><span>//ICE</span></h1>
   </div>
   <div class="me">
     <div class="status"><i class="dot"></i><span id="stat">Connecting to node…</span></div>
-    <a class="navlink" id="back" href="index.html">⟵ main deck</a>
+    <a class="navlink" id="back" href="index.html">Main deck</a>
   </div>
 </div></header>
 
 <section class="wrap" id="hero">
   <div class="kstrip" id="kstrip">
-    <div class="k" style="--c:var(--yl)"><p>Trapped now</p><div id="kNow">—</div></div>
-    <div class="k"><p>Time wasted</p><div id="kTime">—</div></div>
-    <div class="k" style="--c:var(--rd)"><p>IPs banned</p><div id="kBan">—</div></div>
-    <div class="k" style="--c:var(--pu)"><p>AI shell</p><div id="kAi">—</div></div>
-    <div class="k" style="--c:var(--cy)"><p>Community</p><div id="kComm">—</div></div>
-    <div class="k" style="--c:var(--cy)"><p>Attacks / 7d</p><div id="kAtk">—</div></div>
+    <div class="k" style="--c:var(--yellow)"><p>Trapped now</p><div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><div id="kNow">—</div></div><div class="sc" aria-hidden="true"><i>0</i><i class="nx"></i></div></div>
+    <div class="k"><p>Time wasted</p><div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><div id="kTime">—</div></div><div class="sc" aria-hidden="true"><i>0</i><i class="nx"></i></div></div>
+    <div class="k" style="--c:var(--red)"><p>IPs banned</p><div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><div id="kBan">—</div></div><div class="sc" aria-hidden="true"><i>0</i><i class="nx"></i></div></div>
+    <div class="k" style="--c:var(--violet)"><p>AI shell</p><div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><div id="kAi">—</div></div><div class="sc" aria-hidden="true"><i>0</i><i class="nx"></i></div></div>
+    <div class="k" style="--c:var(--accent)"><p>Community</p><div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><div id="kComm">—</div></div><div class="sc" aria-hidden="true"><i>0</i><i class="nx"></i></div></div>
+    <div class="k" style="--c:var(--accent)"><p>Attacks, 7 days</p><div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><div id="kAtk">—</div></div><div class="sc" aria-hidden="true"><i>0</i><i class="nx"></i></div></div>
   </div>
   <p class="note" id="note" style="margin:10px 2px 0"></p>
 </section>
 
 <section class="wrap"><div class="box cwrap scanline">
-  <div class="sub"><h2>Signal <em>scope</em></h2><span class="small">Attacks per hour, last 7 days. Red pips: banned. Yellow pips: they got inside.</span></div>
-  <canvas class="chart" id="wave" height="300" aria-label="Attacks per hour over the last 7 days"></canvas>
+  <div class="sub"><h2>Signal <em>scope</em></h2><span class="small">Attacks per hour, last 7 days. Red pips: banned. Violet pips: they got inside.</span></div>
+  <canvas class="chart" id="wave" style="--h:300px" aria-label="Attacks per hour over the last 7 days"></canvas>
   <div class="read" id="waveRead"></div>
-  <div class="legend"><span><i style="color:var(--cy);background:var(--cy)"></i>attacks</span><span><i style="color:var(--rd);background:var(--rd)"></i>banned</span><span><i style="color:var(--yl);background:var(--yl)"></i>got inside</span></div>
+  <div class="legend"><span><i style="color:var(--accent);background:var(--accent)"></i>attacks</span><span><i style="color:var(--red);background:var(--red)"></i>banned</span><span><i style="color:var(--violet);background:var(--violet)"></i>got inside</span></div>
 </div></section>
 
 <section class="wrap"><div class="grid">
   <div class="box g7 cwrap">
     <div class="sub"><h2>Temporal <em>grid</em></h2><span class="small">Hour of day × day. The bright cell is now.</span></div>
-    <canvas class="chart" id="heat" height="240" aria-label="Attack heatmap by hour and day"></canvas>
+    <canvas class="chart" id="heat" style="--h:240px" aria-label="Attack heatmap by hour and day"></canvas>
     <div class="read" id="heatRead"></div>
   </div>
   <div class="box g5 cwrap">
     <div class="sub"><h2>Bait <em>matrix</em></h2><span class="small">Interactions per decoy, log scale.</span></div>
-    <canvas class="chart" id="radar" height="240" aria-label="Decoy hits radar chart"></canvas>
+    <canvas class="chart" id="radar" style="--h:240px" aria-label="Decoy hits radar chart"></canvas>
     <div class="read" id="radarRead"></div>
   </div>
 </div></section>
@@ -134,18 +163,18 @@ canvas.chart{display:block;width:100%}
 <section class="wrap"><div class="grid">
   <div class="box g5 cwrap">
     <div class="sub"><h2>Kill <em>chain</em></h2><span class="small">Probe → inside → dealt with.</span></div>
-    <canvas class="chart" id="funnel" height="230" aria-label="Attack funnel in three stages"></canvas>
+    <canvas class="chart" id="funnel" style="--h:230px" aria-label="Attack funnel in three stages"></canvas>
   </div>
   <div class="box g7 cwrap">
     <div class="sub"><h2>Origin <em>vector</em></h2><span class="small">Top attacking countries, all time.</span></div>
-    <canvas class="chart" id="ctry" height="230" aria-label="Top attacking countries"></canvas>
+    <canvas class="chart" id="ctry" style="--h:230px" aria-label="Top attacking countries"></canvas>
   </div>
 </div></section>
 
 <section class="wrap"><div class="grid">
   <div class="box g7 cwrap">
     <div class="sub"><h2>Specimen <em>spectrum</em></h2><span class="small">Botnet species caught, colored by rarity.</span></div>
-    <canvas class="chart" id="spec" height="260" aria-label="Species counts by rarity"></canvas>
+    <canvas class="chart" id="spec" style="--h:260px" aria-label="Species counts by rarity"></canvas>
   </div>
   <div class="box g5">
     <div class="sub"><h2>Family <em>signal</em></h2><span class="small">What ties each crew together.</span></div>
@@ -160,7 +189,11 @@ canvas.chart{display:block;width:100%}
 'use strict';
 const $=id=>document.getElementById(id);
 const STILL=matchMedia('(prefers-reduced-motion:reduce)').matches;
-const CY='#18f0ff',RD='#ff2a5f',YL='#f6ff3a',PU='#b46bff',DIM='#8a93a8',LINE='#2a2140',GRN='#39ff88';
+// the theme chosen on the main deck (it saves the colour when it applies one)
+try{const c=localStorage.getItem('atlas-ice-accent');if(/^#[0-9a-f]{6}$/i.test(c||''))document.documentElement.style.setProperty('--accent',c)}catch{}
+const tok=(n=>getComputedStyle(document.documentElement).getPropertyValue('--'+n).trim());
+const CY=tok('accent'),RD=tok('red'),YL=tok('yellow'),PU=tok('violet'),DIM=tok('dim'),LINE=tok('line'),GRN=tok('green'),INK=tok('ink'),TRACK=tok('track'),BLUE=tok('blue'),AMBER=tok('amber'),PINK=tok('pink');
+const num=n=>Number(n||0).toLocaleString('en-GB');
 const MONO='"JetBrains Mono",monospace';
 
 /* ---------- section reveal + title decode (same grammar as the main deck) ---------- */
@@ -217,7 +250,7 @@ const animate=(cv,fn)=>{
   cancelAnimationFrame(cv._raf);cv._raf=requestAnimationFrame(step);
 };
 const tip=(read,cv,html,px,py)=>{
-  if(!html){read.style.opacity=0;return}
+  if(!html){read.textContent='';read.style.opacity=0;return}
   read.innerHTML=html;read.style.opacity=1;
   const cw=cv.clientWidth,ch=cv.clientHeight,rw=read.offsetWidth,rh=read.offsetHeight;
   read.style.left=Math.min(Math.max(4,px+12),cw-rw-4)+'px';
@@ -247,10 +280,10 @@ const drawWave=()=>animate($('wave'),(x,w,h,p)=>{
   const{b,b2,b3}=hourly(),N=168,pad={l:34,r:8,t:10,b:20};
   const iw=w-pad.l-pad.r,ih=h-pad.t-pad.b,mx=Math.max(4,...b);
   // phosphor grid
-  x.strokeStyle='#18f0ff14';x.lineWidth=1;x.beginPath();
+  x.strokeStyle=CY+'14';x.lineWidth=1;x.beginPath();
   for(let i=0;i<=4;i++){const y=pad.t+ih*i/4;x.moveTo(pad.l,y+.5);x.lineTo(w-pad.r,y+.5)}
   x.stroke();
-  x.fillStyle=DIM;x.font='10px '+MONO;x.textAlign='right';
+  x.fillStyle=DIM;x.font='12px '+MONO;x.textAlign='right';
   for(let i=0;i<=4;i++){const y=pad.t+ih*i/4;x.fillText(String(Math.round(mx*(1-i/4))),pad.l-5,y+3)}
   x.textAlign='center';
   for(let d=0;d<7;d++){const px=pad.l+iw*(d*24+12)/N;x.fillText(d===6?'now':'-'+(6-d)+'d',px,h-6)}
@@ -260,7 +293,7 @@ const drawWave=()=>animate($('wave'),(x,w,h,p)=>{
   x.beginPath();x.moveTo(px(0),pad.t+ih);
   for(let i=0;i<n;i++)x.lineTo(px(i),py(b[i]));
   x.lineTo(px(n-1),pad.t+ih);x.closePath();
-  const g=x.createLinearGradient(0,pad.t,0,pad.t+ih);g.addColorStop(0,'#18f0ff33');g.addColorStop(1,'#18f0ff00');
+  const g=x.createLinearGradient(0,pad.t,0,pad.t+ih);g.addColorStop(0,CY+'33');g.addColorStop(1,CY+'00');
   x.fillStyle=g;x.fill();
   // trace
   x.beginPath();x.moveTo(px(0),py(b[0]));
@@ -269,7 +302,7 @@ const drawWave=()=>animate($('wave'),(x,w,h,p)=>{
   // event pips
   for(let i=0;i<n;i++){
     if(b3[i]){x.fillStyle=RD;x.fillRect(px(i)-1.5,pad.t+ih-7,3,7)}
-    if(b2[i]){x.fillStyle=YL;x.fillRect(px(i)-1,pad.t+ih-11,2,4)}
+    if(b2[i]){x.fillStyle=PU;x.fillRect(px(i)-1,pad.t+ih-11,2,4)}
   }
   // live edge marker
   const lx=px(n-1),ly=py(b[n-1]);
@@ -283,7 +316,7 @@ $('wave').addEventListener('mousemove',e=>{
   let bi=0,bd=1e9;for(let i=0;i<168;i++){const d=Math.abs(P.px(i)-mx);if(d<bd){bd=d;bi=i}}
   const ag=167-bi,d=ag/24;
   const lab=d<1?(ag*60|0)+'m ago':d<2?'1d ago':Math.round(d)+'d ago';
-  tip($('waveRead'),$('wave'),`<b style="color:${CY}">${P.b[bi]}</b> attacks · ${lab}`,P.px(bi),P.py(P.b[bi]));
+  tip($('waveRead'),$('wave'),`<b style="color:${CY}">${num(P.b[bi])}</b> attacks · ${lab}`,P.px(bi),P.py(P.b[bi]));
 });
 $('wave').addEventListener('mouseleave',()=>tip($('waveRead'),$('wave'),null));
 
@@ -297,12 +330,13 @@ const drawHeat=()=>animate($('heat'),(x,w,h,p)=>{
     const v=cells[d][hh]/mx,alive=Math.min(1,p*1.4-v*.4);
     if(v>0){
       const a=(0.06+v*.94)*Math.max(0,alive);
-      x.fillStyle=d===cd&&hh===chh?YL:`rgba(24,240,255,${a.toFixed(3)})`;
-    }else x.fillStyle='#ffffff07';
+      x.globalAlpha=d===cd&&hh===chh?1:a;x.fillStyle=d===cd&&hh===chh?INK:CY;
+    }else{x.globalAlpha=1;x.fillStyle=TRACK}
     x.fillRect(pad.l+hh*cw+.7,pad.t+d*ch+.7,cw-1.4,ch-1.4);
   }
-  if(p===1||STILL){x.strokeStyle=YL;x.lineWidth=1.4;x.strokeRect(pad.l+chh*cw+.7,pad.t+cd*ch+.7,cw-1.4,ch-1.4)}
-  x.fillStyle=DIM;x.font='10px '+MONO;x.textAlign='center';
+  x.globalAlpha=1;
+  if(p===1||STILL){x.strokeStyle=INK;x.lineWidth=1.4;x.strokeRect(pad.l+chh*cw+.7,pad.t+cd*ch+.7,cw-1.4,ch-1.4)}
+  x.fillStyle=DIM;x.font='12px '+MONO;x.textAlign='center';
   for(let hh=0;hh<24;hh+=3)x.fillText(String(hh).padStart(2,'0'),pad.l+(hh+.5)*cw,h-5);
   x.textAlign='right';for(let d=0;d<7;d++)x.fillText(DOW[d],pad.l-5,pad.t+d*ch+ch/2+3);
   $('heat')._cells={cells,cw,ch,pad,mx};
@@ -312,7 +346,7 @@ $('heat').addEventListener('mousemove',e=>{
   const r=$('heat').getBoundingClientRect(),mx=e.clientX-r.left-P.pad.l,my=e.clientY-r.top-P.pad.t;
   const hh=Math.floor(mx/P.cw),d=Math.floor(my/P.ch);
   if(d<0||d>6||hh<0||hh>23){tip($('heatRead'),$('heat'),null);return}
-  tip($('heatRead'),$('heat'),`<b style="color:${CY}">${P.cells[d][hh]}</b> attacks · ${DOW[d]} ${String(hh).padStart(2,'0')}:00`,mx+P.pad.l,my+P.pad.t);
+  tip($('heatRead'),$('heat'),`<b style="color:${CY}">${num(P.cells[d][hh])}</b> attacks · ${DOW[d]} ${String(hh).padStart(2,'0')}:00`,mx+P.pad.l,my+P.pad.t);
 });
 $('heat').addEventListener('mouseleave',()=>tip($('heatRead'),$('heat'),null));
 
@@ -326,19 +360,19 @@ const drawRadar=()=>animate($('radar'),(x,w,h,p)=>{
   const ds=decoySpokes(),cx=w/2,cy=h/2+4,R=Math.min(w,h)/2-34,n=ds.length;
   if(!n){x.fillStyle=DIM;x.font='12px '+MONO;x.fillText('no decoy data yet',cx,cy);return}
   const mx=Math.max(...ds.map(d=>d.hits)),log=v=>Math.log10(1+v)/Math.log10(1+mx);
-  x.strokeStyle='#18f0ff22';x.lineWidth=1;
+  x.strokeStyle=CY+'22';x.lineWidth=1;
   for(let r=1;r<=3;r++){x.beginPath();x.arc(cx,cy,R*r/3,0,7);x.stroke()}
   const pt=(i,f)=>{const a=-Math.PI/2+i*2*Math.PI/n;return[cx+Math.cos(a)*R*f,cy+Math.sin(a)*R*f]};
   x.beginPath();
   ds.forEach((d,i)=>{const[X,Y]=pt(i,Math.max(.12,log(d.hits))*p);i?x.lineTo(X,Y):x.moveTo(X,Y)});
-  x.closePath();x.fillStyle='#18f0ff26';x.fill();x.strokeStyle=CY;x.lineWidth=1.4;x.shadowColor=CY;x.shadowBlur=8;x.stroke();x.shadowBlur=0;
+  x.closePath();x.fillStyle=CY+'26';x.fill();x.strokeStyle=CY;x.lineWidth=1.4;x.shadowColor=CY;x.shadowBlur=8;x.stroke();x.shadowBlur=0;
   ds.forEach((d,i)=>{
     const a=-Math.PI/2+i*2*Math.PI/n,[sx,sy]=[cx+Math.cos(a)*R,cy+Math.sin(a)*R];
-    x.strokeStyle='#f6ff3a33';x.beginPath();x.moveTo(cx,cy);x.lineTo(sx,sy);x.stroke();
+    x.strokeStyle=LINE;x.beginPath();x.moveTo(cx,cy);x.lineTo(sx,sy);x.stroke();
     const[X,Y]=pt(i,Math.max(.12,log(d.hits))*p);
     x.fillStyle=CY;x.beginPath();x.arc(X,Y,2.4,0,7);x.fill();
     const lx=cx+Math.cos(a)*(R+8),ly=cy+Math.sin(a)*(R+8);
-    x.fillStyle=DIM;x.font='10px '+MONO;x.textAlign=Math.abs(Math.cos(a))<.3?'center':Math.cos(a)>0?'left':'right';
+    x.fillStyle=DIM;x.font='12px '+MONO;x.textAlign=Math.abs(Math.cos(a))<.3?'center':Math.cos(a)>0?'left':'right';
     x.fillText(d.k,lx-4,ly+4);
   });
   $('radar')._spokes={ds,cx,cy,R,pt};
@@ -348,13 +382,13 @@ $('radar').addEventListener('mousemove',e=>{
   const r=$('radar').getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
   let bi=-1,bd=1e9;P.ds.forEach((d,i)=>{const a=-Math.PI/2+i*2*Math.PI/P.ds.length,lx=P.cx+Math.cos(a)*(P.R+8),ly=P.cy+Math.sin(a)*(P.R+8);const dd=(lx-mx)**2+(ly-my)**2;if(dd<bd){bd=dd;bi=i}});
   if(bd>900){tip($('radarRead'),$('radar'),null);return}
-  const d=P.ds[bi];tip($('radarRead'),$('radar'),`<b style="color:${CY}">${d.hits}</b> hits · ${d.big} big<br>${d.k}`,mx,my);
+  const d=P.ds[bi];tip($('radarRead'),$('radar'),`<b style="color:${CY}">${num(d.hits)}</b> hits · ${num(d.big)} big<br>${d.k}`,mx,my);
 });
 $('radar').addEventListener('mouseleave',()=>tip($('radarRead'),$('radar'),null));
 
 const drawFunnel=()=>animate($('funnel'),(x,w,h,p)=>{
   const st=[+(S.stages?.[0]||0),+(S.stages?.[1]||0),+(S.stages?.[2]||0)];
-  const names=['probe','inside','dealt'],cols=[CY,YL,RD],mx=Math.max(1,st[0]);
+  const names=['probe','inside','dealt'],cols=[YL,PU,RD],mx=Math.max(1,st[0]);
   const bh=(h-40)/3;
   for(let i=0;i<3;i++){
     const y=8+i*(bh+8),f=Math.max(.04,st[i]/mx)*p;
@@ -364,9 +398,9 @@ const drawFunnel=()=>animate($('funnel'),(x,w,h,p)=>{
     x.moveTo(xL,y);x.lineTo(xR,y);x.lineTo(xR-6,y+bh);x.lineTo(xL+6,y+bh);x.closePath();
     x.fillStyle=cols[i]+'2e';x.fill();x.strokeStyle=cols[i];x.lineWidth=1.4;x.shadowColor=cols[i];x.shadowBlur=7;x.stroke();x.shadowBlur=0;
     x.fillStyle=cols[i];x.font='600 11px '+MONO;x.textAlign='right';x.fillText(names[i],xL-10,y+bh/2+4);
-    x.fillStyle='#e9f6ff';x.font='700 15px "Chakra Petch",sans-serif';x.textAlign='center';
-    x.fillText(String(st[i]),(xL+xR)/2,y+bh/2+5);
-    if(i&&st[i-1]){x.fillStyle=DIM;x.font='10px '+MONO;x.textAlign='left';
+    x.fillStyle=INK;x.font='700 15px "Chakra Petch",sans-serif';x.textAlign='center';
+    x.fillText(num(st[i]),(xL+xR)/2,y+bh/2+5);
+    if(i&&st[i-1]){x.fillStyle=DIM;x.font='12px '+MONO;x.textAlign='left';
       x.fillText((st[i]/st[i-1]*100).toFixed(0)+'%',xR+10,y+bh/2+4)}
   }
 });
@@ -374,35 +408,35 @@ const drawFunnel=()=>animate($('funnel'),(x,w,h,p)=>{
 const drawCtry=()=>animate($('ctry'),(x,w,h,p)=>{
   const cs=Object.entries(S.countries||{}).map(([cc,c])=>({cc,n:c.n,name:c.name||cc})).sort((a,b)=>b.n-a.n).slice(0,10);
   if(!cs.length){x.fillStyle=DIM;x.font='12px '+MONO;x.fillText('no attacks yet',60,40);return}
-  const mx=cs[0].n,rh=(h-16)/cs.length;
-  x.font='11px '+MONO;
+  const GUT=104,mx=cs[0].n,rh=(h-16)/cs.length;
+  x.font='12px '+MONO;
   cs.forEach((c,i)=>{
-    const y=8+i*rh,bw=(w-150)*(c.n/mx)*p;
-    x.fillStyle=DIM;x.textAlign='right';x.fillText(c.cc.toLowerCase(),46,y+rh/2+4);
-    x.fillStyle='#ffffff0a';x.fillRect(56,y+rh*.18,w-150,rh*.64);
-    x.fillStyle=CY;x.shadowColor=CY;x.shadowBlur=6;x.fillRect(56,y+rh*.18,bw,rh*.64);x.shadowBlur=0;
-    const g=x.createLinearGradient(56,0,56+w-150,0);g.addColorStop(0,'#18f0ff00');g.addColorStop(1,'#18f0ff55');
-    x.fillStyle=g;x.fillRect(56,y+rh*.18,bw,rh*.64);
-    x.fillStyle='#e9f6ff';x.textAlign='left';x.fillText(String(c.n),58+bw+6,y+rh/2+4);
+    const y=8+i*rh,bw=(w-GUT-60)*(c.n/mx)*p;
+    x.fillStyle=DIM;x.textAlign='right';x.fillText(c.name,GUT-10,y+rh/2+4);
+    x.fillStyle=TRACK;x.fillRect(GUT,y+rh*.18,w-GUT-60,rh*.64);
+    x.fillStyle=CY;x.shadowColor=CY;x.shadowBlur=6;x.fillRect(GUT,y+rh*.18,bw,rh*.64);x.shadowBlur=0;
+    const g=x.createLinearGradient(GUT,0,GUT+w-GUT-60,0);g.addColorStop(0,CY+'00');g.addColorStop(1,CY+'55');
+    x.fillStyle=g;x.fillRect(GUT,y+rh*.18,bw,rh*.64);
+    x.fillStyle=INK;x.textAlign='left';x.fillText(num(c.n),GUT+2+bw+6,y+rh/2+4);
   });
 });
 
-const RARITY={legendary:PU,epic:RD,rare:CY,uncommon:YL,common:DIM};
+const RARITY={legendary:AMBER,epic:PU,rare:BLUE,uncommon:GRN,common:DIM};
 const drawSpec=()=>animate($('spec'),(x,w,h,p)=>{
   const sp=(S.bestiary?.species||[]).filter(s=>s.count>0).sort((a,b)=>b.count-a.count).slice(0,12);
   if(!sp.length){x.fillStyle=DIM;x.font='12px '+MONO;x.fillText('no specimens yet',60,40);return}
   const mx=sp[0].count,rh=(h-16)/sp.length;
-  x.font='11px '+MONO;
+  x.font='12px '+MONO;
   sp.forEach((s,i)=>{
     const y=8+i*rh,c=RARITY[s.rarity]||CY,bw=(w-190)*(s.count/mx)*p;
-    x.fillStyle=DIM;x.textAlign='right';x.fillText(s.name.toLowerCase(),138,y+rh/2+4);
-    x.fillStyle='#ffffff0a';x.fillRect(148,y+rh*.22,w-190,rh*.56);
+    x.fillStyle=DIM;x.textAlign='right';x.fillText(s.name,138,y+rh/2+4);
+    x.fillStyle=TRACK;x.fillRect(148,y+rh*.22,w-190,rh*.56);
     x.fillStyle=c;x.shadowColor=c;x.shadowBlur=6;x.fillRect(148,y+rh*.22,bw,rh*.56);x.shadowBlur=0;
-    x.fillStyle='#e9f6ff';x.textAlign='left';x.fillText(String(s.count),150+bw+6,y+rh/2+4);
+    x.fillStyle=INK;x.textAlign='left';x.fillText(num(s.count),150+bw+6,y+rh/2+4);
   });
 });
 
-const TRAIT_C={host:YL,pw:RD,script:CY,image:PU,key:GRN,sshkey:GRN,setpw:'#ff8a3d',marker:'#3df0d8',user:CY,mac:CY,dns:CY};
+const TRAIT_C={host:YL,pw:RD,script:CY,image:PU,key:GRN,sshkey:GRN,setpw:AMBER,marker:BLUE,user:CY,mac:CY,dns:CY};
 const drawFam=()=>{
   const box=$('fam');box.innerHTML='';
   const fs=(S.families||[]).slice(0,6);
@@ -426,9 +460,17 @@ const drawFam=()=>{
   $('famLeg').innerHTML=[...kinds].map(k=>`<span><i style="color:${TRAIT_C[k]||DIM};background:${TRAIT_C[k]||DIM}"></i>${k}</span>`).join('');
 };
 
-/* ---------- counters ---------- */
+/* ---------- counters: dials to the next milestone, as on the main deck ---------- */
+const RT=48;
+document.querySelectorAll('.k .ring svg').forEach(sv=>{
+  let h='<circle cx="50" cy="50" r="33"/>';
+  for(let i=0;i<RT;i++){const a=i/RT*2*Math.PI-Math.PI/2,c=Math.cos(a),n=Math.sin(a);h+=`<line x1="${(50+41*c).toFixed(2)}" y1="${(50+41*n).toFixed(2)}" x2="${(50+47*c).toFixed(2)}" y2="${(50+47*n).toFixed(2)}"/>`}
+  sv.innerHTML=h});
+const nextMile=v=>{let m=1;for(;;){for(const k of [1,2,5])if(k*m>v)return k*m;m*=10}};
+const dial=(el,v,unit)=>{const k=el.closest('.k'),nx=nextMile(v),on=Math.round(RT*v/nx);
+  k.querySelectorAll('line').forEach((l,i)=>l.classList.toggle('on',i<on));k.querySelector('.nx').textContent='→ '+num(nx)+unit};
 const ngl=(el,v,fmt)=>{
-  v=+v||0;const s=(fmt||(x=>String(x)))(v);
+  v=+v||0;const s=(fmt||num)(v);dial(el,fmt?Math.floor(v/3600):v,fmt?' h':'');
   if(el.textContent!==s){el.textContent=s;if(!STILL){el.classList.remove('gl');void el.offsetWidth;el.classList.add('gl')}}
 };
 const fmtH=s=>s>=36000?Math.round(s/3600)+' h':s>=3600?(s/3600).toFixed(1)+' h':Math.round(s/60)+' min';
@@ -446,7 +488,7 @@ const redraw=()=>{drawWave();drawHeat();drawRadar();drawFunnel();drawCtry();draw
 /* ---------- live ---------- */
 const load=async()=>{
   S=await fetchJ('state');
-  TL=await fetchJ('timelapse');
+  TL=await fetchJ('timelapse');TL.events=TL.events||[]; // null on a node nobody has attacked yet
 };
 const start=async()=>{
   try{await load()}catch{LIVE=false}

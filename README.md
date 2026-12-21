@@ -102,7 +102,7 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 
 Besides the tarpit and the AI shell, ATLAS//ICE runs a set of decoys. The installer asks which ones you want (all by default) and leaves out any whose port is already used by a real service: Plesk's MariaDB, a real Redis, and so on.
 
-![The Traps armed panel: one tile per trap, with its counters and a green light when it is busy, the hidden baits included, and the traps not armed on this server listed below](docs/images/decoys.png)
+![The Traps armed panel: one tile per trap, with its counters, what it keeps and a lit header when it is busy, the hidden baits included, and the traps not armed on this server listed below](docs/images/decoys.png)
 
 The **Traps armed** panel has one tile per trap, with what matters (logins, heists, grabs…) as the big number and every interaction as the small one. The traps hit in the last day come first. It only shows the traps that really run on this server, read from `LURES`, `GALAH` and `GOPOT`. A decoy the installer left out (mail and FTP on a box that runs its own, say) goes in one line below the grid, *Not armed on this server*, instead of a tile that waits forever. An armed trap nobody has touched yet reads *armed, waiting*.
 
@@ -233,7 +233,7 @@ The page behaves like a console: each section draws its frame and decodes its ti
 
 **Fake shell, live.** The fake shell sits next to the globe. When someone is inside, the panel shows **● LIVE** and one tab per attacker: IP, country, SSH client, time inside, and each command with its answer as it happens. Long answers collapse to their first lines behind a "show all" button, and an answer the brain had to cut (over `OUT_MAX`, or past `SESSION_OUT_MAX` for the whole session) is always flagged instead of stopping mid-line. A session quiet for more than 5 minutes is marked *inactive* and does not count in "inside"; a session whose TCP connection is already gone is closed as *connection lost* and one that stays idle past `SESSION_IDLE_MIN` minutes is closed too, so nobody stays "inside" for hours on a dead connection. Scanners that send one command per connection (`ssh host 'cmd'`) appear as one tab per IP, marked *one-off*, until they go quiet for 2 minutes. When nobody is inside, the panel replays the last session and says whose it was, how long ago, and whether that IP is banned. When a session looks like a person typing — an interactive SSH client or human pauses between commands — the tab and the header say **HUMAN** and why. When a new attacker gets in, the panel flashes once and the browser tab title starts with **● LIVE**, so you notice it from another tab; this happens once per IP and at most once a minute. Click an IP to open its dossier. The public page gets an anonymized copy (see [Public showcase](#public-showcase)). With *reduce motion* turned on in the system, there are no flashes, counters or animated replays.
 
-**Settings.** **⚙ Settings** at the top of the private dashboard changes what you would otherwise set with `sudo atlas-ice reconfigure`: the AI provider, model and API key, the ban thresholds, the allowlist, AbuseIPDB, the canary tokens and the public page. Keys can be set, replaced or removed, but never read back. The brain runs unprivileged and cannot touch `/etc/atlas-ice`: it only writes a request that `atlas-ice-settings.path` hands to a root helper (`scripts/settings.py`). The helper accepts only those settings, checks every value, updates the config and restarts the services, which takes about a minute. The dashboard password, ports, domain and decoy list stay at the terminal.
+**Settings.** **Settings** at the top of the private dashboard changes what you would otherwise set with `sudo atlas-ice reconfigure`: the AI provider, model and API key, the ban thresholds, the allowlist, AbuseIPDB, the canary tokens and the public page. Keys can be set, replaced or removed, but never read back. The brain runs unprivileged and cannot touch `/etc/atlas-ice`: it only writes a request that `atlas-ice-settings.path` hands to a root helper (`scripts/settings.py`). The helper accepts only those settings, checks every value, updates the config and restarts the services, which takes about a minute. The dashboard password, ports, domain and decoy list stay at the terminal.
 
 **Canary tokens.** The fake `/.env` and `/.aws/credentials` hand out AWS keys. Make a free **AWS API key** token on [canarytokens.org](https://canarytokens.org/nest/) with your email and paste its key ID and secret in Settings: whoever tries the key, wherever they try it, you get an email.
 
@@ -250,6 +250,22 @@ The page behaves like a console: each section draws its frame and decodes its ti
 **Time-lapse** on the globe replays the attacks in 30 seconds, from the first one recorded up to 7 days back, with the date and a running count. Busy minutes are spread over the next frames, so no attack is left out. **Record video** does the same and downloads it as a 1280×720 video (MP4 where the browser can make one, WebM otherwise), ready for LinkedIn or a blog post. The brain keeps the positions of the last week in `/var/lib/atlas-ice/timelapse.json`.
 
 ![A week of attacks replayed on the globe](docs/images/timelapse-globe.gif)
+
+## Signal deck
+
+**Signal deck** at the top of the dashboard opens a second page, `/atlas-ice/charts`, that shows the same data as charts:
+
+- **Signal scope:** attacks per hour over the last 7 days, with a mark where someone got inside or was banned.
+- **Temporal grid:** the same week by day and hour, to see when bots are busiest.
+- **Bait matrix:** the ten decoys with the most hits, on a log scale.
+- **Kill chain:** how many attacks reached each stage, from probe to ban.
+- **Origin vector:** the ten countries that attack the most, all time.
+- **Specimen spectrum:** the species caught, coloured by rarity.
+- **Family signal:** what ties the members of each botnet family together.
+
+It refreshes every 15 seconds and wears the color theme you picked on the dashboard. With the public page on, an anonymized version is at `/atlas-ice/public/charts`.
+
+![The signal deck: attacks per hour, the weekly heatmap, decoys, stages, countries, species and families as charts](docs/images/signal-deck.png)
 
 ## Gamification
 
