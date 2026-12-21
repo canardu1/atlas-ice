@@ -460,6 +460,8 @@ To show it on your website:
 
 At most 300 visitors can watch live at the same time.
 
+Every page is sent with a strict Content-Security-Policy: only the page's own scripts run, so text typed by an attacker could not run even if it were ever shown unescaped. Only the public page can be put in an `<iframe>`; the private dashboard cannot. If you change a script in `brain/public/`, rebuild the brain: the policy is computed from the page itself.
+
 ![The public page: same look, anonymized data, no settings](docs/images/public-globe.png)
 
 To preview it before turning it on, open `brain/public/index.html` from this repository in a browser and add `#public` to the address: it shows the public layout with simulated data.
