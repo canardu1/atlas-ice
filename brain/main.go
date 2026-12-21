@@ -32,6 +32,9 @@ import (
 //go:embed public/index.html
 var indexHTML []byte
 
+//go:embed public/charts.html
+var chartsHTML []byte
+
 var version = "dev"
 
 // ---------- config ----------
@@ -1103,6 +1106,11 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/public/api/state", publicOn(state(true)))
 	mux.HandleFunc("/public/api/events", publicOn(b.stream(true)))
 	mux.HandleFunc("/public/", publicOn(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/public/charts" || r.URL.Path == "/public/charts.html" {
+			w.Header().Set("content-type", "text/html; charset=utf-8")
+			w.Write(chartsHTML)
+			return
+		}
 		if r.URL.Path != "/public/" && r.URL.Path != "/public/index.html" {
 			http.NotFound(w, r)
 			return
@@ -1111,6 +1119,11 @@ func (b *brain) routes() http.Handler {
 		w.Write(indexHTML)
 	}))
 	mux.HandleFunc("/", auth(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/charts" || r.URL.Path == "/charts.html" {
+			w.Header().Set("content-type", "text/html; charset=utf-8")
+			w.Write(chartsHTML)
+			return
+		}
 		if r.URL.Path != "/" && r.URL.Path != "/index.html" {
 			http.NotFound(w, r)
 			return
