@@ -1,0 +1,404 @@
+ATLAS//ICE: /var/log like an exposed Ubuntu, and cat over several files
+
+A bot scored the box before using it and two answers gave it away:
+`cat /var/log/auth.log /var/log/secure /var/log/messages 2>/dev/null | wc -l`
+came back 0, and `cat ~/.bash_history ~/.ash_history ~/.sh_history` did not
+count root's history. Now:
+
+- /var/log holds what a stock Ubuntu 22.04 server keeps: auth.log, syslog,
+  kern.log, dpkg.log, apt/, nginx/, journal/, wtmp, btmp, lastlog, rotated
+  .1 and .gz files. /var/log/secure and /var/log/messages do not exist.
+- auth.log is about a day of sshd brute force (invalid users, failed root
+  passwords, scanners) and root's cron, and ends with this session's own
+  "Accepted password for <user> from <attacker> port …" lines. The past is
+  made from the hostname and the hour, so a bot that comes back sees the
+  same one; addresses are random.
+- kern.log is the firewall turning scanners away, stamped with the same
+  boot time as /proc/uptime; syslog and nginx/access.log carry a day of
+  routine lines.
+- cat over several files prints their content only; the `==> f <==`
+  headers are head's and tail's. Root's .bash_history ends with a newline,
+  so wc -l counts every command.
+- head/tail -n N take the number after -n (it was ignored, 10 lines came).
+
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index 9ee1973..aadc4d1 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -146,7 +146,7 @@ var seedDirs = []string{
+ }
+ 
+ var seedFiles = map[string]seedF{
+-	"/root/.bash_history":                  {Size: 3214, Data: defaultHistory, Age: 22000},
++	"/root/.bash_history":                  {Size: 3214, Data: defaultHistory + "\n", Age: 22000},
+ 	"/root/.bashrc":                        {Size: 3106, Age: 37400000},
+ 	"/root/.profile":                       {Size: 161, Age: 37400000},
+ 	"/root/.my.cnf":                        {Size: 46, Data: "[client]\nuser=root\npassword=R3st0rePr0d!\n", Age: 1400000},
+@@ -300,6 +300,7 @@ func newFakeFS(user, ip string) *fakeFS {
+ 		}
+ 	}
+ 	fs.hist = append(fs.hist, strings.Split(defaultHistory, "\n")...)
++	fs.seedLogs()
+ 	fs.seedProc()
+ 	return fs
+ }
+@@ -1505,6 +1506,9 @@ func (fs *fakeFS) readCmd(cmd string, args []string) (string, bool, string, bool
+ 		}
+ 		if strings.HasPrefix(a, "-") && len(a) > 1 {
+ 			if a == "-n" && i+1 < len(args) {
++				if v, err := strconv.Atoi(strings.TrimPrefix(args[i+1], "+")); err == nil {
++					n = v
++				}
+ 				continue
+ 			}
+ 			if v, err := strconv.Atoi(strings.TrimLeft(a, "-+")); err == nil {
+@@ -1536,7 +1540,7 @@ func (fs *fakeFS) readCmd(cmd string, args []string) (string, bool, string, bool
+ 			delegate = true
+ 			break
+ 		}
+-		if len(files) > 1 && c != "" {
++		if len(files) > 1 && c != "" && (cmd == "head" || cmd == "tail") {
+ 			b.WriteString("==> " + f + " <==\n")
+ 		}
+ 		if nbytes >= 0 { // head -c / tail -c: raw byte window
+diff --git a/internal/protocols/strategies/SSH/fakefs_logs.go b/internal/protocols/strategies/SSH/fakefs_logs.go
+new file mode 100644
+index 0000000..dea5aed
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_logs.go
+@@ -0,0 +1,224 @@
++package SSH
++
++// ATLAS//ICE: /var/log as an exposed Ubuntu 22.04 box keeps it. Bots size a
++// box up by counting the lines of its auth logs: an empty auth.log on a
++// server that answers on port 22 is a honeypot's tell. The logs are made
++// from the machine profile and the hour, so a bot that comes back sees the
++// same past, and auth.log ends with the login of the session reading it.
++
++import (
++	"fmt"
++	"hash/fnv"
++	"math/rand"
++	"strings"
++	"time"
++)
++
++var logDirs = []string{
++	"/var/log", "/var/log/apt", "/var/log/nginx", "/var/log/journal",
++	"/var/log/unattended-upgrades", "/var/log/dist-upgrade", "/var/log/landscape",
++	"/var/log/installer", "/var/log/private",
++}
++
++// users a brute-forcing bot tries on any box
++var bruteUsers = strings.Fields(`admin test user ubuntu oracle postgres git deploy ftpuser guest support
++	pi debian centos dev jenkins hadoop mysql minecraft steam ts3 teamspeak nagios backup www-data
++	administrator operator sysadmin user1 test1 testuser tomcat elastic redis docker ansible vagrant
++	sol solana validator node ethereum bitcoin miner gpu ollama ai`)
++
++func (fs *fakeFS) seedLogs() {
++	now := time.Now()
++	hour := now.Truncate(time.Hour)
++	h := fnv.New64a()
++	h.Write([]byte(machine.Hostname + "|" + hour.UTC().Format(time.RFC3339)))
++	r := rand.New(rand.NewSource(int64(h.Sum64())))
++	put := func(p, data string, bin bool, size int64, mt time.Time) {
++		if data != "" {
++			size = int64(len(data))
++		}
++		fs.ents[p] = &fakeEnt{data: data, bin: bin, size: size, mt: mt.Unix()}
++	}
++	for _, d := range logDirs {
++		fs.ents[d] = &fakeEnt{dir: true, size: 4096, mt: hour.Add(-time.Duration(r.Intn(900)) * time.Hour).Unix()}
++	}
++	put("/var/log/auth.log", fs.authLog(r, hour, now), false, 0, now)
++	put("/var/log/syslog", syslogLines(r, hour), false, 0, hour.Add(-2*time.Minute))
++	put("/var/log/kern.log", kernLines(r, hour), false, 0, hour.Add(-time.Duration(r.Intn(90))*time.Minute))
++	put("/var/log/dpkg.log", dpkgLines(hour), false, 0, hour.Add(-6*24*time.Hour))
++	put("/var/log/apt/history.log", aptHistory(hour), false, 0, hour.Add(-6*24*time.Hour))
++	put("/var/log/apt/term.log", "", true, 48211, hour.Add(-6*24*time.Hour))
++	put("/var/log/alternatives.log", "", true, 3104, hour.Add(-37400000*time.Second))
++	put("/var/log/cloud-init.log", "", true, 112894, hour.Add(-37400000*time.Second))
++	put("/var/log/ubuntu-advantage.log", "", true, 1820, hour.Add(-30*time.Hour))
++	put("/var/log/unattended-upgrades/unattended-upgrades.log", "", true, 9213, hour.Add(-11*time.Hour))
++	put("/var/log/nginx/access.log", nginxAccess(r, hour), false, 0, hour.Add(-3*time.Minute))
++	put("/var/log/nginx/error.log", "", false, 0, hour.Add(-90*24*time.Hour))
++	// login records are binary, and big on a box that gets hammered
++	put("/var/log/wtmp", "", true, 384*int64(200+r.Intn(400)), now)
++	put("/var/log/btmp", "", true, 384*int64(90000+r.Intn(60000)), now)
++	put("/var/log/lastlog", "", true, 292292, now)
++	put("/var/log/faillog", "", true, 32032, hour.Add(-37400000*time.Second))
++	for _, n := range []string{"auth.log.2.gz", "auth.log.3.gz", "syslog.2.gz", "syslog.3.gz", "kern.log.2.gz"} {
++		put("/var/log/"+n, "", true, int64(40000+r.Intn(400000)), hour.Add(-time.Duration(r.Intn(400)+48)*time.Hour))
++	}
++	put("/var/log/auth.log.1", "", true, int64(900000+r.Intn(900000)), hour.Add(-7*24*time.Hour))
++	put("/var/log/syslog.1", "", true, int64(400000+r.Intn(400000)), hour.Add(-24*time.Hour))
++}
++
++func randIP(r *rand.Rand) string {
++	for {
++		a := 1 + r.Intn(222)
++		if a == 10 || a == 127 || a == 100 || a == 169 || a == 172 || a == 192 || a == 198 || a == 203 {
++			continue
++		}
++		return fmt.Sprintf("%d.%d.%d.%d", a, r.Intn(256), r.Intn(256), 1+r.Intn(254))
++	}
++}
++
++func syslogStamp(t time.Time) string { return t.Format("Jan _2 15:04:05") }
++
++// authLog: about a day of sshd brute force and cron, then this login.
++func (fs *fakeFS) authLog(r *rand.Rand, hour, now time.Time) string {
++	host := machine.Hostname
++	var b strings.Builder
++	t := hour.Add(-22 * time.Hour)
++	pid := 900000 + r.Intn(90000)
++	for t.Before(hour) {
++		t = t.Add(time.Duration(20+r.Intn(280)) * time.Second)
++		if !t.Before(hour) {
++			break
++		}
++		pid += 1 + r.Intn(7)
++		ip, port := randIP(r), 30000+r.Intn(35000)
++		st := syslogStamp(t)
++		switch k := r.Intn(20); {
++		case k < 11: // a bot guessing a name
++			u := bruteUsers[r.Intn(len(bruteUsers))]
++			fmt.Fprintf(&b, "%s %s sshd[%d]: Invalid user %s from %s port %d\n", st, host, pid, u, ip, port)
++			fmt.Fprintf(&b, "%s %s sshd[%d]: pam_unix(sshd:auth): check pass; user unknown\n", st, host, pid)
++			fmt.Fprintf(&b, "%s %s sshd[%d]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=%s \n", st, host, pid, ip)
++			s2 := syslogStamp(t.Add(2 * time.Second))
++			fmt.Fprintf(&b, "%s %s sshd[%d]: Failed password for invalid user %s from %s port %d ssh2\n", s2, host, pid, u, ip, port)
++			fmt.Fprintf(&b, "%s %s sshd[%d]: Connection closed by invalid user %s %s port %d [preauth]\n", s2, host, pid, u, ip, port)
++		case k < 17: // and root
++			fmt.Fprintf(&b, "%s %s sshd[%d]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=%s  user=root\n", st, host, pid, ip)
++			s2 := syslogStamp(t.Add(2 * time.Second))
++			fmt.Fprintf(&b, "%s %s sshd[%d]: Failed password for root from %s port %d ssh2\n", s2, host, pid, ip, port)
++			fmt.Fprintf(&b, "%s %s sshd[%d]: Received disconnect from %s port %d:11: Bye Bye [preauth]\n", s2, host, pid, ip, port)
++			fmt.Fprintf(&b, "%s %s sshd[%d]: Disconnected from authenticating user root %s port %d [preauth]\n", s2, host, pid, ip, port)
++		case k < 19: // scanners that never log in
++			fmt.Fprintf(&b, "%s %s sshd[%d]: Connection closed by %s port %d [preauth]\n", st, host, pid, ip, port)
++		default: // root's cron
++			c := 3000000 + r.Intn(90000)
++			fmt.Fprintf(&b, "%s %s CRON[%d]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)\n", st, host, c)
++			fmt.Fprintf(&b, "%s %s CRON[%d]: pam_unix(cron:session): session closed for user root\n", st, host, c)
++		}
++	}
++	// this session's own login, as sshd writes it
++	port := 30000 + r.Intn(35000)
++	pid += 3
++	user := fs.user
++	uid := 0
++	if user != "root" {
++		uid = 1000
++	}
++	st := syslogStamp(now)
++	fmt.Fprintf(&b, "%s %s sshd[%d]: Accepted password for %s from %s port %d ssh2\n", st, host, pid, user, fs.ip, port)
++	fmt.Fprintf(&b, "%s %s sshd[%d]: pam_unix(sshd:session): session opened for user %s(uid=%d) by (uid=0)\n", st, host, pid, user, uid)
++	fmt.Fprintf(&b, "%s %s systemd-logind[812]: New session %d of user %s.\n", st, host, 4000+r.Intn(900), user)
++	return b.String()
++}
++
++func syslogLines(r *rand.Rand, hour time.Time) string {
++	host := machine.Hostname
++	msgs := []string{
++		"systemd[1]: Starting Daily apt download activities...",
++		"systemd[1]: apt-daily.service: Deactivated successfully.",
++		"systemd[1]: Finished Daily apt download activities.",
++		"systemd[1]: Starting Clean php session files...",
++		"systemd[1]: Started Session %d of User root.",
++		"systemd[1]: session-%d.scope: Deactivated successfully.",
++		"systemd-resolved[701]: Clock change detected. Flushing caches.",
++		"systemd-timesyncd[688]: Network configuration changed, trying to establish connection.",
++		"systemd-timesyncd[688]: Initial synchronization to time server 185.125.190.56:123 (ntp.ubuntu.com).",
++		"ollama[1342]: [GIN] | 200 |      38.12µs |       127.0.0.1 | HEAD     \"/\"",
++		"nvidia-persistenced[1104]: Verbose syslog connection opened",
++		"rsyslogd: [origin software=\"rsyslogd\" swVersion=\"8.2112.0\" x-pid=\"733\" x-info=\"https://www.rsyslog.com\"] rsyslogd was HUPed",
++		"CRON[%d]: (root) CMD (/usr/local/bin/backup-sync.sh >/dev/null 2>&1)",
++		"kernel: [UFW BLOCK] IN=eth0 OUT= MAC=52:54:00:3a:1f:c2 SRC=%s DST=10.20.0.5 LEN=44 TOS=0x00 PREC=0x00 TTL=242 ID=54321 PROTO=TCP SPT=%d DPT=3389 WINDOW=1024 RES=0x00 SYN URGP=0",
++	}
++	var b strings.Builder
++	t := hour.Add(-20 * time.Hour)
++	for t.Before(hour) {
++		t = t.Add(time.Duration(60+r.Intn(900)) * time.Second)
++		if !t.Before(hour) {
++			break
++		}
++		m := msgs[r.Intn(len(msgs))]
++		switch strings.Count(m, "%") {
++		case 1:
++			m = fmt.Sprintf(m, 3000+r.Intn(900000))
++		case 2:
++			m = fmt.Sprintf(m, randIP(r), 30000+r.Intn(35000))
++		}
++		fmt.Fprintf(&b, "%s %s %s\n", syslogStamp(t), host, m)
++	}
++	return b.String()
++}
++
++// kernLines: an uptime of weeks has rotated the boot messages away; what is
++// left is the firewall turning scanners back, stamped with the same boot
++// time as /proc/uptime.
++func kernLines(r *rand.Rand, hour time.Time) string {
++	host := machine.Hostname
++	boot := time.Unix(bootEpoch(), 0)
++	var b strings.Builder
++	t := hour.Add(-6 * 24 * time.Hour)
++	for t.Before(hour) {
++		t = t.Add(time.Duration(1800+r.Intn(9000)) * time.Second)
++		if !t.Before(hour) {
++			break
++		}
++		up := t.Sub(boot).Seconds()
++		fmt.Fprintf(&b, "%s %s kernel: [%d.%06d] [UFW BLOCK] IN=eth0 OUT= MAC=52:54:00:3a:1f:c2 SRC=%s DST=10.20.0.5 LEN=40 TOS=0x00 PREC=0x00 TTL=%d ID=%d PROTO=TCP SPT=%d DPT=%d WINDOW=1024 RES=0x00 SYN URGP=0\n",
++			syslogStamp(t), host, int(up), r.Intn(1000000), randIP(r), 40+r.Intn(200), r.Intn(65535), 30000+r.Intn(35000), []int{23, 445, 3389, 5900, 8080, 1433}[r.Intn(6)])
++	}
++	return b.String()
++}
++
++func dpkgLines(hour time.Time) string {
++	d := hour.Add(-6 * 24 * time.Hour)
++	ts := d.Format("2006-01-02") + " 06:24:"
++	var b strings.Builder
++	for i, p := range []string{"openssh-client:amd64 1:8.9p1-3ubuntu0.6 1:8.9p1-3ubuntu0.10", "libssl3:amd64 3.0.2-0ubuntu1.15 3.0.2-0ubuntu1.18", "nginx-core:amd64 1.18.0-6ubuntu14.4 1.18.0-6ubuntu14.5"} {
++		s := fmt.Sprintf("%s%02d", ts, 10+i*7)
++		name := strings.Fields(p)[0]
++		fmt.Fprintf(&b, "%s startup archives unpack\n%s upgrade %s\n%s status half-configured %s\n%s status installed %s\n", s, s, p, s, name+" "+strings.Fields(p)[2], s, name+" "+strings.Fields(p)[2])
++	}
++	return b.String()
++}
++
++func aptHistory(hour time.Time) string {
++	d := hour.Add(-6 * 24 * time.Hour).Format("2006-01-02")
++	return "\nStart-Date: " + d + "  06:24:02\nCommandline: /usr/bin/unattended-upgrade\nUpgrade: libssl3:amd64 (3.0.2-0ubuntu1.15, 3.0.2-0ubuntu1.18), nginx-core:amd64 (1.18.0-6ubuntu14.4, 1.18.0-6ubuntu14.5)\nEnd-Date: " + d + "  06:24:31\n"
++}
++
++func nginxAccess(r *rand.Rand, hour time.Time) string {
++	paths := []string{"/", "/.env", "/wp-login.php", "/.git/config", "/admin", "/phpmyadmin/", "/api/v1/health", "/server-status", "/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php", "/cgi-bin/luci/;stok=/locale", "/actuator/env", "/backup.zip"}
++	agents := []string{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", "curl/7.88.1", "python-requests/2.31.0", "Go-http-client/1.1", "Mozilla/5.0 zgrab/0.x"}
++	var b strings.Builder
++	t := hour.Add(-18 * time.Hour)
++	for t.Before(hour) {
++		t = t.Add(time.Duration(90+r.Intn(1500)) * time.Second)
++		if !t.Before(hour) {
++			break
++		}
++		p := paths[r.Intn(len(paths))]
++		code, size := 404, 162
++		if p == "/" || p == "/api/v1/health" {
++			code, size = 200, 612
++		}
++		fmt.Fprintf(&b, "%s - - [%s] \"GET %s HTTP/1.1\" %d %d \"-\" \"%s\"\n", randIP(r), t.Format("02/Jan/2006:15:04:05 -0700"), p, code, size, agents[r.Intn(len(agents))])
++	}
++	return b.String()
++}
+diff --git a/internal/protocols/strategies/SSH/fakefs_logs_test.go b/internal/protocols/strategies/SSH/fakefs_logs_test.go
+new file mode 100644
+index 0000000..6595a87
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_logs_test.go
+@@ -0,0 +1,105 @@
++package SSH
++
++import (
++	"strings"
++	"testing"
++)
++
++// A bot checked the box with one cat over three history files, two of them
++// missing: real cat prints the one that exists and nothing else.
++func TestCatOfSeveralFilesPrintsOnlyTheirContent(t *testing.T) {
++	fs := newFakeFS("root", "203.0.113.7")
++	want := len(strings.Split(strings.TrimSuffix(defaultHistory, "\n"), "\n"))
++	if n := atoi(t, fpRun(t, fs, `cat ~/.bash_history 2>/dev/null | wc -l`), "one file"); n != want {
++		t.Fatalf("cat ~/.bash_history | wc -l = %d, want %d", n, want)
++	}
++	if n := atoi(t, fpRun(t, fs, `cat ~/.bash_history ~/.ash_history ~/.sh_history 2>/dev/null | wc -l`), "three files"); n != want {
++		t.Fatalf("three files: %d lines, want %d", n, want)
++	}
++	out := fpRun(t, fs, `cat /root/.profile /root/.bash_history`)
++	if strings.Contains(out, "==>") {
++		t.Fatalf("cat printed head's file headers: %q", out)
++	}
++	out = fpRun(t, fs, `cat /root/.bash_history /root/.nope`)
++	if !strings.Contains(out, "cat: /root/.nope: No such file or directory") || !strings.HasPrefix(out, "apt update") {
++		t.Fatalf("cat with a missing file: %q", out)
++	}
++}
++
++// The same bot counted the lines of the auth logs: an exposed Ubuntu box has
++// a busy auth.log, and no /var/log/secure or /var/log/messages.
++func TestAuthLogLooksLikeAnExposedUbuntu(t *testing.T) {
++	fs := newFakeFS("root", "203.0.113.7")
++	n := atoi(t, fpRun(t, fs, `cat /var/log/auth.log /var/log/secure /var/log/messages 2>/dev/null | wc -l`), "auth logs")
++	if n < 200 {
++		t.Fatalf("auth logs: %d lines", n)
++	}
++	for _, f := range []string{"/var/log/secure", "/var/log/messages"} {
++		if out := fpRun(t, fs, "[ -e "+f+" ] && echo y || echo n"); out != "n\n" {
++			t.Fatalf("%s exists: %q", f, out)
++		}
++	}
++	log := fpRun(t, fs, `cat /var/log/auth.log`)
++	if !strings.Contains(log, "Failed password for") || !strings.Contains(log, "Invalid user") {
++		t.Fatalf("no brute force in auth.log")
++	}
++	last := fpRun(t, fs, `tail -n 3 /var/log/auth.log`)
++	if !strings.Contains(last, "Accepted password for root from 203.0.113.7 port ") {
++		t.Fatalf("the current login is not the last one in auth.log: %q", last)
++	}
++	host := " " + machine.Hostname + " "
++	for _, l := range strings.Split(strings.TrimSpace(log), "\n") {
++		if !strings.Contains(l, host) {
++			t.Fatalf("line without the hostname: %q", l)
++		}
++	}
++	// grep works on it like on a real log
++	if c := atoi(t, fpRun(t, fs, `grep -c "Failed password" /var/log/auth.log`), "grep -c"); c < 50 {
++		t.Fatalf("grep -c Failed password: %d", c)
++	}
++}
++
++func TestVarLogListsAStockUbuntu(t *testing.T) {
++	fs := newFakeFS("root", "203.0.113.7")
++	out := fpRun(t, fs, `ls /var/log`)
++	for _, f := range []string{"auth.log", "syslog", "kern.log", "dpkg.log", "wtmp", "btmp", "lastlog", "apt", "nginx", "journal"} {
++		if !strings.Contains(out, f) {
++			t.Fatalf("ls /var/log lacks %s: %q", f, out)
++		}
++	}
++	if n := atoi(t, fpRun(t, fs, `wc -l /var/log/syslog | awk '{print $1}'`), "syslog"); n < 50 {
++		t.Fatalf("syslog: %d lines", n)
++	}
++	// the same box shows the same history to a bot that comes back
++	again := newFakeFS("root", "203.0.113.7")
++	a := strings.Split(fpRun(t, fs, `head -n 20 /var/log/auth.log`), "\n")
++	b := strings.Split(fpRun(t, again, `head -n 20 /var/log/auth.log`), "\n")
++	if strings.Join(a, "\n") != strings.Join(b, "\n") {
++		t.Fatalf("auth.log changes between sessions")
++	}
++}
++
++func TestHeadAndTailTakeTheCountAfterN(t *testing.T) {
++	fs := newFakeFS("root", "203.0.113.7")
++	for _, c := range []string{`head -n 3 /var/log/auth.log | wc -l`, `tail -n 4 /var/log/auth.log | wc -l`, `head -3 /var/log/syslog | wc -l`} {
++		want := map[byte]int{'h': 3, 't': 4}[c[0]]
++		if n := atoi(t, fpRun(t, fs, c), c); n != want {
++			t.Fatalf("%s: %d", c, n)
++		}
++	}
++}
++
++// kern.log counts its uptime from the boot /proc/uptime reports
++func TestKernLogUptimeMatchesProc(t *testing.T) {
++	fs := newFakeFS("root", "203.0.113.7")
++	up := atoi(t, strings.Split(fpRun(t, fs, `cat /proc/uptime`), ".")[0], "uptime")
++	last := fpRun(t, fs, `tail -n 1 /var/log/kern.log`)
++	i := strings.Index(last, "kernel: [")
++	if i < 0 {
++		t.Fatalf("kern.log: %q", last)
++	}
++	k := atoi(t, strings.Split(last[i+9:], ".")[0], "kern uptime")
++	if k > up || up-k > 4*3600 {
++		t.Fatalf("kern.log uptime %d, /proc/uptime %d", k, up)
++	}
++}
