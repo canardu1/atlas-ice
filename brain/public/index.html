@@ -730,7 +730,7 @@ option{background:#0b0912;color:var(--ink)}
 <div class="dos" id="setv" hidden role="dialog" aria-modal="true" aria-labelledby="setTitle"><div class="dosIn sets">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h3 id="setTitle" style="margin:0">Settings</h3><button type="button" class="x" id="setX">Close</button></div>
   <p class="help" style="margin:0 0 14px">Keys are never shown again once saved: you can replace or remove them. Saving restarts the services, which takes about a minute.</p>
-  <form id="setForm" onsubmit="return false">
+  <form id="setForm">
   <fieldset><legend>AI behind the fake shell</legend>
     <div class="row2"><label for="s_AI_PROVIDER">Provider</label><select id="s_AI_PROVIDER" data-k="AI_PROVIDER"><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option><option value="ollama">Ollama (local, install it at the terminal)</option><option value="none">None (canned answers)</option></select>
     <label for="s_AI_MODEL">Model</label><input type="text" id="s_AI_MODEL" data-k="AI_MODEL" placeholder="the provider's default" autocomplete="off" spellcheck="false">
@@ -788,7 +788,7 @@ option{background:#0b0912;color:var(--ink)}
 </div></div>
 <div class="dos" id="logv" hidden role="dialog" aria-modal="true" aria-labelledby="logTitle"><div class="dosIn">
   <div class="hd" style="display:flex;justify-content:space-between;align-items:center"><h3 id="logTitle" style="margin:0">Full <em>log</em></h3><button type="button" class="x" id="logX">Close</button></div>
-  <form class="logbar" id="logForm" role="search" onsubmit="return false">
+  <form class="logbar" id="logForm" role="search">
     <input type="search" id="logQ" placeholder="Search IP, command, password, country" aria-label="Search the log">
     <select id="logStage" aria-label="Stage"><option value="0">All stages</option><option value="1">Tarpit</option><option value="2">Decoy</option><option value="3">Ban</option><option value="k:report">Reports</option><option value="k:unban">Unbans</option><option value="k:error">Errors</option></select>
     <select id="logDay" aria-label="Day"><option value="">All days</option></select>
@@ -798,10 +798,12 @@ option{background:#0b0912;color:var(--ink)}
   <p style="margin:10px 0 0"><button type="button" class="x" id="logMore" hidden>Load older</button></p>
 </div></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" integrity="sha512-dLxUelApnYxpLt6K2iomGngnHO83iUvZytA3YjDUCjT0HDOHKXnVYdf3hU4JjM8uEhxf9nD1/ey98U3t2vZ0qQ==" crossorigin="anonymous"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
+// Enter in a field must not reload the page (the CSP allows no onsubmit="")
+for(const id of ['setForm','logForm'])$(id).addEventListener('submit',e=>e.preventDefault());
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ST=[['Tarpit','The bot hangs on a fake SSH banner','var(--yl)'],['Decoy','It took the bait: fake shell, router, databases, wallet, files','#b46bff'],['Ban','Seen enough: blocked everywhere','var(--rd)']];
 let S={now:0,seconds:0,bans:0,ai:0,stages:[0,0,0],countries:{},community:0,feed:[],replay:[],replayIp:''};

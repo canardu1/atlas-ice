@@ -1138,33 +1138,31 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/public/api/timelapse", publicOn(timelapse))
 	mux.HandleFunc("/public/api/state", publicOn(state(true)))
 	mux.HandleFunc("/public/api/events", publicOn(b.stream(true)))
+	pubIndex, pubCharts := servePage(indexHTML, true), servePage(chartsHTML, true)
+	privIndex, privCharts := servePage(indexHTML, false), servePage(chartsHTML, false)
 	mux.HandleFunc("/public/", publicOn(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/public/charts" || r.URL.Path == "/public/charts.html" {
-			w.Header().Set("content-type", "text/html; charset=utf-8")
-			w.Write(chartsHTML)
+			pubCharts(w, r)
 			return
 		}
 		if r.URL.Path != "/public/" && r.URL.Path != "/public/index.html" {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("content-type", "text/html; charset=utf-8")
-		w.Write(indexHTML)
+		pubIndex(w, r)
 	}))
 	mux.HandleFunc("/", auth(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/charts" || r.URL.Path == "/charts.html" {
-			w.Header().Set("content-type", "text/html; charset=utf-8")
-			w.Write(chartsHTML)
+			privCharts(w, r)
 			return
 		}
 		if r.URL.Path != "/" && r.URL.Path != "/index.html" {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("content-type", "text/html; charset=utf-8")
-		w.Write(indexHTML)
+		privIndex(w, r)
 	}))
-	return mux
+	return safeHeaders(mux)
 }
 
 func (b *brain) stream(public bool) http.HandlerFunc {
