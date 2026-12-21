@@ -18,7 +18,7 @@ const (
 	capCmds      = 2000
 	capMisses    = 500
 	capSamples   = 50
-	capSessions  = 5000
+	capSessions  = 20000
 	capLogins    = 2000
 	maxItemChars = 120
 )
