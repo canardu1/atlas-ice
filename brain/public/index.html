@@ -317,7 +317,8 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .small{font-size:14px;color:var(--dim)}
 .next{background:var(--tile);border:1px dashed var(--line-control);padding:10px 12px;font-size:14px;margin-bottom:14px}
 .next b{color:var(--accent);font-weight:700}
-.src{display:grid;grid-template-columns:minmax(0,1fr) 76px;gap:var(--space-8);align-items:center;margin-bottom:8px;font-size:14px}
+#stolen .src{grid-template-columns:minmax(0,1fr) 76px}
+.src{display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:var(--space-8);align-items:center;margin-bottom:8px;font-size:14px}
 .src .bar{height:var(--meter-sm);margin-top:3px}
 .src>span{font-family:"JetBrains Mono",monospace;text-align:right}
 .ch{padding:12px 0;border-top:1px solid var(--line)}
@@ -565,6 +566,7 @@ button.tchip:hover,button.tchip:focus-visible{background:var(--track)}
 <style>
 .toast{position:fixed;top:16px;right:16px;z-index:20;width:min(360px,calc(100% - 32px));background:var(--panel);border:1px solid var(--tc,var(--yellow));box-shadow:0 0 28px color-mix(in srgb,var(--tc,var(--yellow)) 35%,#0000);padding:14px 16px;display:flex;gap:var(--space-12);align-items:center;animation:tin .4s}
 .toast .hex{flex:none;width:48px;height:48px;background:var(--tc,var(--yellow))}
+.toast pre{flex:none}
 .toast small{display:block;font-size:13px;color:var(--tc,var(--yellow))}
 .toast b{display:block;font-size:19px;line-height:1.15}
 .toast span{font-size:14px;color:var(--dim)}

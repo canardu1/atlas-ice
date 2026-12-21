@@ -102,7 +102,7 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 
 Besides the tarpit and the AI shell, ATLAS//ICE runs a set of decoys. The installer asks which ones you want (all by default) and leaves out any whose port is already used by a real service: Plesk's MariaDB, a real Redis, and so on.
 
-![The Traps armed panel: one tile per trap, with its counters and a green light when it is busy, the hidden baits included, and the traps not armed on this server listed below](docs/images/decoys.png)
+![The Traps armed panel: one tile per trap, with its counters, what it keeps and a lit header when it is busy, the hidden baits included, and the traps not armed on this server listed below](docs/images/decoys.png)
 
 The **Traps armed** panel has one tile per trap, with what matters (logins, heists, grabs…) as the big number and every interaction as the small one. The traps hit in the last day come first. It only shows the traps that really run on this server, read from `LURES`, `GALAH` and `GOPOT`. A decoy the installer left out (mail and FTP on a box that runs its own, say) goes in one line below the grid, *Not armed on this server*, instead of a tile that waits forever. An armed trap nobody has touched yet reads *armed, waiting*.
 
