@@ -488,7 +488,7 @@ const redraw=()=>{drawWave();drawHeat();drawRadar();drawFunnel();drawCtry();draw
 /* ---------- live ---------- */
 const load=async()=>{
   S=await fetchJ('state');
-  TL=await fetchJ('timelapse');
+  TL=await fetchJ('timelapse');TL.events=TL.events||[]; // null on a node nobody has attacked yet
 };
 const start=async()=>{
   try{await load()}catch{LIVE=false}
