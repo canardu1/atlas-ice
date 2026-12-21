@@ -16,7 +16,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -244,6 +243,7 @@ type brain struct {
 
 	open     map[string]int
 	sessions map[string]*session
+	connAt   map[string]time.Time    // remote ip:port -> its login or last command (oneoff.go)
 	direct   map[string]*directCount // one-command SSH sessions per IP (ssh host cmd)
 	banned   map[string]bool
 	pushed   map[string]bool
@@ -762,6 +762,7 @@ func (b *brain) onShell(line string) {
 	var j struct {
 		Event struct {
 			Protocol, SourceIp, Status, ID, User, Password, Command, CommandOutput, Client string
+			RemoteAddr, DateTime                                                           string
 		} `json:"event"`
 	}
 	if json.Unmarshal([]byte(line), &j) != nil {
@@ -795,6 +796,7 @@ func (b *brain) onShell(line string) {
 				b.profile(ip).Tags["iot"] = true
 			}
 			b.wk.login(e.User, e.Password)
+			b.connSeen(e.RemoteAddr, e.DateTime)
 			b.event(2, ip, fmt.Sprintf("tries login %s / %s", cut(e.User, 20), cut(e.Password, 20)))
 		}
 	case "Start":
@@ -805,7 +807,9 @@ func (b *brain) onShell(line string) {
 		}
 		b.decoy(strings.ToLower(e.Protocol), true, 0, ip, opened)
 		s := &session{ip: ip, client: e.Client, start: time.Now(), oneOff: e.Command != "", proto: strings.ToLower(e.Protocol)}
-		b.sessions[e.ID] = s
+		if !s.oneOff {
+			b.sessions[e.ID] = s
+		}
 		b.wk.Sessions++
 		b.wk.hit(strings.ToLower(e.Protocol), ip, 0)
 		if reHumanClient.MatchString(e.Client) {
@@ -815,6 +819,8 @@ func (b *brain) onShell(line string) {
 			b.event(2, ip, "direct command: "+cut(e.Command, 90))
 			b.directCommand(ip, e.Command, e.CommandOutput, strings.ToLower(e.Protocol))
 			b.bestCommand(ip, e.Command, false)
+			b.sampleHosts(e.Command)
+			b.oneOffDone(s.proto, e.Command, e.RemoteAddr, e.DateTime)
 			if e.Client != "" {
 				b.direct[ip].client = e.Client
 			}
@@ -839,11 +845,7 @@ func (b *brain) onShell(line string) {
 		s.times = append(s.times, time.Now())
 		b.gameCommand(e.Command, e.CommandOutput)
 		b.wk.cmd(e.Command)
-		for _, u := range reURL.FindAllString(e.Command, 5) {
-			if pu, err := url.Parse(u); err == nil && pu.Hostname() != "" {
-				b.wk.sample("host", pu.Hostname())
-			}
-		}
+		b.sampleHosts(e.Command)
 		b.bestCommand(ip, e.Command, reInjection.MatchString(e.Command) && strings.TrimSpace(e.CommandOutput) == "command not found")
 		b.checkAIOperator(s, e.Command)
 		b.checkBoss(s)
