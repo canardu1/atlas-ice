@@ -5,7 +5,11 @@ import (
 	"compress/gzip"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"net/url"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -114,5 +118,92 @@ func TestLabPeelAuto(t *testing.T) {
 	}
 	if out := labPeelAuto("uname -a"); out != "uname -a" {
 		t.Errorf("%q", out)
+	}
+}
+
+// labCoded is a brain with one find whose second step is base64 over gzip.
+func labCoded(t *testing.T, script string) (*brain, *labFind) {
+	b := newBrain(config{DataDir: t.TempDir()})
+	labVisitOf(b, labT0, "redis", "198.51.100.24", "payload cd /tmp; echo "+b64(gz(script))+" | base64 -d | gunzip | sh")
+	if len(b.lab.Finds) != 1 || len(b.lab.Finds[0].Steps) != 2 {
+		t.Fatalf("finds: %+v", b.lab.Finds)
+	}
+	return b, b.lab.Finds[0]
+}
+
+func TestLabDecodeSaves(t *testing.T) {
+	b, f := labCoded(t, labPlain)
+	both := []string{"base64", "gzip"}
+	one, err := b.labDecode(f.ID, 1, both[:1], false)
+	if err != nil || one.Text != "" || !strings.HasPrefix(one.Hex, "1f 8b") {
+		t.Fatalf("first layer: %+v, %v", one, err)
+	}
+	two, err := b.labDecode(f.ID, 1, both, false)
+	if err != nil || two.Text != labPlain || two.More || two.Hex != "" {
+		t.Fatalf("second layer: %+v, %v", two, err)
+	}
+	if _, err := b.labDecode(f.ID, 1, []string{"base64", "gzip", "xor:9"}, true); err != nil {
+		t.Fatal(err)
+	}
+	b.labSave()
+	raw, _ := os.ReadFile(b.labFile())
+	if strings.Contains(string(raw), "c4d91a") {
+		t.Error("the decoded text was saved")
+	}
+	again := newBrain(b.cfg)
+	again.labLoad()
+	if d := again.lab.Finds[0].Decoded; len(d) != 1 || d[0].Step != 1 || !slices.Equal(d[0].Chain, both) {
+		t.Fatalf("after a restart: %+v", d)
+	}
+	view, _ := json.Marshal(b.labView())
+	if !strings.Contains(string(view), `"encoded":[1]`) || !strings.Contains(string(view), "c4d91a") {
+		t.Errorf("view: %s", view)
+	}
+	if _, err := b.labDecode(f.ID, 1, nil, false); err != nil || len(f.Decoded) != 0 {
+		t.Errorf("undo: %+v, %v", f.Decoded, err)
+	}
+	if _, err := b.labDecode("nope", 0, both, false); !errors.Is(err, errLabGone) {
+		t.Errorf("unknown find: %v", err)
+	}
+	for _, step := range []int{-1, 2} {
+		if _, err := b.labDecode(f.ID, step, both, false); err == nil || errors.Is(err, errLabGone) {
+			t.Errorf("step %d: %v", step, err)
+		}
+	}
+	if _, err := b.labDecode(f.ID, 1, []string{"hex"}, false); err == nil || len(f.Decoded) != 0 {
+		t.Errorf("the wrong tool: %v", err)
+	}
+}
+
+func TestLabDecodeHidesPasswords(t *testing.T) {
+	b, f := labCoded(t, "cd /tmp\necho \"root:Summer-2031-x\"|chpasswd\n")
+	l, err := b.labDecode(f.ID, 1, []string{"base64", "gzip"}, false)
+	if err != nil || !strings.Contains(l.Text, "chpasswd") {
+		t.Fatalf("%+v, %v", l, err)
+	}
+	view, _ := json.Marshal(b.labView())
+	if strings.Contains(l.Text+string(view), "Summer-2031-x") {
+		t.Error("the password is shown")
+	}
+}
+
+func TestLabDecodeFollowsTheVerdict(t *testing.T) {
+	b, f := labCoded(t, labPlain)
+	chain := []string{"base64", "gzip"}
+	if _, err := b.labDecode(f.ID, 1, chain, false); err != nil {
+		t.Fatal(err)
+	}
+	st, _, err := b.labVerdict(f.ID, "new", []string{"other", "run"}, "Paper Lantern", "", "")
+	if err != nil || len(st.Decoded) != 1 || !slices.Equal(st.Decoded[0].Chain, chain) {
+		t.Fatalf("%+v, %v", st, err)
+	}
+	// strains named before this version can be opened too
+	if _, err := b.labDecode(st.ID, 1, chain[:1], false); err != nil || len(st.Decoded[0].Chain) != 1 {
+		t.Errorf("on a strain: %+v, %v", st.Decoded, err)
+	}
+	// a variant brings its own steps, and what was decoded of them
+	b.lab.Finds = append(b.lab.Finds, &labFind{ID: "v", Kind: "variant", Near: st.ID, Trap: "redis", IP: "198.51.100.9", T: "2026-12-20T10:00:00Z", Steps: []string{"sh x"}, Shapes: []string{"sh x"}})
+	if _, _, err := b.labVerdict("v", "variant", []string{"run"}, "", "", ""); err != nil || len(st.Decoded) != 0 {
+		t.Errorf("after a variant: %+v, %v", st.Decoded, err)
 	}
 }

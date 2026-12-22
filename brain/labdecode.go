@@ -10,8 +10,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -173,6 +175,107 @@ func labPeelAuto(text string) string {
 		}
 		if cur = next; labReadable(cur) {
 			out += "\n" + string(cur)
+		}
+	}
+	return out
+}
+
+// ---------- on a find or a strain ----------
+
+// labDecoded is what the operator opened of one step: the tools, in order.
+type labDecoded struct {
+	Step  int      `json:"step"`
+	Chain []string `json:"chain"`
+}
+
+// labLayer is the top of a chain, as the page shows it.
+type labLayer struct {
+	Step  int      `json:"step"`
+	Chain []string `json:"chain"`
+	Text  string   `json:"text,omitempty"` // passwords masked
+	Hex   string   `json:"hex,omitempty"`  // the first bytes of what is not text
+	More  bool     `json:"more,omitempty"` // text, with something still encoded in it
+}
+
+func labLayerOf(step string, chain []string) (labLayer, error) {
+	raw, err := labPeelAll(step, chain)
+	if err != nil {
+		return labLayer{}, err
+	}
+	l := labLayer{Chain: chain}
+	if !labReadable(raw) {
+		l.Hex = fmt.Sprintf("% x", raw[:min(len(raw), 96)])
+		return l, nil
+	}
+	text := string(raw)
+	l.More = labEncoded(text)
+	l.Text = cutChars(strings.Join(labMask(strings.Split(text, "\n")), "\n"), labTextMax)
+	return l, nil
+}
+
+// labDecodedText is what a chain says once it can be read, or nothing.
+func labDecodedText(step string, chain []string) string {
+	l, _ := labLayerOf(step, chain)
+	return l.Text
+}
+
+// labOpened finds the steps of a find or a strain, and what was decoded of them.
+func (b *brain) labOpened(id string) ([]string, *[]labDecoded) {
+	for _, f := range b.lab.Finds {
+		if f.ID == id {
+			return f.Steps, &f.Decoded
+		}
+	}
+	if st := b.labStrainByID(id); st != nil {
+		return st.Steps, &st.Decoded
+	}
+	return nil, nil
+}
+
+// labDecode runs a chain on one step and, unless it is a preview, remembers it.
+// An empty chain forgets.
+func (b *brain) labDecode(id string, step int, chain []string, preview bool) (labLayer, error) {
+	steps, dec := b.labOpened(id)
+	if dec == nil {
+		return labLayer{}, errLabGone
+	}
+	if step < 0 || step >= len(steps) {
+		return labLayer{}, labBad("there is no such step")
+	}
+	l, err := labLayerOf(steps[step], chain)
+	if err != nil {
+		return l, err
+	}
+	l.Step = step
+	if !preview {
+		*dec = slices.DeleteFunc(slices.Clone(*dec), func(d labDecoded) bool { return d.Step == step })
+		if len(chain) > 0 {
+			*dec = append(*dec, labDecoded{step, slices.Clone(chain)})
+		}
+		b.labDirty = true
+	}
+	return l, nil
+}
+
+func labLayers(steps []string, dec []labDecoded) []labLayer {
+	out := []labLayer{}
+	for _, d := range dec {
+		if d.Step < 0 || d.Step >= len(steps) {
+			continue
+		}
+		if l, err := labLayerOf(steps[d.Step], d.Chain); err == nil {
+			l.Step = d.Step
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func labEncodedSteps(steps []string) []int {
+	out := []int{}
+	for i, s := range steps {
+		if labEncoded(s) {
+			out = append(out, i)
 		}
 	}
 	return out

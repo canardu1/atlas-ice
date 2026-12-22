@@ -18,13 +18,18 @@ const labBodyMax = 16 << 10
 func (b *brain) labView() map[string]any {
 	type find struct {
 		*labFind
-		Shapes   any       `json:"shapes,omitempty"` // hides the field of labFind
-		NearName string    `json:"nearName,omitempty"`
-		Diff     []labLine `json:"diff,omitempty"`
+		Shapes   any        `json:"shapes,omitempty"` // hides the field of labFind
+		NearName string     `json:"nearName,omitempty"`
+		Diff     []labLine  `json:"diff,omitempty"`
+		Encoded  []int      `json:"encoded"`
+		Decoded  []labLayer `json:"decoded"`
 	}
 	finds := []find{}
 	for _, f := range b.lab.Finds {
-		v := find{labFind: f}
+		if f.enc == nil {
+			f.enc = labEncodedSteps(f.Steps)
+		}
+		v := find{labFind: f, Encoded: f.enc, Decoded: labLayers(f.Steps, f.Decoded)}
 		if st := b.labStrainByID(f.Near); st != nil {
 			v.NearName, v.Diff = st.Name, b.labCompare(f, st)
 		}
@@ -39,11 +44,16 @@ func (b *brain) labView() map[string]any {
 }
 
 func labCard(st *labStrain) any {
+	if st.enc == nil {
+		st.enc = labEncodedSteps(st.Steps)
+	}
 	return struct {
 		*labStrain
-		Shapes any `json:"shapes,omitempty"`
-		XPDay  any `json:"xpDay,omitempty"`
-	}{labStrain: st}
+		Shapes  any        `json:"shapes,omitempty"`
+		XPDay   any        `json:"xpDay,omitempty"`
+		Encoded []int      `json:"encoded"`
+		Decoded []labLayer `json:"decoded"`
+	}{labStrain: st, Encoded: st.enc, Decoded: labLayers(st.Steps, st.Decoded)}
 }
 
 func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
@@ -59,7 +69,9 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 	}
 	type body struct {
 		ID, Verdict, Name, Note, Source string
-		Tags                            []string
+		Tags, Chain                     []string
+		Step                            int
+		Preview                         bool
 	}
 	post := func(do func(q body) (any, error)) http.HandlerFunc {
 		return auth(func(w http.ResponseWriter, r *http.Request) {
@@ -107,6 +119,9 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 			out["strain"] = labCard(st)
 		}
 		return out, nil
+	}))
+	mux.HandleFunc("/api/lab/decode", post(func(q body) (any, error) {
+		return b.labDecode(q.ID, q.Step, q.Chain, q.Preview)
 	}))
 	mux.HandleFunc("/api/lab/strain", post(func(q body) (any, error) {
 		return map[string]bool{"ok": true}, b.labEdit(q.ID, q.Name, q.Note, q.Source)

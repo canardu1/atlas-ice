@@ -46,6 +46,9 @@ type labFind struct {
 	Cut    bool     `json:"cut,omitempty"`  // part of the text was dropped
 	Shapes []string `json:"shapes"`
 
+	Decoded []labDecoded `json:"decoded,omitempty"`
+
+	enc    []int     // steps that look encoded, worked out once
 	diff   []labLine // with the strain it is close to, as it was
 	diffOf string    // strain and form the diff was made with
 }
@@ -67,6 +70,9 @@ type labStrain struct {
 	Seen     int            `json:"seen"`    // times it came back
 	Variants int            `json:"variants"`
 	XPDay    string         `json:"xpDay"`
+	Decoded  []labDecoded   `json:"decoded,omitempty"` // of Steps
+
+	enc []int
 }
 
 // labDay counts the finds of one day, for the limits.

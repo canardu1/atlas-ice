@@ -27,12 +27,12 @@ func labAPIBrain(t *testing.T) (*brain, http.Handler) {
 
 func TestLabAPI(t *testing.T) {
 	b, h := labAPIBrain(t)
-	for _, p := range []string{"/api/lab", "/api/lab/verdict", "/api/lab/strain"} {
+	for _, p := range []string{"/api/lab", "/api/lab/verdict", "/api/lab/strain", "/api/lab/decode"} {
 		if w := do(h, "GET", p, ""); w.Code != 401 {
 			t.Errorf("%s without a password: %d", p, w.Code)
 		}
 	}
-	for _, p := range []string{"/public/lab", "/public/lab.html", "/public/api/lab"} {
+	for _, p := range []string{"/public/lab", "/public/lab.html", "/public/api/lab", "/public/api/lab/decode"} {
 		if w := do(h, "GET", p, ""); w.Code != 404 {
 			t.Errorf("%s: %d", p, w.Code)
 		}
