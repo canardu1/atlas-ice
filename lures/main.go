@@ -44,10 +44,14 @@ type logger struct {
 
 func (l *logger) put(trap, ip, action, detail string) {
 	max := 600
-	if action == "payload" {
-		max = 4096 // a planted SSH key must arrive whole to be fingerprinted
+	switch action {
+	case "payload", "create", "exec":
+		max = 16 << 10 // whole scripts: planted SSH keys are fingerprinted, the lab studies the rest
 	}
 	if len(detail) > max {
+		for max > 0 && !utf8.RuneStart(detail[max]) {
+			max--
+		}
 		detail = detail[:max]
 	}
 	j, _ := json.Marshal(map[string]string{"t": time.Now().UTC().Format(time.RFC3339), "trap": trap, "ip": ip, "action": action, "detail": detail})

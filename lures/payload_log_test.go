@@ -33,3 +33,41 @@ func TestRedisKeyPayloadIsLoggedWhole(t *testing.T) {
 		t.Fatalf("other details stay capped at 600, got %d", len(e.Detail))
 	}
 }
+
+// The lab studies whole scripts: the actions that carry one keep up to 16 KB.
+func TestScriptsAreLoggedWhole(t *testing.T) {
+	f, err := os.Create(filepath.Join(t.TempDir(), "l.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := L.f
+	L.f = f
+	defer func() { L.f = old }()
+	for _, a := range []string{"payload", "create", "exec"} {
+		L.put("docker", "198.51.100.7", a, strings.Repeat("y", 12000))
+		L.put("docker", "198.51.100.7", a, "y"+strings.Repeat("è", 10000))
+	}
+	s := dockerServer(t)
+	script := strings.TrimSpace(strings.Repeat("echo ab | cat; ", 333))
+	body, _ := json.Marshal(map[string]any{"Image": "alpine", "Cmd": []string{"sh", "-c", script}, "HostConfig": map[string]any{"Binds": []string{"/:/mnt"}}})
+	dockCreate(t, s, "", string(body))
+	raw, _ := os.ReadFile(f.Name())
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 7 {
+		t.Fatalf("%d lines", len(lines))
+	}
+	var e struct{ Action, Detail string }
+	for i, l := range lines[:6] {
+		json.Unmarshal([]byte(l), &e)
+		if i%2 == 0 && len(e.Detail) != 12000 {
+			t.Errorf("%s: %d of 12000 bytes", e.Action, len(e.Detail))
+		}
+		if i%2 == 1 && (len(e.Detail) != 16383 || strings.Contains(e.Detail, "\ufffd")) {
+			t.Errorf("%s: %d bytes, or cut inside a character", e.Action, len(e.Detail))
+		}
+	}
+	json.Unmarshal([]byte(lines[6]), &e)
+	if !strings.HasPrefix(e.Detail, "alpine | sh -c ") || !strings.Contains(e.Detail, script) || !strings.HasSuffix(e.Detail, " | mounts /") {
+		t.Errorf("create: %d bytes, ends %q", len(e.Detail), e.Detail[max(0, len(e.Detail)-30):])
+	}
+}
