@@ -22,6 +22,19 @@ func TestLabPage(t *testing.T) {
 	}
 }
 
+// The conversion lives on the server, where passwords are masked, and nowhere else.
+func TestLabPageDecodesOnTheServer(t *testing.T) {
+	page := string(labHTML)
+	if !strings.Contains(page, "api/lab/decode") {
+		t.Error("no decode bench")
+	}
+	for _, x := range []string{"atob(", "DecompressionStream"} {
+		if strings.Contains(page, x) {
+			t.Errorf("lab.html converts text by itself: %s", x)
+		}
+	}
+}
+
 // The lab is private: its link starts hidden and only a private page shows it.
 func TestLabLinkIsHiddenOnPublicPages(t *testing.T) {
 	for name, page := range map[string][]byte{"index": indexHTML, "charts": chartsHTML} {

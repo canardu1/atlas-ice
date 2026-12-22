@@ -103,6 +103,10 @@ section.wrap,footer.wrap{padding-block:8px}header+section.wrap{padding-top:16px}
 .q .t{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .st{min-width:0}.st h3,.st p{overflow-wrap:anywhere}.st .nt{white-space:pre-line}.st a{color:var(--accent);font-size:14px}button.sm{min-height:var(--control-sm);padding:0 12px;font-size:13px}
 .done h3:focus{outline:none}.done h3{overflow-wrap:anywhere}
+/* decode */
+.bench{margin-top:8px}.bench .out{margin:0 0 8px;padding:10px;max-height:320px;overflow:auto;background:var(--well);border:1px solid var(--line);font:13px/1.5 "JetBrains Mono",monospace;color:var(--green);white-space:pre-wrap;overflow-wrap:anywhere}
+.bench .chain{margin:0 0 6px;font:12px "JetBrains Mono",monospace;color:var(--dim)}.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.xor{display:flex;align-items:center;gap:8px;margin:0}.xor span{min-width:88px;white-space:nowrap}.xor input{width:130px;min-height:var(--control-sm);padding:0;accent-color:var(--accent)}
 [hidden]{display:none!important}
 @media(max-width:900px){.lab,.cat{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.lstats,.two{grid-template-columns:1fr 1fr}.two{grid-template-columns:1fr}.step{grid-template-columns:24px minmax(0,1fr)}.step>div{grid-column:2}.verd{grid-template-columns:1fr}.box.box>.sub>h2::after{width:60px}}
@@ -219,7 +223,7 @@ const drawFind=()=>{
     hint.textContent=why||(d.verdict==='noise'?'Finds with this shape will not come back':'')};
   const steps=f.steps.map((s,i)=>{
     const sel=el('select',{'aria-label':`Technique for step ${i+1}`},options());sel.value=d.tags[i];
-    const code=el('span',{className:'small'}),row=el('div',{className:'step'},el('b',{},String(i+1)),el('code',{},vis(s)),el('div',{},sel,code));
+    const code=el('span',{className:'small'}),row=el('div',{className:'step'},el('b',{},String(i+1)),el('div',{},el('code',{},vis(s)),f.encoded.includes(i)&&bench(f,i)),el('div',{},sel,code));
     const paint=()=>{const t=T[d.tags[i]];row.style.setProperty('--c',t?.c||'var(--line-control)');code.textContent=t?.mitre?'ATT&CK '+t.mitre:''};
     sel.onchange=()=>{d.tags[i]=sel.value;paint();seq.replaceChildren(bars(d.tags));check()};
     paint();return row});
@@ -255,6 +259,43 @@ const drawDone=(f,verdict,tags,r)=>{
     next&&el('button',{type:'button',onclick:()=>{const n=D.finds.find(x=>x.id===next.id)||D.finds[0];if(n)open(n.id)}},'Open the next find')));
   h.focus();
   if(verdict!=='noise')toast('Autopsy complete','+20 XP. The rest comes when it shows up again.')};
+
+/* ---------- decode ---------- */
+const TOOLS=['Base64','Hex','URL','Gzip'];
+const benches={}; // owner and step -> what is on the bench: it outlives a redraw
+const bench=(o,i,changed)=>{
+  const was=o.decoded.find(l=>l.step===i),st=benches[o.id+':'+i]??={open:false,ask:0,said:''};
+  st.top=was||{step:i,chain:[]};st.key=0;
+  const box=el('div',{className:'bench'}),msg=el('span',{className:'small',role:'status'}),shows=l=>l.chain.length?vis(l.text)||l.hex:vis(o.steps[i]);
+  const ask=(chain,preview)=>post('api/lab/decode',{id:o.id,step:i,chain,preview});
+  const keep=async(chain,name)=>{
+    const mine=++st.ask,r=await ask(chain,false);
+    if(mine!==st.ask)return;
+    if(r.error){msg.textContent=/does not open this/.test(r.error)?name+' does not open this.':r.error;if(r.gone)load();return}
+    st.top=r;st.key=0;
+    o.decoded=[...o.decoded.filter(l=>l.step!==i),...(chain.length?[r]:[])];
+    st.said=!chain.length?'':!r.text?'Off comes a layer, but it is not text yet.':r.more?'Readable, but there is more underneath.':'Readable.';
+    draw(name);changed?.()};
+  const draw=focus=>{
+    const btn=(name,onclick,hidden)=>el('button',{type:'button',className:'sm',hidden:!!hidden,onclick},name);
+    msg.textContent=st.said;
+    if(!st.open)box.replaceChildren(btn(st.top.chain.length?'Decoded: open the bench':'Decode',()=>{st.open=true;draw(TOOLS[0])}));
+    else{
+      const out=el('pre',{className:'out',tabIndex:0,'aria-label':'Decoded text'},shows(st.top)),lab=el('span',{className:'small'},'XOR key off');
+      const xor=el('input',{type:'range',min:0,max:255,'aria-label':'XOR key'}),save=btn('Keep',()=>keep([...st.top.chain,'xor:'+st.key],'XOR'),true);
+      xor.value=0;let wait;
+      xor.oninput=()=>{
+        st.key=+xor.value;lab.textContent=st.key?'XOR key '+st.key:'XOR key off';save.hidden=true;clearTimeout(wait);
+        const mine=++st.ask;
+        if(!st.key){out.textContent=shows(st.top);return}
+        wait=setTimeout(async()=>{const r=await ask([...st.top.chain,'xor:'+st.key],true);if(mine!==st.ask)return;
+          if(r.error){msg.textContent=r.error;return}
+          out.textContent=shows(r);save.hidden=false},80)};
+      box.replaceChildren(el('p',{className:'chain'},['logged text',...st.top.chain.map(c=>c.replace(':',' '))].join(' → ')),out,
+        el('div',{className:'tools'},TOOLS.map(n=>btn(n,()=>keep([...st.top.chain,n.toLowerCase()],n))),el('label',{className:'xor'},lab,xor),save),
+        el('div',{className:'tools'},st.top.chain.length>0&&btn('Undo',()=>keep(st.top.chain.slice(0,-1),'Undo')),btn('Close',()=>{st.open=false;draw('Decode')}),msg))}
+    if(focus){const all=[...box.querySelectorAll('button:not([hidden])')];(all.find(b=>b.textContent===focus)||all[0]).focus()}};
+  draw();return box};
 
 /* ---------- the catalog ---------- */
 const drawCat=()=>{
