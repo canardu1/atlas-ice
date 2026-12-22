@@ -157,9 +157,8 @@ func ollama(w http.ResponseWriter, r *http.Request) {
 		}
 		io.WriteString(w, `{"version":"0.5.7"}`)
 	case "/api/ps":
-		// nothing loaded: nvidia-smi shows the GPUs idle, VRAM has to agree
 		L.put("ollama", ip, "probe", p)
-		io.WriteString(w, `{"models":[]}`)
+		io.WriteString(w, ollamaPS(ip))
 	case "/api/show":
 		body := readBody(r)
 		L.put("ollama", ip, "probe", p)
@@ -207,6 +206,7 @@ func ollama(w http.ResponseWriter, r *http.Request) {
 			prompt = q.Messages[len(q.Messages)-1].Content
 		}
 		L.put("ollama", ip, "prompt", q.Model+" | "+prompt)
+		ollamaUsed(ip, q.Model)
 		// stream a long, empty answer, one word every two seconds
 		fl, _ := w.(http.Flusher)
 		select {

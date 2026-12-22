@@ -244,7 +244,7 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 	}
 
 	p("\n## Payloads and downloads\n")
-	for _, k := range []struct{ kind, title string }{{"host", "Download hosts"}, {"image", "Docker images"}, {"redis", "Redis payloads"}, {"dlalias", "Renamed downloaders (curl or wget under another name)"}, {"prompt", "Prompts on the free GPU"}, {"pulsar", "Pulsar writes"}, {"weblogic", "WebLogic exploit paths"}, {"btc", "Bitcoin drain attempts"}, {"galah", "Galah requests"}, {"gopot", "go-pot tarpit hits"}} {
+	for _, k := range []struct{ kind, title string }{{"host", "Download hosts"}, {"image", "Docker images"}, {"redis", "Redis payloads"}, {"dlalias", "Renamed downloaders (curl or wget under another name)"}, {"prompt", "Prompts on the free GPU"}, {"pulsar", "Pulsar writes"}, {"weblogic", "WebLogic exploit paths"}, {"btc", "Bitcoin drain attempts"}, {"first", "First bytes sent to ADB, POP3 and IMAP"}, {"galah", "Galah requests"}, {"gopot", "go-pot tarpit hits"}} {
 		list := top(cur.Samples[k.kind], 15)
 		if len(list) == 0 {
 			continue

@@ -123,6 +123,10 @@ func (b *brain) onLure(line string) {
 		b.wk.miss(e.Detail) // statistics only: no card, no feed, no XP
 		return
 	}
+	if e.Action == "first" { // what the client of a "connect" already counted sent first
+		b.wk.sample("first", e.Trap+" · "+e.Detail)
+		return
+	}
 	b.wk.hit(e.Trap, ip, 0)
 	b.weekLure(e.Trap+"/"+e.Action, e.Detail)
 	b.keysIn(ip, e.Detail)
@@ -522,15 +526,24 @@ func (b *brain) onLure(line string) {
 			b.wallPassword(up[1])
 			b.wk.login(up[0], up[1])
 		}
-		tries := 0
+		tries, refused := 0, false
 		if len(parts) == 2 {
-			tries, _ = strconv.Atoi(strings.TrimSuffix(parts[1], ")"))
+			n, rest, _ := strings.Cut(strings.TrimSuffix(parts[1], ")"), ",")
+			tries, _ = strconv.Atoi(n)
+			refused = strings.Contains(rest, "refused")
 		}
 		if tries >= 3 {
 			p.Tags["hammer"] = true
 		}
 		b.addXP("lures", 2)
-		b.event(2, ip, strings.ToUpper(e.Trap)+" credentials "+cut(parts[0], 50))
+		switch {
+		case refused:
+			b.event(2, ip, strings.ToUpper(e.Trap)+" credentials "+cut(parts[0], 50)+" · refused")
+		case e.Trap == "ftp":
+			b.event(2, ip, "FTP credentials "+cut(parts[0], 50))
+		default:
+			b.event(2, ip, "got into the fake mailbox ("+strings.ToUpper(e.Trap)+") with "+cut(parts[0], 50))
+		}
 		if tries >= 10 {
 			b.lureBan(e.Trap, ip, strings.ToUpper(e.Trap)+" brute force")
 		}

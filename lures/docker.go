@@ -3,6 +3,7 @@ package main
 // docker: an open Docker Engine API (the classic port 2375 with no TLS), the favourite
 // target of cryptominer botnets. It lists a few busy containers, accepts every pull and
 // every container, and runs none of them: pulls crawl, starts hang, exec answers slowly.
+// dockerstate.go remembers what each visitor created.
 
 import (
 	"encoding/json"
@@ -32,9 +33,13 @@ func newDockerID() string {
 // The same three containers `docker ps` shows inside the fake shell, and "6
 // weeks" is the uptime the machine profile declares.
 var dockerContainers = []map[string]any{
-	{"Id": "3f1c9e2a7b4d", "Names": []string{"/billing-db"}, "Image": "postgres:15", "State": "running", "Status": "Up 6 weeks"},
-	{"Id": "8a2d5c7e1f90", "Names": []string{"/billing-api"}, "Image": "backupoffice/billing-api:2.3", "State": "running", "Status": "Up 6 weeks"},
-	{"Id": "c47b1e93d2a6", "Names": []string{"/nginx"}, "Image": "nginx:1.25", "State": "running", "Status": "Up 6 weeks"},
+	{"Id": "3f1c9e2a7b4d", "Names": []string{"/billing-db"}, "Image": "postgres:15", "Command": "docker-entrypoint.sh postgres", "Ports": dockPorts("127.0.0.1", 5432, 5432), "State": "running", "Status": "Up 6 weeks"},
+	{"Id": "8a2d5c7e1f90", "Names": []string{"/billing-api"}, "Image": "backupoffice/billing-api:2.3", "Command": "./api --serve", "Ports": dockPorts("0.0.0.0", 8080, 8088), "State": "running", "Status": "Up 6 weeks"},
+	{"Id": "c47b1e93d2a6", "Names": []string{"/nginx"}, "Image": "nginx:1.25", "Command": "/docker-entrypoint.sh nginx -g 'daemon off;'", "Ports": append(dockPorts("0.0.0.0", 80, 80), dockPorts("0.0.0.0", 443, 443)...), "State": "running", "Status": "Up 6 weeks"},
+}
+
+func dockPorts(ip string, private, public int) []map[string]any {
+	return []map[string]any{{"IP": ip, "PrivatePort": private, "PublicPort": public, "Type": "tcp"}}
 }
 
 func dockerAPI(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +65,11 @@ func dockerAPI(w http.ResponseWriter, r *http.Request) {
 	case p == "/version":
 		L.put("docker", ip, "probe", "version")
 		js(200, map[string]any{"Version": "24.0.7", "ApiVersion": "1.43", "MinAPIVersion": "1.12", "Os": "linux", "Arch": "amd64",
-			"KernelVersion": MachineKernel, "GoVersion": "go1.20.10"})
+			"KernelVersion": MachineKernel, "GoVersion": "go1.20.10", "GitCommit": "311b9ff", "BuildTime": "2023-10-26T09:07:41.000000000+00:00",
+			"Platform": map[string]string{"Name": "Docker Engine - Community"},
+			"Components": []map[string]any{{"Name": "Engine", "Version": "24.0.7", "Details": map[string]string{"ApiVersion": "1.43", "MinAPIVersion": "1.12",
+				"Arch": "amd64", "Os": "linux", "KernelVersion": MachineKernel, "GoVersion": "go1.20.10", "GitCommit": "311b9ff",
+				"BuildTime": "Thu Oct 26 09:07:41 2023", "Experimental": "false"}}}})
 	case p == "/info":
 		L.put("docker", ip, "probe", "info")
 		js(200, map[string]any{"ID": "BKOF:Q7ZT:3MRX", "Name": MachineHostname, "Containers": 3, "ContainersRunning": 3, "Images": 7,
@@ -69,7 +78,8 @@ func dockerAPI(w http.ResponseWriter, r *http.Request) {
 			"Runtimes": map[string]any{"runc": map[string]any{"path": "runc"}, "nvidia": map[string]any{"path": "nvidia-container-runtime"}}})
 	case p == "/containers/json":
 		L.put("docker", ip, "list", "containers")
-		js(200, dockerContainers)
+		all := r.URL.Query().Get("all")
+		js(200, dock.list(ip, all != "" && all != "0" && all != "false"))
 	case p == "/images/json":
 		L.put("docker", ip, "list", "images")
 		js(200, []map[string]any{{"Id": "sha256:4e1b", "RepoTags": []string{"postgres:15"}}, {"Id": "sha256:9a7c", "RepoTags": []string{"nginx:1.25"}},
@@ -93,6 +103,7 @@ func dockerAPI(w http.ResponseWriter, r *http.Request) {
 			Image      string
 			Cmd        any
 			Entrypoint any
+			Tty        bool
 			HostConfig struct {
 				Privileged  bool
 				Binds       []string
@@ -114,33 +125,114 @@ func dockerAPI(w http.ResponseWriter, r *http.Request) {
 			flags = append(flags, "host pid")
 		}
 		L.put("docker", ip, "create", cut(c.Image, 80)+" | "+cut(strings.TrimSpace(flat(c.Entrypoint)+" "+flat(c.Cmd)), 300)+" | "+strings.Join(flags, ", "))
-		time.Sleep(2 * time.Second)
-		js(201, map[string]any{"Id": newDockerID(), "Warnings": []string{}})
-	case strings.HasPrefix(p, "/containers/") && strings.HasSuffix(p, "/start"):
-		L.put("docker", ip, "start", strings.TrimSuffix(strings.TrimPrefix(p, "/containers/"), "/start"))
-		time.Sleep(25 * time.Second) // "starting"... then fine, it is running (it is not)
-		w.WriteHeader(http.StatusNoContent)
-	case strings.HasPrefix(p, "/containers/") && strings.HasSuffix(p, "/exec"):
-		var e struct{ Cmd any }
-		json.Unmarshal([]byte(readBody(r)), &e)
-		L.put("docker", ip, "exec", cut(flat(e.Cmd), 300))
-		js(201, map[string]any{"Id": newDockerID()})
-	case strings.HasPrefix(p, "/exec/") && strings.HasSuffix(p, "/start"):
-		h.Set("Content-Type", "application/vnd.docker.raw-stream")
-		w.WriteHeader(200)
-		drip(w, strings.Repeat(" ", 64), 1, 2*time.Second)
-	case strings.HasPrefix(p, "/containers/") && (strings.HasSuffix(p, "/wait") || strings.HasSuffix(p, "/logs") || strings.HasSuffix(p, "/attach")):
-		w.WriteHeader(200)
-		drip(w, strings.Repeat("\x00", 120), 1, 3*time.Second)
-	case strings.HasPrefix(p, "/containers/") && r.Method == http.MethodDelete:
-		L.put("docker", ip, "delete", strings.TrimPrefix(p, "/containers/"))
-		w.WriteHeader(http.StatusNoContent)
-	case strings.HasPrefix(p, "/containers/") && strings.HasSuffix(p, "/json"):
-		js(200, map[string]any{"Id": strings.Split(strings.TrimPrefix(p, "/containers/"), "/")[0], "State": map[string]any{"Status": "running", "Running": true}})
+		name := strings.TrimPrefix(r.URL.Query().Get("name"), "/")
+		if old := dock.find(ip, name); name != "" && old != nil && old.Name == name {
+			js(409, map[string]any{"message": fmt.Sprintf(`Conflict. The container name "/%s" is already in use by container "%s". You have to remove (or rename) that container to be able to reuse that name.`, name, old.ID)})
+			return
+		}
+		id := newDockerID()
+		if name == "" {
+			name = dockNames[int(id[1])%len(dockNames)] + "_" + dockPeople[int(id[2])%len(dockPeople)]
+		}
+		time.Sleep(dockCreateWait)
+		dock.add(ip, &dockBox{ID: id, Name: cut(name, 64), Image: cut(c.Image, 80), Argv: append(words1(c.Entrypoint), words1(c.Cmd)...), Tty: c.Tty, Created: time.Now()})
+		js(201, map[string]any{"Id": id, "Warnings": []string{}})
+	case strings.HasPrefix(p, "/containers/"):
+		ref, verb, _ := strings.Cut(strings.TrimPrefix(p, "/containers/"), "/")
+		// what the visitor tried is logged whether the container exists or not
+		var e struct {
+			Cmd any
+			Tty bool
+		}
+		switch {
+		case verb == "start":
+			L.put("docker", ip, "start", ref)
+		case verb == "exec":
+			json.Unmarshal([]byte(readBody(r)), &e)
+			L.put("docker", ip, "exec", cut(flat(e.Cmd), 300))
+		case r.Method == http.MethodDelete:
+			L.put("docker", ip, "delete", ref)
+		}
+		b := dock.find(ip, ref)
+		if b == nil {
+			js(404, map[string]any{"message": "No such container: " + cut(ref, 80)})
+			return
+		}
+		switch {
+		case verb == "" && r.Method == http.MethodDelete:
+			dock.set(b, func(b *dockBox) { b.stopped = true })
+			dock.remove(ip, b)
+			w.WriteHeader(http.StatusNoContent)
+		case verb == "start":
+			time.Sleep(dockStartWait)
+			dock.set(b, func(b *dockBox) { b.Started, b.stopped = time.Now(), b.eof })
+			w.WriteHeader(http.StatusNoContent)
+		case verb == "stop" || verb == "kill":
+			dock.set(b, func(b *dockBox) { b.stopped = true })
+			w.WriteHeader(http.StatusNoContent)
+		case verb == "restart" || verb == "resize" || verb == "rename" || verb == "pause" || verb == "unpause":
+			w.WriteHeader(http.StatusNoContent)
+		case verb == "exec":
+			id := newDockerID()
+			dock.addExec(id, dockExec{Argv: words1(e.Cmd), Tty: e.Tty, Box: b.ID})
+			js(201, map[string]any{"Id": id})
+		case verb == "attach":
+			dockAttach(w, r, ip, b)
+		case verb == "wait":
+			dockWait(w, r, b)
+		case verb == "logs":
+			out := ""
+			if dock.state(b) != "created" {
+				out, _ = dockAnswer(b.Argv, b.ID)
+			}
+			h.Set("Content-Type", dockStreamType(b.Tty))
+			w.Write([]byte(dockFrame(out, b.Tty)))
+		case verb == "json":
+			js(200, dock.inspect(b))
+		default:
+			js(404, map[string]any{"message": "page not found"})
+		}
+	case strings.HasPrefix(p, "/exec/"):
+		id, verb, _ := strings.Cut(strings.TrimPrefix(p, "/exec/"), "/")
+		e, ok := dock.exec(id)
+		if !ok {
+			js(404, map[string]any{"message": "No such exec instance: " + cut(id, 80)})
+			return
+		}
+		switch verb {
+		case "json":
+			js(200, map[string]any{"ID": id, "Running": false, "ExitCode": 0, "ContainerID": e.Box, "OpenStdin": false, "OpenStdout": true, "OpenStderr": true})
+		case "resize":
+			w.WriteHeader(http.StatusOK)
+		case "start":
+			var q struct{ Detach bool }
+			json.Unmarshal([]byte(readBody(r)), &q)
+			if q.Detach {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			c, ok := dockHijack(w, r, e.Tty)
+			if !ok {
+				return
+			}
+			defer c.Close()
+			go dockStdin(ip, c, make(chan struct{}))
+			time.Sleep(dockExecWait)
+			out, _ := dockAnswer(e.Argv, e.Box)
+			c.Write([]byte(dockFrame(out, e.Tty)))
+		default:
+			js(404, map[string]any{"message": "page not found"})
+		}
 	default:
 		js(404, map[string]any{"message": "page not found"})
 	}
 }
+
+// what Docker calls a container without a name
+var (
+	dockNames  = []string{"brave", "eager", "quiet", "vibrant", "nifty", "amazing", "hopeful", "jolly"}
+	dockPeople = []string{"hopper", "curie", "euler", "turing", "noether", "bohr", "lovelace", "kepler"}
+)
 
 // flat turns a Docker Cmd (a string or a list of strings) into one line.
 func flat(v any) string {

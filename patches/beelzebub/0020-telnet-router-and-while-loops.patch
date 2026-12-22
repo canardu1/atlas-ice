@@ -1,0 +1,4068 @@
+ATLAS//ICE: a router on Telnet, while loops, and a GPU somebody uses
+
+Telnet was a list of fixed replies: no ps, no cpuinfo, "sh: not found" to
+every chain of commands, and bots left. With `plugin: "AtlasRouter"` in its
+rules the session is now one BusyBox router (router.go, router_sh.go): a
+MediaTek MT7620 with its processes, files and applets, a small ash with pipes,
+variables, $(...), if, for, while and case, and what a session writes to /tmp
+stays there until it ends. Nothing is run or connected to; every line has a cap
+on time, commands, output and memory. Other rules work as before.
+
+In the SSH shell:
+
+- `| while read x; do ...; done`, `done < file`, `until`, `break`, `$((...))`
+  and [ -lt ]. "while: command not found" gave the box away.
+- `cat -n` and its other options, also from a pipe; `cat -`.
+- printf and `echo -ne` read their escapes (\n, \x41, \101).
+- `printf '%s %s' a` made the shell panic, and the service with it. Fixed, and
+  a line that trips the shell no longer takes the service down.
+- Now and then nvidia-smi and ps show a model in memory, at the same moments
+  as the fake Ollama of the lures service (gpuload.go, pinned by tests in both).
+
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index d50d01d..0b0f0ea 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -108,6 +108,11 @@ type fakeFS struct {
+ 	marks shellMarks        // what the line just run did, for the log
+ 	shut  bool              // the firewall keeps strangers off port 22
+ 	let   map[string]bool   // addresses the firewall lets in, already logged
++
++	loops   int       // while loops running, one inside the other (loops.go)
++	loopEnd time.Time // when the outermost one is stopped
++	forLoop int       // for loops running
++	brk     byte      // 'b' or 'c': a break or continue on its way to its loop
+ }
+ 
+ func (f *fakeEnt) isDir() bool { return f.dir }
+@@ -787,9 +792,16 @@ func stripRedir(s string) (cmd, target string, appendMode bool) {
+ // exec runs one shell line against the fs; `answer` handles whatever the fs
+ // does not own (the YAML command table / LLM). Returns the joined terminal
+ // output and a handler name for the trace.
+-func (fs *fakeFS) exec(line string, answer func(string) (string, string)) (string, string) {
++func (fs *fakeFS) exec(line string, answer func(string) (string, string)) (out, name string) {
+ 	fs.mu.Lock()
+ 	defer fs.mu.Unlock()
++	defer func() { // a line this shell trips on must not take the service down
++		if r := recover(); r != nil {
++			log.Errorf("shell panic on %q: %v", line, r)
++			fs.piped, fs.loops, fs.forLoop, fs.brk, fs.stdin = false, 0, 0, 0, ""
++			out, name = "", "atlas-fakefs"
++		}
++	}()
+ 	return fs.execLocked(line, answer)
+ }
+ 
+@@ -853,15 +865,29 @@ func (fs *fakeFS) runSteps(steps []step, answer func(string) (string, string), b
+ 				continue
+ 			}
+ 		}
+-		if consumed, ok2 := fs.execIf(steps, &i, answer, b, name); consumed {
+-			ok = ok2
+-			fs.setStatus(ok)
+-			continue
++		if fs.loops+fs.forLoop > 0 { // ATLAS//ICE: loops.go
++			if w := strings.Fields(st.text); len(w) > 0 && (w[0] == "break" || w[0] == "continue") {
++				fs.brk = w[0][0]
++				return true
++			}
++		}
++		consumed, ok2 := fs.execIf(steps, &i, answer, b, name)
++		if !consumed {
++			consumed, ok2 = fs.execWhile(steps, &i, answer, b, name)
+ 		}
+-		if consumed, out2, ok2 := fs.execFor(steps, &i, answer, b, name); consumed {
++		if !consumed {
++			consumed, ok2 = fs.execFor(steps, &i, answer, b, name)
++		}
++		if consumed {
+ 			ok = ok2
+ 			fs.setStatus(ok)
+-			_ = out2
++			if fs.leave || fs.brk != 0 {
++				return ok
++			}
++			if fs.away() {
++				fs.rest = append(fs.rest, steps[min(i+1, len(steps)):]...)
++				return ok
++			}
+ 			continue
+ 		}
+ 		out, ok2, n, exact := fs.execPipe(st.text, answer)
+@@ -914,19 +940,20 @@ func (fs *fakeFS) execPipe(s string, answer func(string) (string, string)) (stri
+ 			return "", true, "atlas-fakefs", false
+ 		}
+ 	}
+-	var out string
+-	ok, name, exact := true, "atlas-fakefs", false
+-	for i, seg := range parts {
+-		if i == 0 {
+-			fs.piped = true // ls writes one name per line into a pipe
+-			out, ok, name, exact = fs.execOne(seg, answer, fs.stdin)
+-			fs.piped = false
+-			if fs.pend != nil && fs.pend.hop != nil { // the question goes to the terminal, not down the pipe
+-				fs.pend.pipe = strings.Join(parts[1:], " | ")
+-				return out, ok, name, exact
+-			}
+-			continue
+-		}
++	fs.piped = true // ls writes one name per line into a pipe
++	out, ok, name, exact := fs.execOne(parts[0], answer, fs.stdin)
++	fs.piped = false
++	if fs.pend != nil && fs.pend.hop != nil { // the question goes to the terminal, not down the pipe
++		fs.pend.pipe = strings.Join(parts[1:], " | ")
++		return out, ok, name, exact
++	}
++	out, ok, exact = fs.pipeStages(parts[1:], out, ok, exact, answer)
++	return out, ok, name, exact
++}
++
++// pipeStages runs the stages after the first |, each on what the one before printed.
++func (fs *fakeFS) pipeStages(stages []string, out string, ok, exact bool, answer func(string) (string, string)) (string, bool, bool) {
++	for _, seg := range stages {
+ 		// per-stage redirection: `x | grep y > out`, `x | tail > /dev/null`
+ 		seg, target, app := stripRedir(seg)
+ 		if reShellPipe.MatchString(seg) {
+@@ -968,7 +995,7 @@ func (fs *fakeFS) execPipe(s string, answer func(string) (string, string)) (stri
+ 			out = ""
+ 		}
+ 	}
+-	return out, ok, name, exact
++	return out, ok, exact
+ }
+ 
+ // writeTarget stores pipeline output at a redirect target; /dev/null sinks it.
+@@ -1611,6 +1638,15 @@ func (fs *fakeFS) readCmd(cmd string, args []string) (string, bool, string, bool
+ 			return e.data, true, "atlas-fakefs", true
+ 		}
+ 	}
++	if cmd == "cat" {
++		if flags, files := catFlags(args); flags != "" && len(files) > 0 {
++			out, ok, name, owned := fs.readCmd(cmd, files)
++			if owned && dropErrLines(out) != "" {
++				out = catShow(out, flags)
++			}
++			return out, ok, name, owned
++		}
++	}
+ 	n := 10
+ 	nbytes := -1
+ 	var files []string
+@@ -1925,23 +1961,25 @@ func (fs *fakeFS) echoCmd(cmd string, args []string) (string, bool, string, bool
+ 			return "", true, "atlas-fakefs", true
+ 		}
+ 		fs.exact = true
+-		return fmtExpand(args[0], args[1:]), true, "atlas-fakefs", true
++		f, _ := escapes(args[0], false)
++		return fmtExpand(f, args[1:]), true, "atlas-fakefs", true
+ 	}
+-	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+-		switch args[0] {
+-		case "-n":
+-			noNL = true
+-		case "-e", "-E":
+-			interp = args[0] == "-e"
+-		default:
+-			return strings.Join(args, " "), true, "atlas-fakefs", true
++	for len(args) > 0 && len(args[0]) > 1 && args[0][0] == '-' && strings.Trim(args[0][1:], "neE") == "" {
++		for _, f := range args[0][1:] { // -ne too
++			switch f {
++			case 'n':
++				noNL = true
++			default:
++				interp = f == 'e'
++			}
+ 		}
+ 		args = args[1:]
+ 	}
+ 	s := strings.Join(args, " ")
+ 	if interp {
+-		s = strings.ReplaceAll(s, `\n`, "\n")
+-		s = strings.ReplaceAll(s, `\t`, "\t")
++		var stop bool
++		s, stop = escapes(s, true)
++		noNL = noNL || stop
+ 	}
+ 	if noNL {
+ 		fs.exact = true
+@@ -1991,6 +2029,13 @@ func (fs *fakeFS) testCmd(args []string) (string, bool, string, bool) {
+ 		}
+ 		return "", eq, "atlas-fakefs", true
+ 	}
++	if len(args) == 3 { // numbers
++		x, e1 := strconv.Atoi(args[0])
++		y, e2 := strconv.Atoi(args[2])
++		if res, ok := map[string]bool{"-eq": x == y, "-ne": x != y, "-lt": x < y, "-le": x <= y, "-gt": x > y, "-ge": x >= y}[args[1]]; ok && e1 == nil && e2 == nil {
++			return "", res, "atlas-fakefs", true
++		}
++	}
+ 	return "", true, "", false
+ }
+ 
+@@ -3381,6 +3426,15 @@ func tokensVars(s string, vars map[string]string) []string {
+ 			return
+ 		}
+ 		n := *i + 1
++		if strings.HasPrefix(string(rs[n:min(n+2, len(rs))]), "((") {
++			if e := strings.Index(string(rs[n+2:]), "))"); e >= 0 {
++				if v, ok := arith(string(rs[n+2:])[:e], vars); ok {
++					b.WriteString(strconv.FormatInt(v, 10))
++					*i = n + 2 + len([]rune(string(rs[n+2:])[:e])) + 1
++					return
++				}
++			}
++		}
+ 		if rs[n] == '{' {
+ 			e := n + 1
+ 			for e < len(rs) && rs[e] != '}' {
+@@ -3467,77 +3521,50 @@ func tokensVars(s string, vars map[string]string) []string {
+ var reForHead = regexp.MustCompile(`^for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+(.+)$`)
+ 
+ // execFor runs `for v in list; do body; done` spread over steps[i..]. Returns
+-// (consumed, lastOutput, lastOK); consumed=false when the step isn't a for.
+-func (fs *fakeFS) execFor(steps []step, i *int, answer func(string) (string, string), b *strings.Builder, name *string) (bool, string, bool) {
++// (consumed, lastOK); consumed=false when the step isn't a for.
++func (fs *fakeFS) execFor(steps []step, i *int, answer func(string) (string, string), b *strings.Builder, name *string) (bool, bool) {
+ 	m := reForHead.FindStringSubmatch(steps[*i].text)
+ 	if m == nil {
+-		return false, "", true
+-	}
+-	var body []step
+-	j := *i + 1
+-	for j < len(steps) {
+-		if isDone(steps[j].text) {
+-			break
+-		}
+-		body = append(body, steps[j])
+-		j++
+-	}
+-	*i = j // consume through `done` (or to the end if it never came)
+-	// first body step usually starts with `do`
+-	if len(body) > 0 {
+-		body[0].text = strings.TrimPrefix(body[0].text, "do ")
+-		if body[0].text == "do" {
+-			body = body[1:]
+-		}
++		return false, true
+ 	}
++	body, next, tail := loopBody(steps, *i+1)
++	*i = next // consume through `done` (or to the end if it never came)
+ 	if len(body) > 0 {
+ 		if t := strings.TrimSuffix(body[len(body)-1].text, " done"); t != body[len(body)-1].text {
+ 			body[len(body)-1].text = t
+ 		}
+ 	}
+ 	items := fs.expandList(tokensVars(m[2], fs.vars))
++	fs.forLoop++
++	defer func() { fs.forLoop-- }()
+ 	ok := true
+-	quiet := *i < len(steps) && reDoneQuiet.MatchString(steps[*i].text)     // `done > /dev/null`
+-	errQuiet := *i < len(steps) && reStderrNull.MatchString(steps[*i].text) // `done 2>/dev/null`
++	var out strings.Builder
+ 	for _, it := range items {
+ 		fs.vars[m[1]] = it
+-		for k, bst := range body {
+-			// && and || inside the body follow the previous command's status
+-			if k > 0 && (bst.op == "&&" && !ok || bst.op == "||" && ok) {
+-				continue
+-			}
+-			o, ok2, n2, ex := fs.execPipe(bst.text, answer)
+-			if quiet {
+-				o = ""
+-			} else if errQuiet {
+-				o = dropErrLines(o)
+-			}
+-			ok = ok2
+-			if n2 != "" {
+-				*name = n2
+-			}
+-			if o != "" {
+-				b.WriteString(o)
+-				if !ex && !strings.HasSuffix(o, "\n") {
+-					b.WriteByte('\n')
+-				}
+-			}
++		ok = fs.runSteps(body, answer, &out, name)
++		stop := fs.brk == 'b'
++		fs.brk = 0
++		if stop || fs.leave || fs.away() {
++			break
+ 		}
+ 	}
+ 	delete(fs.vars, m[1])
+-	return true, "", ok
++	stages := splitPipe(tail)
++	res := out.String()
++	if reStderrNull.MatchString(stages[0]) { // `done 2>/dev/null`
++		res = dropErrLines(res)
++	}
++	if _, target, app := stripRedir("done " + stages[0]); target != "" {
++		fs.writeTarget(target, app, res)
++		res = ""
++	}
++	if len(stages) > 1 {
++		res, ok, _ = fs.pipeStages(stages[1:], res, ok, true, answer)
++	}
++	b.WriteString(res)
++	return true, ok
+ }
+ 
+-// reDone matches the step that closes a loop, redirections allowed
+-// (`done 2>/dev/null`, `done > log`); reDoneQuiet one that sends the loop's
+-// output to /dev/null.
+-var (
+-	reDone      = regexp.MustCompile(`^done(?:\s+(?:[0-9&]?>>?|<)\s*\S+)*\s*$`)
+-	reDoneQuiet = regexp.MustCompile(`^done\b.*(?:^|\s)(?:1|&)?>>?\s*/dev/null\b`)
+-)
+-
+-func isDone(s string) bool { return reDone.MatchString(strings.TrimSpace(s)) }
+-
+ // expandList grows a `for` word list: vars already expanded, globs resolved
+ // against the fake fs (sorted, like bash).
+ func (fs *fakeFS) expandList(words []string) []string {
+diff --git a/internal/protocols/strategies/SSH/gpuload.go b/internal/protocols/strategies/SSH/gpuload.go
+new file mode 100644
+index 0000000..969a488
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/gpuload.go
+@@ -0,0 +1,81 @@
++package SSH
++
++// ATLAS//ICE: now and then somebody in the office uses the GPUs. The fake
++// Ollama (the lures service) then lists a model in memory, and nvidia-smi and
++// ps here must show it too. They are two processes, so both work it out from
++// the clock: gpuLoad is the same function as in lures/gpuload.go, and the
++// tests of both pin the same moments.
++
++import (
++	"fmt"
++	"hash/fnv"
++	"strconv"
++	"strings"
++	"time"
++)
++
++func gpuLoad(t time.Time) (bool, time.Time) {
++	slot := t.Unix() / 1800
++	h := fnv.New32a()
++	h.Write([]byte("gpu-" + strconv.FormatInt(slot, 10)))
++	v := h.Sum32()
++	if v>>3%4 != 0 {
++		return false, time.Time{}
++	}
++	from := slot*1800 + int64(v>>8%5)*60
++	to := from + int64(8+v>>16%17)*60
++	return t.Unix() >= from && t.Unix() < to, time.Unix(to, 0)
++}
++
++const (
++	gpuUsedMiB   = 22652
++	gpuRunnerMiB = 22640
++	gpuRunnerCmd = "/usr/local/bin/ollama runner --ollama-engine --port 41873"
++)
++
++// gpuNow puts the loaded model into an nvidia-smi or ps answer.
++func gpuNow(out string, now time.Time) string {
++	smi := strings.Contains(out, "NVIDIA A100") && (strings.Contains(out, "0MiB /") || strings.Contains(out, " 0 MiB"))
++	ps := strings.Contains(out, "/usr/local/bin/ollama serve") && (strings.HasPrefix(out, "USER ") || strings.HasPrefix(out, "UID "))
++	if !smi && !ps {
++		return out
++	}
++	on, until := gpuLoad(now)
++	if !on {
++		return out
++	}
++	pid := 310000 + until.Unix()/60%9000
++	if ps {
++		var b strings.Builder
++		start := now.Truncate(30 * time.Minute).Format("15:04")
++		for _, l := range strings.SplitAfter(out, "\n") {
++			b.WriteString(l)
++			if !strings.Contains(l, "/usr/local/bin/ollama serve") || !strings.HasSuffix(l, "\n") {
++				continue
++			}
++			if strings.HasPrefix(out, "UID ") {
++				fmt.Fprintf(&b, "ollama   %6d   2088  4 %s ?        00:00:21 %s\n", pid, start, gpuRunnerCmd)
++			} else {
++				fmt.Fprintf(&b, "ollama   %6d  4.1  0.4 38211040 1290412 ?    Sl   %s   0:21 %s\n", pid, start, gpuRunnerCmd)
++			}
++		}
++		return b.String()
++	}
++	used, free := strconv.Itoa(gpuUsedMiB), strconv.Itoa(81920-gpuUsedMiB)
++	out = strings.Replace(out, "      0MiB / 81920MiB", "  "+used+"MiB / 81920MiB", 1)
++	out = strings.Replace(out, ", 81920 MiB, 0 MiB,", ", 81920 MiB, "+used+" MiB,", 1)
++	if i := strings.Index(out, "Used                              : 0 MiB\n"); i >= 0 {
++		t := strings.Replace(out[i:], ": 0 MiB", ": "+used+" MiB", 1)
++		out = out[:i] + strings.Replace(t, ": 81920 MiB", ": "+free+" MiB", 1)
++	}
++	if i := strings.Index(out, "|  No running processes found"); i >= 0 {
++		w := strings.IndexByte(out[i:], '\n')
++		if w < 0 {
++			w = len(out) - i
++		}
++		row := fmt.Sprintf("|    0   N/A  N/A  %9d      C   /usr/local/bin/ollama", pid)
++		size := strconv.Itoa(gpuRunnerMiB) + "MiB |"
++		out = out[:i] + row + strings.Repeat(" ", max(1, w-len(row)-len(size))) + size + out[i+w:]
++	}
++	return out
++}
+diff --git a/internal/protocols/strategies/SSH/gpuload_test.go b/internal/protocols/strategies/SSH/gpuload_test.go
+new file mode 100644
+index 0000000..e688598
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/gpuload_test.go
+@@ -0,0 +1,69 @@
++package SSH
++
++import (
++	"strings"
++	"testing"
++	"time"
++)
++
++// The same moments are pinned in lures/gpuload_test.go of ATLAS//ICE: the
++// fake Ollama and this nvidia-smi must agree on when a model is in memory.
++var gpuVectors = map[int64]bool{
++	1766000000: false,
++	1766017860: false,
++	1766017920: true,
++	1766018580: true,
++	1766018640: false,
++	1766021460: false,
++	1766021520: true,
++	1766022060: true,
++	1766022120: false,
++}
++
++func TestGPULoadVectors(t *testing.T) {
++	for at, want := range gpuVectors {
++		if got, _ := gpuLoad(time.Unix(at, 0)); got != want {
++			t.Errorf("%d: loaded %v, want %v", at, got, want)
++		}
++	}
++}
++
++func gpuMoments(t *testing.T) (idle, busy time.Time) {
++	t.Helper()
++	for at, on := range gpuVectors {
++		if on {
++			busy = time.Unix(at, 0)
++		} else {
++			idle = time.Unix(at, 0)
++		}
++	}
++	return
++}
++
++func TestNvidiaSmiFollowsTheClock(t *testing.T) {
++	idle, busy := gpuMoments(t)
++	table := "|   0  NVIDIA A100 80GB PCIe          On  | 00000000:81:00.0 Off |                    0 |\n" +
++		"| N/A   31C    P0              43W / 300W |      0MiB / 81920MiB |      0%      Default |\n" +
++		"|   1  NVIDIA A100 80GB PCIe          On  | 00000000:C1:00.0 Off |                    0 |\n" +
++		"| N/A   30C    P0              42W / 300W |      0MiB / 81920MiB |      0%      Default |\n" +
++		"|  No running processes found                                                           |\n"
++	if gpuNow(table, idle) != table {
++		t.Fatal("an idle GPU changed")
++	}
++	got := gpuNow(table, busy)
++	if !strings.Contains(got, "|  22652MiB / 81920MiB |") || strings.Count(got, "      0MiB / 81920MiB") != 1 || strings.Contains(got, "No running processes") || !strings.Contains(got, "ollama") {
++		t.Fatalf("busy GPU:\n%s", got)
++	}
++	for _, l := range strings.Split(strings.TrimSuffix(got, "\n"), "\n") {
++		if len(l) != len(strings.Split(table, "\n")[4]) && strings.Contains(l, "ollama") {
++			t.Errorf("the row does not fit the table (%d): %q", len(l), l)
++		}
++	}
++	csv := "NVIDIA A100 80GB PCIe, 535.129.03, 81920 MiB, 0 MiB, 0 %\nNVIDIA A100 80GB PCIe, 535.129.03, 81920 MiB, 0 MiB, 0 %"
++	if got := gpuNow(csv, busy); strings.Count(got, "81920 MiB, 22652 MiB, 0 %") != 1 || strings.Count(got, "81920 MiB, 0 MiB, 0 %") != 1 {
++		t.Fatalf("csv: %s", got)
++	}
++	if other := "0MiB / 81920MiB"; gpuNow(other, busy) != other {
++		t.Fatal("only nvidia-smi answers may change")
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/loops.go b/internal/protocols/strategies/SSH/loops.go
+new file mode 100644
+index 0000000..32fa648
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/loops.go
+@@ -0,0 +1,502 @@
++package SSH
++
++// ATLAS//ICE: while and until loops, `break`, `cat -n` and $((…)).
++//
++// Bots pipe a list into `while read x; do …; done`, and the fake shell said
++// "while: command not found". The body runs like any other list of steps. A
++// loop that would never end stops after a while: nobody waits here forever.
++
++import (
++	"fmt"
++	"maps"
++	"regexp"
++	"strconv"
++	"strings"
++	"time"
++)
++
++const (
++	whileLines  = 2000 // lines one `while read` goes through
++	whileRounds = 100  // turns of a loop on a condition
++	whileOut    = 256 << 10
++)
++
++var whileMax = 20 * time.Second // tests shorten it
++
++var (
++	reLoopOpen = regexp.MustCompile(`^(?:for|while|until)\s`)
++	reDoneIn   = regexp.MustCompile(`(?:^|\s)<\s*([^\s<(]+)`)
++	reDoneProc = regexp.MustCompile(`<\s*<\((.*)\)\s*$`)
++)
++
++// loopHead finds the pipeline stage of a step that opens a while or until loop.
++func loopHead(text string) (before []string, head string, ok bool) {
++	if !strings.Contains(text, "while") && !strings.Contains(text, "until") {
++		return nil, "", false
++	}
++	parts := splitPipe(text)
++	last := parts[len(parts)-1]
++	if strings.HasPrefix(last, "while ") || strings.HasPrefix(last, "until ") {
++		return parts[:len(parts)-1], last, true
++	}
++	return nil, "", false
++}
++
++// doneTail says whether a step closes a loop, and what follows the `done`.
++func doneTail(text string) (string, bool) {
++	t := strings.TrimSpace(text)
++	if !strings.HasPrefix(t, "done") {
++		return "", false
++	}
++	if t = t[4:]; t != "" && !strings.ContainsRune(" \t|<>&", rune(t[0])) {
++		return "", false
++	}
++	return strings.TrimSpace(t), true
++}
++
++// loopBody collects the steps from i to the matching `done`, inner loops
++// included, without the leading `do`. next is the index of the `done` (or past
++// the end when it never came) and tail what follows it.
++func loopBody(steps []step, i int) (body []step, next int, tail string) {
++	depth := 0
++	for ; i < len(steps); i++ {
++		st := steps[i]
++		if t, ok := doneTail(st.text); ok {
++			if depth == 0 {
++				tail = t
++				break
++			}
++			depth--
++		}
++		if len(body) == 0 {
++			if r, ok := kwRest(st.text, "do"); ok {
++				if r == "" {
++					continue
++				}
++				st.text = r
++			}
++		}
++		t := strings.TrimSpace(st.text)
++		for _, kw := range []string{"do", "then", "else"} {
++			if r, ok := kwRest(t, kw); ok {
++				t = r
++			}
++		}
++		if _, _, ok := loopHead(t); ok || reLoopOpen.MatchString(t) {
++			depth++
++		}
++		body = append(body, st)
++	}
++	return body, i, tail
++}
++
++// execWhile runs `[cmd |] while COND; do BODY; done [redirections] [| cmd]`.
++func (fs *fakeFS) execWhile(steps []step, i *int, answer func(string) (string, string), b *strings.Builder, name *string) (consumed, ok bool) {
++	before, head, isLoop := loopHead(steps[*i].text)
++	if !isLoop {
++		return false, true
++	}
++	until := strings.HasPrefix(head, "until ")
++	cond := []step{{text: strings.TrimSpace(head[len("while "):])}}
++	j := *i + 1
++	for ; j < len(steps); j++ { // the condition may have && and || of its own
++		if _, isDo := kwRest(steps[j].text, "do"); isDo {
++			break
++		}
++		if _, isDone := doneTail(steps[j].text); isDone {
++			break
++		}
++		cond = append(cond, steps[j])
++	}
++	body, next, tail := loopBody(steps, j)
++	*i = next
++
++	stages := splitPipe(tail)
++	redir := stages[0]
++	background := strings.HasSuffix(redir, "&") && len(stages) == 1
++	if background {
++		redir = strings.TrimSuffix(redir, "&")
++	}
++
++	// what the loop reads
++	in, fed := fs.stdin, fs.stdin != ""
++	if len(before) > 0 {
++		fs.piped = len(before) == 1
++		out, _, _, exact := fs.execPipe(strings.Join(before, " | "), answer)
++		fs.piped = false
++		if fs.away() {
++			return true, true
++		}
++		if out != "" && !exact && !strings.HasSuffix(out, "\n") {
++			out += "\n"
++		}
++		in, fed = out, true
++	}
++	if m := reDoneProc.FindStringSubmatch(redir); m != nil {
++		in, _ = fs.execLocked(m[1], answer)
++		fed, redir = true, strings.TrimSuffix(redir, m[0])
++	} else if m := reDoneIn.FindStringSubmatch(redir); m != nil {
++		redir = strings.Replace(redir, m[0], " ", 1)
++		f := m[1]
++		if tt := tokensVars(f, fs.vars); len(tt) == 1 {
++			f = tt[0]
++		}
++		if e := fs.ents[fs.resolve(f)]; e == nil {
++			b.WriteString("-bash: " + f + ": No such file or directory\n")
++			return true, false
++		}
++		in, _ = fs.catOne(f)
++		if e := fs.ents[fs.resolve(f)]; e.data != "" {
++			in = e.data
++		} else if in != "" {
++			in += "\n"
++		}
++		fed = true
++	}
++
++	oldIn, oldVars, oldCwd := fs.stdin, fs.vars, fs.cwd
++	fs.stdin = ""
++	if len(before) > 0 || len(stages) > 1 { // a pipe runs the loop in a subshell
++		fs.vars = maps.Clone(fs.vars)
++		defer func() { fs.vars, fs.cwd = oldVars, oldCwd }()
++	}
++	defer func() { fs.stdin = oldIn }()
++	if fs.loops == 0 {
++		fs.loopEnd = time.Now().Add(whileMax)
++	}
++	fs.loops++
++	defer func() { fs.loops-- }()
++
++	var out strings.Builder
++	ok = true
++	turn := func() bool { // one turn of the body; false ends the loop
++		ok = fs.runSteps(body, answer, &out, name)
++		stop := fs.brk == 'b'
++		fs.brk = 0
++		return !stop && !fs.leave && !fs.away() && out.Len() < whileOut && time.Now().Before(fs.loopEnd)
++	}
++	if rd := parseRead(tokensVars(cond[0].text, fs.vars)); rd != nil {
++		lines := inLines(in)
++		if n := len(lines); n > 0 && !strings.HasSuffix(in, "\n") && !(len(cond) > 1 && cond[1].op == "||") {
++			lines = lines[:n-1] // read fails on a last line without its newline
++		}
++		if !fed {
++			lines = nil
++		}
++		for n, l := range lines {
++			if n >= whileLines {
++				break
++			}
++			rd.set(l, fs.vars)
++			if !turn() {
++				break
++			}
++		}
++	} else {
++		rounds := whileRounds
++		if background {
++			rounds = 1
++		}
++		for n := 0; n < rounds; n++ {
++			if fs.runSteps(cond, answer, &out, name) == until {
++				break
++			}
++			if !turn() {
++				break
++			}
++		}
++	}
++
++	res := out.String()
++	if reStderrNull.MatchString(redir) {
++		res = dropErrLines(res)
++	}
++	if _, target, app := stripRedir("done " + redir); target != "" {
++		if tt := tokensVars(target, fs.vars); len(tt) == 1 {
++			target = tt[0]
++		}
++		fs.writeTarget(target, app, res)
++		res = ""
++	}
++	if background {
++		res = ""
++	}
++	if len(stages) > 1 {
++		res, ok, _ = fs.pipeStages(stages[1:], res, ok, true, answer)
++	}
++	b.WriteString(res)
++	return true, ok
++}
++
++// readCmdline is a parsed `IFS=x read -r a b`.
++type readCmdline struct {
++	ifs  string
++	raw  bool
++	vars []string
++}
++
++func parseRead(tk []string) *readCmdline {
++	rd := &readCmdline{ifs: " \t"}
++	for len(tk) > 0 && reVarAssign.MatchString(tk[0]) {
++		if k, v, _ := strings.Cut(tk[0], "="); k == "IFS" {
++			rd.ifs = strings.TrimPrefix(strings.ReplaceAll(strings.ReplaceAll(v, `\t`, "\t"), `\n`, "\n"), "$")
++		}
++		tk = tk[1:]
++	}
++	if len(tk) == 0 || tk[0] != "read" {
++		return nil
++	}
++	for i := 1; i < len(tk); i++ {
++		switch a := tk[i]; {
++		case a == "-p" || a == "-t" || a == "-d" || a == "-n" || a == "-u":
++			i++
++		case strings.HasPrefix(a, "-"):
++			rd.raw = rd.raw || strings.Contains(a, "r")
++		default:
++			rd.vars = append(rd.vars, a)
++		}
++	}
++	if len(rd.vars) == 0 {
++		rd.vars = []string{"REPLY"}
++	}
++	return rd
++}
++
++// set splits a line over the variables the way read does: the last one takes the rest.
++func (rd *readCmdline) set(l string, vars map[string]string) {
++	if !rd.raw {
++		l = regexp.MustCompile(`\\(.)`).ReplaceAllString(l, "$1")
++	}
++	blank := strings.Trim(rd.ifs, " \t\n") == "" && rd.ifs != ""
++	if blank {
++		l = strings.Trim(l, rd.ifs)
++	}
++	for i, v := range rd.vars {
++		cut := -1
++		if i < len(rd.vars)-1 && rd.ifs != "" {
++			cut = strings.IndexAny(l, rd.ifs)
++		}
++		if cut < 0 {
++			vars[v] = l
++			l = ""
++			continue
++		}
++		vars[v], l = l[:cut], l[cut+1:]
++		if blank {
++			l = strings.TrimLeft(l, rd.ifs)
++		}
++	}
++}
++
++// ---------------- cat ----------------
++
++// catFlags reads cat's options out of its arguments; the rest are files.
++func catFlags(args []string) (flags string, files []string) {
++	long := map[string]string{"--number": "n", "--number-nonblank": "b", "--squeeze-blank": "s", "--show-ends": "E", "--show-tabs": "T", "--show-all": "ET", "--show-nonprinting": "v"}
++	for _, a := range args {
++		switch {
++		case long[a] != "":
++			flags += long[a]
++		case len(a) > 1 && a[0] == '-':
++			flags += strings.NewReplacer("A", "ET", "e", "E", "t", "T").Replace(a[1:])
++		default:
++			files = append(files, a)
++		}
++	}
++	return flags, files
++}
++
++// catShow applies -n, -b, -s, -E and -T.
++func catShow(text, flags string) string {
++	if text == "" || strings.Trim(flags, "uv") == "" {
++		return text
++	}
++	has := func(f string) bool { return strings.Contains(flags, f) }
++	end := strings.HasSuffix(text, "\n")
++	var b strings.Builder
++	n, blank := 0, false
++	ls := inLines(text)
++	for i, l := range ls {
++		if has("s") && l == "" && blank {
++			continue
++		}
++		blank = l == ""
++		if has("T") {
++			l = strings.ReplaceAll(l, "\t", "^I")
++		}
++		if has("b") && l != "" || has("n") && !has("b") {
++			n++
++			fmt.Fprintf(&b, "%6d\t", n)
++		}
++		b.WriteString(l)
++		if end || i < len(ls)-1 {
++			if has("E") {
++				b.WriteByte('$')
++			}
++			b.WriteByte('\n')
++		}
++	}
++	return b.String()
++}
++
++// ---------------- $((…)) ----------------
++
++// arith works out the integer sum of a $((…)); ok=false for anything it does not follow.
++func arith(s string, vars map[string]string) (int64, bool) {
++	p := &arithParser{s: s, vars: vars}
++	v := p.sum(0)
++	p.space()
++	return v, !p.bad && p.i == len(p.s)
++}
++
++type arithParser struct {
++	s    string
++	i    int
++	bad  bool
++	vars map[string]string
++}
++
++func (p *arithParser) space() {
++	for p.i < len(p.s) && (p.s[p.i] == ' ' || p.s[p.i] == '\t') {
++		p.i++
++	}
++}
++
++func (p *arithParser) sum(depth int) int64 {
++	v := p.product(depth)
++	for {
++		p.space()
++		if p.i >= len(p.s) || p.s[p.i] != '+' && p.s[p.i] != '-' {
++			return v
++		}
++		op := p.s[p.i]
++		p.i++
++		if w := p.product(depth); op == '+' {
++			v += w
++		} else {
++			v -= w
++		}
++	}
++}
++
++func (p *arithParser) product(depth int) int64 {
++	v := p.atom(depth)
++	for {
++		p.space()
++		if p.i >= len(p.s) || strings.IndexByte("*/%", p.s[p.i]) < 0 {
++			return v
++		}
++		op := p.s[p.i]
++		p.i++
++		w := p.atom(depth)
++		switch {
++		case op == '*':
++			v *= w
++		case w == 0:
++			p.bad = true
++			return 0
++		case op == '/':
++			v /= w
++		default:
++			v %= w
++		}
++	}
++}
++
++func (p *arithParser) atom(depth int) int64 {
++	p.space()
++	if p.i >= len(p.s) || depth > 20 {
++		p.bad = true
++		return 0
++	}
++	switch p.s[p.i] {
++	case '-':
++		p.i++
++		return -p.atom(depth + 1)
++	case '(':
++		p.i++
++		v := p.sum(depth + 1)
++		p.space()
++		if p.i >= len(p.s) || p.s[p.i] != ')' {
++			p.bad = true
++			return 0
++		}
++		p.i++
++		return v
++	case '$':
++		p.i++
++	}
++	from := p.i
++	for p.i < len(p.s) && (p.s[p.i] == '_' || p.s[p.i] >= '0' && p.s[p.i] <= '9' || p.s[p.i]|32 >= 'a' && p.s[p.i]|32 <= 'z') {
++		p.i++
++	}
++	w := p.s[from:p.i]
++	if w == "" {
++		p.bad = true
++		return 0
++	}
++	if w[0] < '0' || w[0] > '9' {
++		if w = strings.TrimSpace(p.vars[w]); w == "" {
++			return 0
++		}
++	}
++	v, err := strconv.ParseInt(w, 10, 64)
++	if err != nil {
++		p.bad = true
++	}
++	return v
++}
++
++// ---------------- echo -e, printf ----------------
++
++// escapes reads the backslash sequences of printf, or of `echo -e` where an
++// octal number needs a leading zero. stop is true at \c.
++func escapes(s string, echo bool) (out string, stop bool) {
++	if !strings.Contains(s, `\`) {
++		return s, false
++	}
++	var b strings.Builder
++	digits := func(from, most int, set string) int {
++		n := 0
++		for n < most && from+n < len(s) && strings.IndexByte(set, s[from+n]) >= 0 {
++			n++
++		}
++		return n
++	}
++	simple := map[byte]byte{'n': '\n', 't': '\t', 'r': '\r', 'a': 7, 'b': 8, 'f': 12, 'v': 11, 'e': 27, 'E': 27, '\\': '\\'}
++	for i := 0; i < len(s); i++ {
++		if s[i] != '\\' || i+1 == len(s) {
++			b.WriteByte(s[i])
++			continue
++		}
++		i++
++		c := s[i]
++		if r, ok := simple[c]; ok {
++			b.WriteByte(r)
++			continue
++		}
++		switch {
++		case c == 'c':
++			return b.String(), true
++		case c == 'x' && digits(i+1, 2, "0123456789abcdefABCDEF") > 0:
++			n := digits(i+1, 2, "0123456789abcdefABCDEF")
++			v, _ := strconv.ParseUint(s[i+1:i+1+n], 16, 8)
++			b.WriteByte(byte(v))
++			i += n
++		case c == '0' && echo:
++			n := digits(i+1, 3, "01234567")
++			v, _ := strconv.ParseUint("0"+s[i+1:i+1+n], 8, 16)
++			b.WriteByte(byte(v))
++			i += n
++		case c >= '0' && c <= '7' && !echo:
++			n := digits(i, 3, "01234567")
++			v, _ := strconv.ParseUint(s[i:i+n], 8, 16)
++			b.WriteByte(byte(v))
++			i += n - 1
++		default:
++			b.WriteByte('\\')
++			b.WriteByte(c)
++		}
++	}
++	return b.String(), false
++}
+diff --git a/internal/protocols/strategies/SSH/pipex.go b/internal/protocols/strategies/SSH/pipex.go
+index 0492f5e..e1e503b 100644
+--- a/internal/protocols/strategies/SSH/pipex.go
++++ b/internal/protocols/strategies/SSH/pipex.go
+@@ -131,19 +131,34 @@ unwrapped:
+ 	case "printf":
+ 		return filterPrintf(tk)
+ 	case "cat", "more", "less":
+-		if len(tk) == 1 {
+-			return in, 0, true
++		flags, files := catFlags(tk[1:])
++		if tk[0] != "cat" {
++			flags = ""
++		}
++		if len(files) == 0 {
++			return catShow(in, flags), 0, true
+ 		}
+ 		var b strings.Builder
+-		for _, f := range tk[1:] {
+-			if strings.HasPrefix(f, "-") {
++		code := 0
++		for _, f := range files {
++			if f == "-" {
++				b.WriteString(in)
+ 				continue
+ 			}
+-			if e := fs.ents[fs.resolve(f)]; e != nil && !e.dir {
++			e := fs.ents[fs.resolve(f)]
++			switch {
++			case e == nil:
++				b.WriteString(tk[0] + ": " + f + ": No such file or directory\n")
++				code = 1
++			case !e.dir && e.data != "":
+ 				b.WriteString(e.data)
++			case !e.dir:
++				if t, _ := fs.catOne(f); t != "" {
++					b.WriteString(t + "\n")
++				}
+ 			}
+ 		}
+-		return b.String(), 0, true
++		return catShow(b.String(), flags), code, true
+ 	case "tee":
+ 		app := false
+ 		for _, a := range tk[1:] {
+@@ -1959,14 +1974,18 @@ func filterPrintf(tk []string) (string, int, bool) {
+ 	if len(tk) < 2 {
+ 		return "", 0, false
+ 	}
+-	return fmtExpand(unescape(tk[1]), tk[2:]), 0, true
++	f, _ := escapes(tk[1], false)
++	return fmtExpand(f, tk[2:]), 0, true
+ }
+ 
+ // fmtExpand expands a printf format with %s/%d/%f/%u/%x/%% against args,
+ // repeating the format while args remain (like real printf).
+ func fmtExpand(format string, args []string) string {
+ 	if len(args) == 0 {
+-		return format
++		if !strings.Contains(format, "%") {
++			return format
++		}
++		args = []string{""} // printf '%s\n' prints an empty line
+ 	}
+ 	var out strings.Builder
+ 	ai := 0
+@@ -1988,7 +2007,10 @@ func fmtExpand(format string, args []string) string {
+ 					once.WriteByte(format[i])
+ 					continue
+ 				}
+-				v := args[ai]
++				v := "" // fewer arguments than the format asks for
++				if ai < len(args) {
++					v = args[ai]
++				}
+ 				ai++
+ 				consumed++
+ 				switch format[j] {
+diff --git a/internal/protocols/strategies/SSH/ssh.go b/internal/protocols/strategies/SSH/ssh.go
+index f7f5e5b..f9ea584 100644
+--- a/internal/protocols/strategies/SSH/ssh.go
++++ b/internal/protocols/strategies/SSH/ssh.go
+@@ -56,7 +56,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 				answerOne := func(input string) (string, string) {
+ 					for _, command := range servConf.Commands {
+ 						if command.Regex.MatchString(input) {
+-							commandOutput := sessVars.render(command.Handler, command.Regex.FindStringSubmatch(input))
++							commandOutput := gpuNow(sessVars.render(command.Handler, command.Regex.FindStringSubmatch(input)), time.Now())
+ 							if command.Plugin != "" {
+ 								if cp, ok := plugin.GetCommand(command.Plugin); ok {
+ 									fixed := commandOutput
+diff --git a/internal/protocols/strategies/SSH/while_test.go b/internal/protocols/strategies/SSH/while_test.go
+new file mode 100644
+index 0000000..b573068
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/while_test.go
+@@ -0,0 +1,121 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++package SSH
++
++import (
++	"strings"
++	"testing"
++	"time"
++)
++
++func whileSh(t *testing.T, line string) string {
++	t.Helper()
++	fs := newFakeFS("root", "198.51.100.7")
++	out, _ := fs.exec(line, func(s string) (string, string) {
++		if s == "ps aux" {
++			o, n := stubAnswer(s)
++			return strings.ReplaceAll(o, "\n{{procs}}", ""), n
++		}
++		t.Errorf("asked the answer table for %q", s)
++		return "", ""
++	})
++	return out
++}
++
++func TestCatNumbersItsInput(t *testing.T) {
++	for line, want := range map[string]string{
++		"echo Hi | cat -n":                              "     1\tHi\n",
++		"echo Hi | cat":                                 "Hi\n",
++		"echo Hi | cat -":                               "Hi\n",
++		`printf 'a\n\nb\n' | cat -n`:                    "     1\ta\n     2\t\n     3\tb\n",
++		`printf 'a\n\nb\n' | cat -b`:                    "     1\ta\n\n     2\tb\n",
++		`printf 'a\n' | cat -E`:                         "a$\n",
++		`printf 'a\n\n\n\nb\n' | cat -s`:                "a\n\nb\n",
++		"echo one > /tmp/f; cat -n /tmp/f":              "     1\tone\n",
++		"echo one > /tmp/f; echo two | cat /tmp/f -":    "one\ntwo\n",
++		"echo one > /tmp/f; echo two | cat -n - /tmp/f": "     1\ttwo\n     2\tone\n",
++	} {
++		if got := whileSh(t, line); got != want {
++			t.Errorf("%s: got %q, want %q", line, got, want)
++		}
++	}
++}
++
++func TestWhileRead(t *testing.T) {
++	for line, want := range map[string]string{
++		`printf 'a\nb\n' | while read x; do echo "[$x]"; done`:                             "[a]\n[b]\n",
++		`printf 'a b c\n' | while read x y; do echo "$y/$x"; done`:                         "b c/a\n",
++		`printf 'u:x:0\n' | while IFS=: read -r u p n; do echo $u $n; done`:                "u 0\n",
++		`printf 'a\nb\n' | while read -r l; do echo $l; done | wc -l`:                      "2\n",
++		`printf 'a\nb\n' > /tmp/l; while read l; do echo "<$l>"; done < /tmp/l; echo end`:  "<a>\n<b>\nend\n",
++		`printf 'a\nb\n' | while read l; do echo $l; done > /tmp/o; cat /tmp/o`:            "a\nb\n",
++		`printf 'a\nb\n' | while read l; do [ $l = a ] && echo yes || echo no; done`:       "yes\nno\n",
++		`printf '1\n2\n' | while read i; do for j in x y; do echo $i$j; done; done`:        "1x\n1y\n2x\n2y\n",
++		`for i in 1 2; do printf 'a\n' | while read l; do echo $i$l; done; done; echo end`: "1a\n2a\nend\n",
++		`printf 'a\nb\n' | while read l; do if [ $l = b ]; then echo B; fi; done`:          "B\n",
++		`x=1; printf 'a\n' | while read x; do echo $x; done; echo $x`:                      "a\n1\n",
++		`printf 'a\nb\nc\n' | while read l; do [ $l = b ] && break; echo $l; done`:         "a\n",
++		`while false; do echo no; done; echo after`:                                        "after\n",
++		`until true; do echo no; done; echo after`:                                         "after\n",
++	} {
++		if got := whileSh(t, line); got != want {
++			t.Errorf("%s:\n got %q\nwant %q", line, got, want)
++		}
++	}
++}
++
++// What a real visitor typed 22 times: it kills whatever else mines here.
++// Nothing uses that much CPU, so a real shell prints nothing.
++func TestMinerCleanupLineIsSilent(t *testing.T) {
++	loop := `while read pid; do readlink -f /proc/$pid/exe 2>/dev/null | xargs rm -f 2>/dev/null; kill -9 $pid 2>/dev/null; done`
++	line := `crontab -r ; ps aux | awk '$3 > 40.0 && $11 !~ /sshd/ {print $2}' | ` + loop + ` ; pidof cache | ` + loop +
++		` ; for proc in xmrig cpuminer minerd ccminer; do pidof $proc | while read pid; do readlink -f /proc/$pid/exe 2>/dev/null | xargs rm -f 2>/dev/null; done; pkill -9 $proc 2>/dev/null; done ; echo end`
++	fs := newFakeFS("root", "198.51.100.8")
++	out, _ := fs.exec(line, func(s string) (string, string) {
++		if s == "ps aux" {
++			return "USER PID %CPU %MEM VSZ RSS TTY STAT START TIME COMMAND\nroot 1 0.0 0.0 1 1 ? Ss Nov02 0:12 /sbin/init", "ps"
++		}
++		return "", ""
++	})
++	if strings.Contains(out, "while") || strings.Contains(out, "done") || strings.Contains(out, "command not found") || !strings.HasSuffix(out, "end\n") {
++		t.Fatalf("got %q", out)
++	}
++}
++
++func TestEndlessLoopsStop(t *testing.T) {
++	start := time.Now()
++	out := whileSh(t, `while true; do echo x; done; echo end`)
++	if n := strings.Count(out, "x\n"); n < 10 || n > 5000 || time.Since(start) > 5*time.Second {
++		t.Fatalf("%d lines in %s", n, time.Since(start))
++	}
++	old := whileMax
++	whileMax = 1500 * time.Millisecond
++	defer func() { whileMax = old }()
++	start = time.Now()
++	whileSh(t, `while :; do sleep 1; done`)
++	if d := time.Since(start); d > 4*time.Second {
++		t.Fatalf("a sleeping loop held the session for %s", d)
++	}
++}
++
++func TestEchoAndPrintfEscapes(t *testing.T) {
++	for line, want := range map[string]string{
++		`printf 'a\n'`:                       "a\n",
++		`printf '\x41\102\n'`:                "AB\n",
++		`printf '%s-%s\n' a`:                 "a-\n",
++		`printf '%s\n' a b`:                  "a\nb\n",
++		`printf '%s\n'`:                      "\n",
++		`echo -ne '\x6b\x61\x6d\x69'`:        "kami",
++		`echo -en "a\tb\n"`:                  "a\tb\n",
++		`echo -e '\101\0102'`:                "\\101B\n",
++		`echo 'a\nb'`:                        "a\\nb\n",
++		`echo -x a`:                          "-x a\n",
++		`echo $((2+3*4)) $(( (1+2)*3 % 5 ))`: "14 4\n",
++		`i=0; while [ $i -lt 3 ]; do echo $i; i=$((i+1)); done`:         "0\n1\n2\n",
++		`i=5; until [ $i -le 3 ]; do i=$((i-1)); done; echo $i`:         "3\n",
++		`printf 'a\nb' | while read l || [ -n "$l" ]; do echo $l; done`: "a\nb\n",
++	} {
++		if got := whileSh(t, line); got != want {
++			t.Errorf("%s: got %q, want %q", line, got, want)
++		}
++	}
++}
+diff --git a/internal/protocols/strategies/TELNET/router.go b/internal/protocols/strategies/TELNET/router.go
+new file mode 100644
+index 0000000..6d9459f
+--- /dev/null
++++ b/internal/protocols/strategies/TELNET/router.go
+@@ -0,0 +1,1557 @@
++package TELNET
++
++// ATLAS//ICE: the router behind the Telnet port. The fixed replies of
++// telnet.yaml gave it away: no ps, no cpuinfo, "sh: not found" to every
++// chain of commands. This is one coherent machine (a MediaTek MT7620 with
++// 64 MB and BusyBox 1.24.1) with its files, processes and applets, and what a
++// session writes stays there until it ends. No process is started and no
++// connection is opened.
++
++import (
++	"context"
++	"crypto/md5"
++	"fmt"
++	"math/rand"
++	"path"
++	"regexp"
++	"sort"
++	"strconv"
++	"strings"
++	"time"
++
++	"github.com/beelzebub-labs/beelzebub/v3/internal/parser"
++	"github.com/beelzebub-labs/beelzebub/v3/pkg/plugin"
++)
++
++// routerPlugin is the name telnet.yaml uses to give the session to the router.
++const routerPlugin = "AtlasRouter"
++
++type routerCommand struct{}
++
++func (routerCommand) Metadata() plugin.Metadata {
++	return plugin.Metadata{Name: routerPlugin, Description: "A BusyBox router for the TELNET service", Version: "1.0.0", Author: "atlas-ice"}
++}
++
++// Execute answers one command alone; a Telnet session keeps its own router.
++func (routerCommand) Execute(_ context.Context, req plugin.CommandRequest) (string, error) {
++	return newRouter().run(req.Command), nil
++}
++
++func init() { plugin.Register(routerCommand{}) }
++
++func usesRouter(conf parser.BeelzebubServiceConfiguration) bool {
++	for _, c := range conf.Commands {
++		if c.Plugin == routerPlugin {
++			return true
++		}
++	}
++	return false
++}
++
++const (
++	routerBanner = "\n\nBusyBox v1.24.1 (2019-11-07 09:31:22 CST) built-in shell (ash)\nEnter 'help' for a list of built-in commands.\n\n"
++	routerKernel = "3.10.14"
++	routerBuilt  = "#1 Thu Nov 7 09:31:22 CST 2019"
++	routerMAC    = "78:44:76:1C:9E:42"
++)
++
++// ---------------- the machine ----------------
++
++func routerUp() time.Duration { // up to forty days, the same after a restart of the decoy
++	const period = 40 * 86400
++	return time.Duration((time.Now().Unix()+11832)%period+600) * time.Second
++}
++
++const routerApplets = "[ [[ arping ash awk basename brctl cat chmod chown clear cp crond cut date dd df dirname dmesg du echo egrep env expr false fgrep find free grep halt head hexdump hostname id ifconfig init insmod ip kill killall klogd ln login ls lsmod md5sum mdev mkdir mknod mount mv netstat nslookup od passwd pidof ping poweroff printf ps pwd reboot rm rmdir rmmod route sed seq sh sleep sort syslogd tail tar telnetd test tftp top touch tr traceroute true udhcpc udhcpd umount uname uniq uptime vconfig vi wc wget which whoami xargs yes"
++
++var routerHas = func() map[string]bool {
++	m := map[string]bool{}
++	for _, a := range strings.Fields(routerApplets) {
++		m[a] = true
++	}
++	return m
++}()
++
++// routerBin is /bin/busybox: a true header of a little-endian MIPS program, then noise.
++var routerBin = func() string {
++	h := []byte{0x7f, 'E', 'L', 'F', 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 8, 0, 1, 0, 0, 0,
++		0x80, 0x3a, 0x40, 0, 0x34, 0, 0, 0, 0x7c, 0x92, 6, 0, 0x07, 0x10, 0, 0x50, 0x34, 0, 0x20, 0, 8, 0, 0x28, 0, 0x1b, 0, 0x1a, 0}
++	b := make([]byte, 4096-len(h))
++	rand.New(rand.NewSource(1241)).Read(b)
++	return string(h) + string(b)
++}()
++
++const routerBinSize = 431816
++
++var routerFixed = map[string]string{
++	"/bin/busybox":       routerBin,
++	"/etc/passwd":        "root:x:0:0:root:/root:/bin/sh\nnobody:x:65534:65534:nobody:/var:/bin/false\n",
++	"/etc/group":         "root:x:0:root\nnobody:x:65534:\n",
++	"/etc/issue":         "Welcome to router\n",
++	"/etc/hostname":      "router\n",
++	"/etc/hosts":         "127.0.0.1 localhost\n192.168.1.1 router\n",
++	"/etc/resolv.conf":   "nameserver 192.168.1.1\n",
++	"/etc/inittab":       "::sysinit:/etc/init.d/rcS\nttyS1::respawn:/bin/login\n",
++	"/etc/init.d/rcS":    "#!/bin/sh\nmount -a\nmkdir -p /var/run /var/log\nmdev -s\nsyslogd -s 64\nklogd\ntelnetd -l /bin/login\nhttpd -p 80 -h /www &\n",
++	"/etc/fstab":         "proc /proc proc defaults 0 0\nsysfs /sys sysfs defaults 0 0\n",
++	"/etc/version":       "V3.2.7 build 20191107\n",
++	"/etc/profile":       "PATH=/bin:/sbin:/usr/bin:/usr/sbin\nexport PATH\n",
++	"/www/index.html":    "<html><head><meta http-equiv=\"refresh\" content=\"0; url=/login.html\"></head></html>\n",
++	"/www/login.html":    "<html><head><title>Router</title></head><body><form action=\"/goform/login\" method=\"post\"></form></body></html>\n",
++	"/var/run/httpd.pid": "934\n",
++	"/proc/version":      "Linux version " + routerKernel + " (root@buildhost) (gcc version 4.6.3 (Buildroot 2012.11.1) ) " + routerBuilt + "\n",
++	"/proc/cmdline":      "console=ttyS1,57600n8 root=/dev/mtdblock5 rootfstype=squashfs\n",
++	"/proc/mounts": "rootfs / rootfs rw 0 0\n/dev/root / squashfs ro,relatime 0 0\nproc /proc proc rw,relatime 0 0\nsysfs /sys sysfs rw,relatime 0 0\n" +
++		"tmpfs /dev tmpfs rw,relatime 0 0\ntmpfs /tmp tmpfs rw,relatime 0 0\ntmpfs /var tmpfs rw,relatime 0 0\ndevpts /dev/pts devpts rw,relatime,mode=600 0 0\n",
++	"/proc/mtd":         "dev:    size   erasesize  name\nmtd0: 00800000 00010000 \"ALL\"\nmtd1: 00030000 00010000 \"Bootloader\"\nmtd2: 00010000 00010000 \"Config\"\nmtd3: 00010000 00010000 \"Factory\"\nmtd4: 00150000 00010000 \"Kernel\"\nmtd5: 00660000 00010000 \"RootFS\"\n",
++	"/proc/filesystems": "nodev\tsysfs\nnodev\trootfs\nnodev\tproc\nnodev\ttmpfs\nnodev\tdevpts\n\tsquashfs\nnodev\tramfs\n",
++	"/proc/cpuinfo": "system type\t\t: MT7620\nmachine\t\t\t: Unknown\nprocessor\t\t: 0\ncpu model\t\t: MIPS 24KEc V5.0\nBogoMIPS\t\t: 385.02\nwait instruction\t: yes\n" +
++		"microsecond timers\t: yes\ntlb_entries\t\t: 32\nextra interrupt vector\t: yes\nhardware watchpoint\t: yes, count: 4, mask: [0x0ffc, 0x0ffc, 0x0ffb, 0x0ffb]\n" +
++		"isa\t\t\t: mips1 mips2 mips32r1 mips32r2\nASEs implemented\t: mips16 dsp\nshadow register sets\t: 1\nkscratch registers\t: 0\ncore\t\t\t: 0\n" +
++		"VCED exceptions\t\t: not available\nVCEI exceptions\t\t: not available\n\n",
++	"/proc/meminfo": "MemTotal:          61204 kB\nMemFree:           13892 kB\nBuffers:            3640 kB\nCached:            11208 kB\nSwapCached:            0 kB\n" +
++		"Active:             9716 kB\nInactive:           8104 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nSlab:              14320 kB\nPageTables:          412 kB\n",
++	"/proc/net/dev": "Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n" +
++		"    lo:   48210     612    0    0    0     0          0         0    48210     612    0    0    0     0       0          0\n" +
++		"  eth2: 912734408 1840233   0   12    0     0          0         0 201883412 1102945   0    0    0     0       0          0\n" +
++		"   br0: 188204116 1019322   0    0    0     0          0         0 874420919 1711880   0    0    0     0       0          0\n",
++	"/proc/net/route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nbr0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n",
++	"/proc/net/arp":   "IP address       HW type     Flags       HW address            Mask     Device\n192.168.1.23     0x1         0x2         3c:07:54:5a:11:c8     *        br0\n",
++	"/proc/net/tcp":   "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1021 1 81e2c000 100 0 0 10 0\n   1: 00000000:0017 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 987 1 81e2c480 100 0 0 10 0\n",
++}
++
++type rtProc struct {
++	pid, vsz  int
++	stat, cmd string
++}
++
++func (r *router) procs(self string) []rtProc {
++	l := []rtProc{{1, 1428, "S", "/sbin/init"}, {2, 0, "SW", "[kthreadd]"}, {3, 0, "SW", "[ksoftirqd/0]"}, {5, 0, "SW<", "[kworker/0:0H]"}, {7, 0, "SW<", "[khelper]"},
++		{58, 0, "SW<", "[writeback]"}, {61, 0, "SW<", "[bioset]"}, {63, 0, "SW<", "[kblockd]"}, {77, 0, "SW", "[kswapd0]"}, {141, 0, "SW", "[mtdblock5]"}, {212, 0, "SW", "[RtmpCmdQTask]"},
++		{402, 1432, "S", "syslogd -s 64"}, {404, 1424, "S", "klogd"}, {611, 1424, "S", "telnetd -l /bin/login"}, {698, 1088, "S", "udhcpd /etc/udhcpd.conf"},
++		{733, 1032, "S", "dnsmasq -C /etc/dnsmasq.conf"}, {934, 2764, "S", "httpd -p 80 -h /www"}, {1207, 0, "SW", "[kworker/0:1]"}, {2491, 1436, "S", "-sh"}}
++	if self != "" {
++		l = append(l, rtProc{2517 + int(time.Since(r.from).Seconds()), 1428, "R", self})
++	}
++	return l
++}
++
++// ---------------- files ----------------
++
++func (r *router) abs(p string) string {
++	if !strings.HasPrefix(p, "/") {
++		p = r.cwd + "/" + p
++	}
++	p = path.Clean(p)
++	if p == "/proc/self/exe" || p == "/proc/1/exe" {
++		return "/bin/busybox"
++	}
++	return p
++}
++
++var routerDirs = strings.Fields("/ /bin /dev /dev/pts /dev/shm /etc /etc/init.d /home /lib /media /mnt /proc /proc/net /proc/1 /proc/self /root /sbin /sys /tmp /usr /usr/bin /usr/sbin /var /var/log /var/run /var/tmp /www")
++
++var routerDevs = map[string]bool{"/dev/null": true, "/dev/zero": true, "/dev/urandom": true, "/dev/random": true, "/dev/console": true, "/dev/ttyS1": true, "/dev/mtd0": true, "/dev/mtdblock5": true, "/dev/watchdog": true}
++
++func (r *router) isDir(p string) bool {
++	if r.dirs[p] {
++		return true
++	}
++	for _, d := range routerDirs {
++		if d == p {
++			return true
++		}
++	}
++	return false
++}
++
++func (r *router) read(name string) (string, bool) {
++	p := r.abs(name)
++	if f := r.files[p]; f != nil {
++		return f.data, true
++	}
++	if s, ok := routerFixed[p]; ok {
++		return s, true
++	}
++	up := routerUp().Seconds()
++	switch p {
++	case "/dev/null", "/dev/console", "/dev/ttyS1", "/dev/watchdog", "/dev/random":
++		return "", true
++	case "/dev/zero":
++		return strings.Repeat("\x00", 8192), true
++	case "/dev/urandom", "/dev/mtd0", "/dev/mtdblock5":
++		b := make([]byte, 8192)
++		rand.Read(b)
++		return string(b), true
++	case "/proc/uptime":
++		return fmt.Sprintf("%.2f %.2f\n", up+0.37, up*0.94), true
++	case "/proc/loadavg":
++		return "0.08 0.03 0.05 1/41 2517\n", true
++	case "/proc/stat":
++		return fmt.Sprintf("cpu  %d 0 %d %d 0 0 %d 0 0 0\nbtime %d\nprocesses 2517\n", int(up*1.2), int(up*3), int(up*94), int(up*1.8), time.Now().Unix()-int64(up)), true
++	case "/proc/self/status", "/proc/1/status":
++		if p == "/proc/1/status" {
++			return "Name:\tinit\nState:\tS (sleeping)\nTgid:\t1\nPid:\t1\nPPid:\t0\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nVmSize:\t    1428 kB\nThreads:\t1\n", true
++		}
++		return "Name:\tcat\nState:\tR (running)\nTgid:\t2517\nPid:\t2517\nPPid:\t2491\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nVmSize:\t    1428 kB\nThreads:\t1\n", true
++	case "/proc/1/cmdline":
++		return "/sbin/init\x00", true
++	case "/proc/self/cmdline":
++		return "cat\x00/proc/self/cmdline\x00", true
++	}
++	if d, b := path.Split(p); routerHas[b] && (d == "/bin/" || d == "/sbin/" || d == "/usr/bin/" || d == "/usr/sbin/") {
++		return routerBin, true
++	}
++	return "", false
++}
++
++func (r *router) canWrite(p string) string {
++	top := "/" + strings.SplitN(strings.TrimPrefix(p, "/"), "/", 2)[0]
++	switch {
++	case r.isDir(p):
++		return "Is a directory"
++	case routerDevs[p]:
++		return ""
++	case !r.isDir(path.Dir(p)):
++		return "nonexistent directory"
++	case top == "/proc" || top == "/sys":
++		return "Permission denied"
++	case top != "/tmp" && top != "/var" && top != "/dev":
++		return "Read-only file system"
++	}
++	return ""
++}
++
++func (r *router) write(p, data string) {
++	if routerDevs[p] {
++		return
++	}
++	size, f := 0, r.files[p]
++	for q, x := range r.files {
++		if q != p {
++			size += len(x.data)
++		}
++	}
++	if f == nil {
++		if len(r.files) >= routerFiles {
++			return
++		}
++		f = &rtFile{}
++		r.files[p] = f
++	}
++	f.data, f.mt = data[:max(0, min(len(data), routerDisk-size))], time.Now()
++}
++
++// names lists a directory.
++func (r *router) names(dir string) []string {
++	seen := map[string]bool{}
++	pre := strings.TrimSuffix(dir, "/") + "/"
++	add := func(p string) {
++		if rest := strings.TrimPrefix(p, pre); rest != p && rest != "" {
++			seen[strings.SplitN(rest, "/", 2)[0]] = true
++		}
++	}
++	for _, d := range routerDirs {
++		add(d)
++	}
++	for p := range routerFixed {
++		add(p)
++	}
++	for p := range routerDevs {
++		add(p)
++	}
++	for p := range r.dirs {
++		add(p)
++	}
++	for p := range r.files {
++		add(p)
++	}
++	switch dir {
++	case "/bin":
++		for _, a := range strings.Fields("ash cat chmod chown cp date dd df dmesg echo egrep false fgrep grep hostname kill ln login ls mkdir mknod mount mv netstat pidof ping ps pwd rm rmdir sed sh sleep touch true umount uname vi") {
++			seen[a] = true
++		}
++	case "/sbin":
++		for _, a := range strings.Fields("arping halt ifconfig init insmod klogd lsmod mdev poweroff reboot rmmod route syslogd udhcpc vconfig") {
++			seen[a] = true
++		}
++	case "/lib":
++		for _, a := range strings.Fields("ld-uClibc.so.0 libc.so.0 libcrypt.so.0 libgcc_s.so.1 libnvram.so libpthread.so.0 modules") {
++			seen[a] = true
++		}
++	case "/proc":
++		for _, p := range r.procs("") {
++			seen[strconv.Itoa(p.pid)] = true
++		}
++		for _, a := range []string{"uptime", "loadavg", "stat"} {
++			seen[a] = true
++		}
++	}
++	out := make([]string, 0, len(seen))
++	for n := range seen {
++		out = append(out, n)
++	}
++	sort.Strings(out)
++	return out
++}
++
++// ---------------- commands ----------------
++
++func (r *router) command(w []string, io *rtIO) int {
++	name, args := w[0], w[1:]
++	fail := func(msg string) int { io.err.WriteString(msg + "\n"); return 1 }
++	switch name { // built into the shell
++	case "enable", "system", "shell", "linuxshell", ":", "trap", "ulimit", "umask", "set", "alias", "wait", "exec", "nohup":
++		if (name == "exec" || name == "nohup") && len(args) > 0 {
++			return r.command(args, io)
++		}
++		return 0
++	case "exit", "logout":
++		r.exit = true
++		return 0
++	case "break", "continue":
++		r.brk = name[0]
++		return 0
++	case "cd":
++		d := "/root"
++		if len(args) > 0 {
++			d = args[0]
++		}
++		if d == "-" {
++			d = r.vars["OLDPWD"]
++		}
++		if !r.isDir(r.abs(d)) {
++			return fail("-sh: cd: can't cd to " + d)
++		}
++		r.vars["OLDPWD"] = r.cwd
++		r.cwd = r.abs(d)
++		r.vars["PWD"] = r.cwd
++		return 0
++	case "export", "readonly", "local":
++		for _, a := range args {
++			if k, v, ok := strings.Cut(a, "="); ok && isName(k) {
++				r.setVar(k, v)
++			}
++		}
++		return 0
++	case "unset":
++		for _, a := range args {
++			delete(r.vars, a)
++		}
++		return 0
++	case "eval":
++		r.script(strings.Join(args, " "), io)
++		return r.status
++	case "read":
++		l, more := readRouterLine(io.in)
++		if !more {
++			return 1
++		}
++		if len(args) > 0 && args[0] == "-r" {
++			args = args[1:]
++		}
++		for i, v := range args {
++			l = strings.Trim(l, " \t")
++			f := l
++			if i < len(args)-1 {
++				f, l, _ = strings.Cut(l, " ")
++			}
++			if isName(v) {
++				r.setVar(v, f)
++			}
++		}
++		return 0
++	case "type", "command":
++		if name == "command" && len(args) > 0 && args[0] != "-v" {
++			return r.command(args, io)
++		}
++		for _, a := range args {
++			if !strings.HasPrefix(a, "-") {
++				if !routerHas[a] {
++					return 127
++				}
++				io.out.WriteString(a + "\n")
++			}
++		}
++		return 0
++	case "help":
++		io.out.WriteString("Built-in commands:\n------------------\n\t. : [ [[ alias break cd chdir command continue echo eval exec exit\n\texport false getopts hash help history jobs kill let local printf\n\tpwd read readonly return set shift source test times trap true\n\ttype ulimit umask unalias unset wait\n\n")
++		return 0
++	case ".", "source":
++		if len(args) > 0 {
++			return r.shell(args, io)
++		}
++		return 0
++	}
++	base := path.Base(name)
++	if strings.Contains(name, "/") {
++		p := r.abs(name)
++		if r.isDir(p) {
++			io.err.WriteString("-sh: " + name + ": Permission denied\n")
++			return 126
++		}
++		if f := r.files[p]; f != nil {
++			switch {
++			case !f.exec:
++				io.err.WriteString("-sh: " + name + ": Permission denied\n")
++				return 126
++			case strings.HasPrefix(f.data, routerBin[:64]):
++				if base != "busybox" {
++					return r.applet(base, args, io)
++				}
++			case strings.HasPrefix(f.data, "\x7fELF") || strings.Contains(f.data, "\x00"):
++				return 0 // a program: it "runs", and prints nothing
++			default:
++				return r.shell(append([]string{name}, args...), io)
++			}
++		} else if _, ok := r.read(p); !ok || !(p == "/bin/busybox" || routerHas[base]) {
++			io.err.WriteString("-sh: " + name + ": not found\n")
++			return 127
++		}
++	}
++	if base == "busybox" {
++		if len(args) == 0 {
++			io.out.WriteString("BusyBox v1.24.1 (2019-11-07 09:31:22 CST) multi-call binary.\nBusyBox is copyrighted by many authors between 1998-2015.\nLicensed under GPLv2. See source distribution for detailed\ncopyright notices.\n\n" +
++				"Usage: busybox [function [arguments]...]\n   or: busybox --list\n   or: function [arguments]...\n\n\tBusyBox is a multi-call binary that combines many common Unix\n\tutilities into a single executable.  Most people will create a\n\tlink to busybox for each function they wish to use and BusyBox\n\twill act like whatever it was invoked as.\n\nCurrently defined functions:\n")
++			line := "\t"
++			for _, a := range strings.Fields(routerApplets) {
++				if len(line)+len(a) > 70 {
++					io.out.WriteString(line + "\n")
++					line = "\t"
++				}
++				line += a + ", "
++			}
++			io.out.WriteString(strings.TrimSuffix(line, ", ") + "\n\n")
++			return 0
++		}
++		if args[0] == "--list" {
++			io.out.WriteString(strings.ReplaceAll(routerApplets, " ", "\n") + "\n")
++			return 0
++		}
++		return r.applet(args[0], args[1:], io)
++	}
++	if !routerHas[base] {
++		io.err.WriteString("-sh: " + name + ": not found\n")
++		return 127
++	}
++	return r.applet(base, args, io)
++}
++
++func readRouterLine(in *strings.Reader) (string, bool) {
++	var b strings.Builder
++	for {
++		c, err := in.ReadByte()
++		if err != nil {
++			return b.String(), false
++		}
++		if c == '\n' {
++			return b.String(), true
++		}
++		b.WriteByte(c)
++	}
++}
++
++// shell runs `sh file` and `sh -c "…"`.
++func (r *router) shell(args []string, io *rtIO) int {
++	old := r.args
++	defer func() { r.args = old }()
++	switch {
++	case len(args) == 0:
++		if in := rest(io); in != "" {
++			r.script(in, io)
++			return r.status
++		}
++		return 0
++	case args[0] == "-c" && len(args) > 1:
++		r.args = args[2:]
++		r.sub(func() { r.script(args[1], io) })
++		return r.status
++	case strings.HasPrefix(args[0], "-"):
++		return 0
++	}
++	s, ok := r.read(args[0])
++	if !ok {
++		io.err.WriteString("sh: can't open '" + args[0] + "'\n")
++		return 2
++	}
++	if strings.Contains(s, "\x00") || s == routerBin {
++		io.err.WriteString(args[0] + ": line 1: syntax error: unexpected word (expecting \")\")\n")
++		return 2
++	}
++	r.args = args
++	r.sub(func() { r.script(s, io) })
++	return r.status
++}
++
++func rest(io *rtIO) string {
++	b := make([]byte, io.in.Len())
++	n, _ := io.in.Read(b)
++	return string(b[:n])
++}
++
++// input is what a filter works on: its files, or what is piped into it.
++func (r *router) input(cmd string, files []string, io *rtIO) (string, int) {
++	if len(files) == 0 {
++		return rest(io), 0
++	}
++	var b strings.Builder
++	code := 0
++	for _, f := range files {
++		if f == "-" {
++			b.WriteString(rest(io))
++			continue
++		}
++		s, ok := r.read(f)
++		switch {
++		case ok:
++			b.WriteString(s)
++		case r.isDir(r.abs(f)):
++			io.err.WriteString(cmd + ": read error: Is a directory\n")
++			code = 1
++		default:
++			io.err.WriteString(cmd + ": can't open '" + f + "': No such file or directory\n")
++			code = 1
++		}
++	}
++	return b.String(), code
++}
++
++// opts splits `-n 5 -c3 file` into options and files; withArg are the letters that take a value.
++func opts(args []string, withArg string) (map[byte]string, []string) {
++	o := map[byte]string{}
++	var files []string
++	for i := 0; i < len(args); i++ {
++		a := args[i]
++		if a == "--" {
++			return o, append(files, args[i+1:]...)
++		}
++		if len(a) < 2 || a[0] != '-' {
++			files = append(files, a)
++			continue
++		}
++		for j := 1; j < len(a); j++ {
++			if strings.IndexByte(withArg, a[j]) < 0 {
++				o[a[j]] = "1"
++				continue
++			}
++			if j+1 < len(a) {
++				o[a[j]] = a[j+1:]
++			} else if i+1 < len(args) {
++				i++
++				o[a[j]] = args[i]
++			}
++			break
++		}
++	}
++	return o, files
++}
++
++func textLines(s string) []string {
++	if s == "" {
++		return nil
++	}
++	return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
++}
++
++func routerNum(s string) int { // 12, 4k, 1M
++	mult := 1
++	if n := len(s); n > 0 {
++		switch s[n-1] {
++		case 'k', 'K':
++			mult, s = 1024, s[:n-1]
++		case 'm', 'M':
++			mult, s = 1<<20, s[:n-1]
++		}
++	}
++	n, _ := strconv.Atoi(s)
++	return max(0, min(n, 1<<24)) * mult
++}
++
++func (r *router) applet(name string, args []string, io *rtIO) int {
++	out := func(s string) int { io.out.WriteString(s); return 0 }
++	fail := func(s string) int { io.err.WriteString(s + "\n"); return 1 }
++	now := time.Now()
++	switch name {
++	case "sh", "ash":
++		return r.shell(args, io)
++	case "echo":
++		return out(runEcho(args))
++	case "printf":
++		if len(args) == 0 {
++			return fail("BusyBox v1.24.1 (2019-11-07 09:31:22 CST) multi-call binary.\n\nUsage: printf FORMAT [ARG]...")
++		}
++		return out(routerPrintf(args[0], args[1:]))
++	case "true", "clear", "crond", "syslogd", "klogd", "telnetd", "mdev", "init", "udhcpc", "udhcpd", "insmod", "rmmod", "umount", "chown", "ln", "mknod", "vconfig", "brctl", "arping", "login", "top", "vi", "tar", "ip":
++		return 0
++	case "false":
++		return 1
++	case "yes":
++		return out(strings.Repeat("y\n", 2000))
++	case "[", "[[", "test":
++		if name != "test" {
++			if len(args) == 0 || args[len(args)-1] != strings.Repeat("]", len(name)) {
++				io.err.WriteString("-sh: " + name + ": missing " + strings.Repeat("]", len(name)) + "\n")
++				return 2
++			}
++			args = args[:len(args)-1]
++		}
++		if r.test(args) {
++			return 0
++		}
++		return 1
++	case "uname":
++		o, _ := opts(args, "")
++		var f []string
++		for _, x := range []struct {
++			c byte
++			s string
++		}{{'s', "Linux"}, {'n', "router"}, {'r', routerKernel}, {'v', routerBuilt}, {'m', "mips"}, {'p', "unknown"}, {'o', "GNU/Linux"}} {
++			if o[x.c] != "" || o['a'] != "" && x.c != 'p' || len(o) == 0 && x.c == 's' {
++				f = append(f, x.s)
++			}
++		}
++		return out(strings.Join(f, " ") + "\n")
++	case "id":
++		if len(args) > 0 && args[0] == "-u" {
++			return out("0\n")
++		}
++		return out("uid=0(root) gid=0(root)\n")
++	case "whoami":
++		return out("root\n")
++	case "hostname":
++		return out("router\n")
++	case "pwd":
++		return out(r.cwd + "\n")
++	case "date":
++		if len(args) > 0 && args[0] == "+%s" {
++			return out(strconv.FormatInt(now.Unix(), 10) + "\n")
++		}
++		return out(now.UTC().Format("Mon Jan _2 15:04:05 UTC 2006") + "\n")
++	case "uptime":
++		m := int(routerUp().Minutes())
++		up := fmt.Sprintf("%d days, %2d:%02d", m/1440, m/60%24, m%60)
++		if m < 1440 {
++			up = fmt.Sprintf("%2d:%02d", m/60, m%60)
++		}
++		return out(" " + now.UTC().Format("15:04:05") + " up " + up + ",  load average: 0.08, 0.03, 0.05\n")
++	case "free":
++		return out("             total         used         free       shared      buffers\nMem:         61204        47312        13892            0         3640\n-/+ buffers:              43672        17532\nSwap:            0            0            0\n")
++	case "ps":
++		b := "  PID USER       VSZ STAT COMMAND\n"
++		for _, p := range r.procs(strings.TrimSpace("ps " + strings.Join(args, " "))) {
++			b += fmt.Sprintf("%5d root      %4d %-4s %s\n", p.pid, p.vsz, p.stat, p.cmd)
++		}
++		return out(b)
++	case "pidof":
++		for _, p := range r.procs("") {
++			if len(args) > 0 && path.Base(strings.Fields(strings.TrimPrefix(p.cmd, "-"))[0]) == args[0] {
++				return out(strconv.Itoa(p.pid) + "\n")
++			}
++		}
++		return 1
++	case "kill", "killall":
++		_, who := opts(args, "")
++		for _, w := range who {
++			found := false
++			for _, p := range r.procs("") {
++				found = found || strconv.Itoa(p.pid) == w || name == "killall" && path.Base(strings.Fields(p.cmd)[0]) == w
++			}
++			if !found && name == "kill" {
++				return fail("-sh: can't kill pid " + w + ": No such process")
++			} else if !found {
++				return fail("killall: " + w + ": no process killed")
++			}
++		}
++		return 0
++	case "reboot", "halt", "poweroff":
++		r.exit = true
++		return 0
++	case "sleep":
++		n := 0.0
++		if len(args) > 0 {
++			n, _ = strconv.ParseFloat(strings.TrimRight(args[0], "smhd"), 64)
++		}
++		d := time.Duration(min(max(n, 0), 10) * float64(time.Second))
++		time.Sleep(max(0, min(d, time.Until(r.end))))
++		return 0
++	case "mount":
++		b := ""
++		for _, l := range textLines(routerFixed["/proc/mounts"]) {
++			f := strings.Fields(l)
++			b += f[0] + " on " + f[1] + " type " + f[2] + " (" + f[3] + ")\n"
++		}
++		if len(args) > 1 {
++			return 0 // `mount -o remount,rw /` says nothing and changes nothing
++		}
++		return out(b)
++	case "df":
++		return out("Filesystem           1K-blocks      Used Available Use% Mounted on\n/dev/root                 5312      5312         0 100% /\ntmpfs                    30600         8     30592   0% /dev\ntmpfs                    30600        24     30576   0% /tmp\ntmpfs                    30600       112     30488   0% /var\n")
++	case "du":
++		return out("24\t.\n")
++	case "ifconfig":
++		m := routerMAC
++		b := "br0       Link encap:Ethernet  HWaddr " + m + "  \n          inet addr:192.168.1.1  Bcast:192.168.1.255  Mask:255.255.255.0\n          UP BROADCAST RUNNING MULTICAST  MTU:1500  Metric:1\n          RX packets:1019322 errors:0 dropped:0 overruns:0 frame:0\n          TX packets:1711880 errors:0 dropped:0 overruns:0 carrier:0\n          collisions:0 txqueuelen:0 \n          RX bytes:188204116 (179.4 MiB)  TX bytes:874420919 (833.9 MiB)\n\n" +
++			"eth2      Link encap:Ethernet  HWaddr " + m + "  \n          UP BROADCAST RUNNING MULTICAST  MTU:1500  Metric:1\n          RX packets:1840233 errors:0 dropped:12 overruns:0 frame:0\n          TX packets:1102945 errors:0 dropped:0 overruns:0 carrier:0\n          collisions:0 txqueuelen:1000 \n          RX bytes:912734408 (870.4 MiB)  TX bytes:201883412 (192.5 MiB)\n          Interrupt:5 \n\n" +
++			"lo        Link encap:Local Loopback  \n          inet addr:127.0.0.1  Mask:255.0.0.0\n          UP LOOPBACK RUNNING  MTU:65536  Metric:1\n          RX packets:612 errors:0 dropped:0 overruns:0 frame:0\n          TX packets:612 errors:0 dropped:0 overruns:0 carrier:0\n          collisions:0 txqueuelen:0 \n          RX bytes:48210 (47.0 KiB)  TX bytes:48210 (47.0 KiB)\n\n"
++		return out(b)
++	case "route":
++		return out("Kernel IP routing table\nDestination     Gateway         Genmask         Flags Metric Ref    Use Iface\n192.168.1.0     0.0.0.0         255.255.255.0   U     0      0        0 br0\n")
++	case "netstat":
++		return out("Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State       \ntcp        0      0 0.0.0.0:80              0.0.0.0:*               LISTEN      \ntcp        0      0 0.0.0.0:53              0.0.0.0:*               LISTEN      \ntcp        0      0 0.0.0.0:23              0.0.0.0:*               LISTEN      \nudp        0      0 0.0.0.0:53              0.0.0.0:*                           \nudp        0      0 0.0.0.0:67              0.0.0.0:*                           \n")
++	case "lsmod":
++		return out("Module                  Size  Used by    Tainted: P  \nmt7620_ap            1180452  1 \n")
++	case "dmesg":
++		return out("Linux version " + routerKernel + " (root@buildhost) (gcc version 4.6.3 (Buildroot 2012.11.1) ) " + routerBuilt + "\n\nThe CPU feqenuce set to 580 MHz\n\nMIPS CPU sleep mode enabled.\nCPU revision is: 00019650 (MIPS 24KEc)\nSoftware DMA cache coherency\nDetermined physical RAM map:\n memory: 04000000 @ 00000000 (usable)\nKernel command line: " + routerFixed["/proc/cmdline"])
++	case "passwd":
++		return fail("passwd: /etc/passwd: Read-only file system")
++	case "nslookup", "ping", "traceroute", "wget", "tftp":
++		h := "host"
++		if _, f := opts(args, "cwTPOl"); len(f) > 0 {
++			h = f[len(f)-1]
++		}
++		if m := reURLin.FindStringSubmatch(h); m != nil {
++			h = m[1]
++		}
++		time.Sleep(min(3*time.Second, max(0, time.Until(r.end))))
++		if name == "wget" {
++			return fail("wget: can't connect to remote host (" + h + "): Connection timed out")
++		}
++		if name == "tftp" {
++			return fail("tftp: timeout")
++		}
++		return fail(name + ": bad address '" + h + "'")
++	case "env":
++		var ks []string
++		for k := range r.vars {
++			if k != "IFS" && strings.ToUpper(k) == k {
++				ks = append(ks, k+"="+r.vars[k]+"\n")
++			}
++		}
++		sort.Strings(ks)
++		return out(strings.Join(ks, ""))
++	case "basename":
++		if len(args) == 0 {
++			return 1
++		}
++		b := path.Base(args[0])
++		if len(args) > 1 {
++			b = strings.TrimSuffix(b, args[1])
++		}
++		return out(b + "\n")
++	case "dirname":
++		if len(args) == 0 {
++			return 1
++		}
++		return out(path.Dir(args[0]) + "\n")
++	case "which":
++		code := 1
++		for _, a := range args {
++			if a == "busybox" || routerHas[a] {
++				out("/bin/" + a + "\n")
++				code = 0
++			}
++		}
++		return code
++	case "expr":
++		if len(args) == 3 && args[1] != "=" {
++			return out(strconv.FormatInt(r.sum(strings.Join(args, " ")), 10) + "\n")
++		}
++		return out("0\n")
++	case "seq":
++		from, to := 1, 0
++		if len(args) == 1 {
++			to, _ = strconv.Atoi(args[0])
++		} else if len(args) > 1 {
++			from, _ = strconv.Atoi(args[0])
++			to, _ = strconv.Atoi(args[len(args)-1])
++		}
++		for i := from; i <= to && i-from < 5000; i++ {
++			out(strconv.Itoa(i) + "\n")
++		}
++		return 0
++	case "ls":
++		return r.ls(args, io)
++	case "rm", "rmdir":
++		o, files := opts(args, "")
++		code := 0
++		for _, f := range files {
++			p := r.abs(f)
++			hit := r.files[p] != nil || r.dirs[p]
++			if r.dirs[p] && (o['r'] != "" || o['R'] != "" || name == "rmdir") {
++				for q := range r.files {
++					if strings.HasPrefix(q, p+"/") {
++						delete(r.files, q)
++					}
++				}
++			} else if r.dirs[p] {
++				code = fail("rm: '" + f + "' is a directory")
++				continue
++			}
++			delete(r.files, p)
++			delete(r.dirs, p)
++			if _, fixed := r.read(f); !hit && (fixed || r.isDir(p)) {
++				code = fail(name + ": can't remove '" + f + "': Read-only file system")
++			} else if !hit && o['f'] == "" {
++				code = fail(name + ": can't remove '" + f + "': No such file or directory")
++			}
++		}
++		return code
++	case "mkdir":
++		o, files := opts(args, "m")
++		for _, f := range files {
++			p := r.abs(f)
++			if r.isDir(p) {
++				if o['p'] == "" {
++					return fail("mkdir: can't create directory '" + f + "': File exists")
++				}
++				continue
++			}
++			if o['p'] != "" {
++				for d := path.Dir(p); !r.isDir(d) && len(r.dirs) < routerFiles; d = path.Dir(d) {
++					if r.canWrite(d) == "Read-only file system" {
++						break
++					}
++					r.dirs[d] = true
++				}
++			}
++			msg := r.canWrite(p)
++			if msg == "nonexistent directory" {
++				msg = "No such file or directory"
++			}
++			if msg != "" {
++				return fail("mkdir: can't create directory '" + f + "': " + msg)
++			}
++			if len(r.dirs) < routerFiles {
++				r.dirs[p] = true
++			}
++		}
++		return 0
++	case "touch":
++		_, files := opts(args, "")
++		for _, f := range files {
++			if msg := r.canWrite(r.abs(f)); msg != "" {
++				return fail("touch: " + f + ": " + msg)
++			}
++			if r.files[r.abs(f)] == nil {
++				r.write(r.abs(f), "")
++			}
++		}
++		return 0
++	case "chmod":
++		_, files := opts(args, "")
++		if len(files) == 0 {
++			return 1
++		}
++		mode := files[0]
++		for _, f := range files[1:] {
++			if x := r.files[r.abs(f)]; x != nil {
++				x.exec = strings.Contains(mode, "x") && !strings.Contains(mode, "-") || strings.ContainsAny(mode, "1357")
++			} else if _, ok := r.read(f); !ok && !r.isDir(r.abs(f)) {
++				return fail("chmod: " + f + ": No such file or directory")
++			}
++		}
++		return 0
++	case "cp", "mv":
++		_, files := opts(args, "")
++		if len(files) < 2 {
++			return 1
++		}
++		to := files[len(files)-1]
++		for _, f := range files[:len(files)-1] {
++			s, ok := r.read(f)
++			if !ok {
++				verb := "stat"
++				if name == "mv" {
++					verb = "rename"
++				}
++				return fail(name + ": can't " + verb + " '" + f + "': No such file or directory")
++			}
++			p := r.abs(to)
++			if r.isDir(p) {
++				p = path.Join(p, path.Base(f))
++			}
++			if msg := r.canWrite(p); msg != "" {
++				return fail(name + ": can't create '" + to + "': " + msg)
++			}
++			old := r.files[r.abs(f)]
++			r.write(p, s)
++			if x := r.files[p]; x != nil {
++				x.exec = old == nil || old.exec
++			}
++			if name == "mv" && p != r.abs(f) {
++				delete(r.files, r.abs(f))
++			}
++		}
++		return 0
++	case "find":
++		dir := "/"
++		if len(args) > 0 && args[0][0] != '-' {
++			dir = args[0]
++		}
++		if !r.isDir(r.abs(dir)) {
++			return fail("find: " + dir + ": No such file or directory")
++		}
++		pat := "*"
++		for i, a := range args {
++			if a == "-name" && i+1 < len(args) {
++				pat = args[i+1]
++			}
++		}
++		var walk func(show, p string, depth int)
++		walk = func(show, p string, depth int) {
++			if m, _ := path.Match(pat, path.Base(show)); m {
++				out(show + "\n")
++			}
++			if r.isDir(p) && depth < 6 && !r.over(io) {
++				for _, n := range r.names(p) {
++					walk(strings.TrimSuffix(show, "/")+"/"+n, path.Join(p, n), depth+1)
++				}
++			}
++		}
++		walk(dir, r.abs(dir), 0)
++		return 0
++	case "xargs":
++		if len(args) == 0 {
++			args = []string{"echo"}
++		}
++		f := strings.Fields(rest(io))
++		if len(f) == 0 {
++			return 0
++		}
++		return r.command(append(append([]string{}, args...), f...), io)
++	case "dd":
++		kv := map[string]string{"bs": "512", "skip": "0"}
++		for _, a := range args {
++			if k, v, ok := strings.Cut(a, "="); ok {
++				kv[k] = v
++			}
++		}
++		in := ""
++		if f := kv["if"]; f == "" {
++			in = rest(io)
++		} else if s, ok := r.read(f); ok {
++			in = s
++		} else {
++			return fail("dd: can't open '" + f + "': No such file or directory")
++		}
++		bs := max(1, routerNum(kv["bs"]))
++		in = in[min(len(in), bs*min(routerNum(kv["skip"]), 1<<20)):]
++		if c, ok := kv["count"]; ok {
++			in = in[:min(len(in), bs*min(routerNum(c), 1<<20))]
++		}
++		if f := kv["of"]; f != "" {
++			if msg := r.canWrite(r.abs(f)); msg != "" {
++				return fail("dd: can't open '" + f + "': " + msg)
++			}
++			r.write(r.abs(f), in)
++		} else {
++			out(in)
++		}
++		part := 0
++		if len(in)%bs > 0 {
++			part = 1
++		}
++		fmt.Fprintf(io.err, "%d+%d records in\n%d+%d records out\n", len(in)/bs, part, len(in)/bs, part)
++		return 0
++	}
++	return r.filter(name, args, io)
++}
++
++// filter runs the applets that work on text.
++func (r *router) filter(name string, args []string, io *rtIO) int {
++	put := func(ls []string) {
++		for _, l := range ls {
++			io.out.WriteString(l + "\n")
++		}
++	}
++	switch name {
++	case "cat":
++		_, files := opts(args, "")
++		s, code := r.input(name, files, io)
++		io.out.WriteString(s)
++		return code
++	case "head", "tail":
++		if len(args) > 0 && len(args[0]) > 1 && args[0][0] == '-' && args[0][1] >= '0' && args[0][1] <= '9' {
++			args = append([]string{"-n", args[0][1:]}, args[1:]...)
++		}
++		o, files := opts(args, "nc")
++		s, code := r.input(name, files, io)
++		if c := o['c']; c != "" {
++			n := min(len(s), routerNum(c))
++			if name == "head" {
++				io.out.WriteString(s[:n])
++			} else {
++				io.out.WriteString(s[len(s)-n:])
++			}
++			return code
++		}
++		n := 10
++		if o['n'] != "" {
++			n = routerNum(strings.TrimPrefix(o['n'], "+"))
++		}
++		ls := strings.SplitAfter(s, "\n")
++		if len(ls) > 0 && ls[len(ls)-1] == "" {
++			ls = ls[:len(ls)-1]
++		}
++		n = min(n, len(ls))
++		if name == "head" {
++			ls = ls[:n]
++		} else {
++			ls = ls[len(ls)-n:]
++		}
++		io.out.WriteString(strings.Join(ls, ""))
++		return code
++	case "grep", "egrep", "fgrep":
++		o, files := opts(args, "emA")
++		pat := o['e']
++		if pat == "" {
++			if len(files) == 0 {
++				return 2
++			}
++			pat, files = files[0], files[1:]
++		}
++		if name == "fgrep" || o['F'] != "" {
++			pat = regexp.QuoteMeta(pat)
++		} else if name == "grep" && o['E'] == "" { // the operators of a basic pattern are the escaped ones
++			pat = strings.NewReplacer(`\|`, "|", `\(`, "(", `\)`, ")", `\+`, "+", `\?`, "?", "|", `\|`, "(", `\(`, ")", `\)`, "+", `\+`, "?", `\?`, "{", `\{`, "}", `\}`).Replace(pat)
++		}
++		if o['w'] != "" {
++			pat = `\b(?:` + pat + `)\b`
++		}
++		if o['i'] != "" {
++			pat = "(?i)" + pat
++		}
++		re, err := regexp.Compile(pat)
++		if err != nil {
++			io.err.WriteString("grep: bad regex '" + pat + "'\n")
++			return 2
++		}
++		s, code := r.input(name, files, io)
++		var hit []string
++		for _, l := range textLines(s) {
++			if re.MatchString(l) != (o['v'] != "") {
++				if o['o'] != "" {
++					hit = append(hit, re.FindAllString(l, -1)...)
++				} else {
++					hit = append(hit, l)
++				}
++			}
++		}
++		switch {
++		case o['q'] != "":
++		case o['c'] != "":
++			put([]string{strconv.Itoa(len(hit))})
++		default:
++			put(hit)
++		}
++		if code == 0 && len(hit) == 0 {
++			code = 1
++		}
++		return code
++	case "wc":
++		o, files := opts(args, "")
++		s, code := r.input(name, files, io)
++		n := []struct {
++			c byte
++			n int
++		}{{'l', strings.Count(s, "\n")}, {'w', len(strings.Fields(s))}, {'c', len(s)}}
++		var f []string
++		for _, x := range n {
++			if o[x.c] != "" {
++				f = append(f, strconv.Itoa(x.n))
++			} else if len(o) == 0 {
++				f = append(f, fmt.Sprintf("%9d", x.n))
++			}
++		}
++		io.out.WriteString(strings.Join(append(f, files...), " ") + "\n")
++		return code
++	case "sort", "uniq":
++		o, files := opts(args, "kt")
++		s, code := r.input(name, files, io)
++		ls := textLines(s)
++		if name == "sort" {
++			sort.SliceStable(ls, func(i, j int) bool {
++				if o['n'] != "" {
++					return routerNum(strings.TrimSpace(ls[i])) < routerNum(strings.TrimSpace(ls[j]))
++				}
++				return ls[i] < ls[j]
++			})
++			if o['r'] != "" {
++				for i, j := 0, len(ls)-1; i < j; i, j = i+1, j-1 {
++					ls[i], ls[j] = ls[j], ls[i]
++				}
++			}
++		}
++		if name == "uniq" || o['u'] != "" {
++			var u []string
++			var n []int
++			for _, l := range ls {
++				if len(u) == 0 || u[len(u)-1] != l {
++					u, n = append(u, l), append(n, 0)
++				}
++				n[len(n)-1]++
++			}
++			if name == "uniq" && o['c'] != "" {
++				for i := range u {
++					u[i] = fmt.Sprintf("%7d %s", n[i], u[i])
++				}
++			}
++			ls = u
++		}
++		put(ls)
++		return code
++	case "cut":
++		o, files := opts(args, "dfcb")
++		s, code := r.input(name, files, io)
++		sep := o['d']
++		if sep == "" {
++			sep = "\t"
++		}
++		spec := o['f'] + o['c'] + o['b']
++		var ls []string
++		for _, l := range textLines(s) {
++			var f []string
++			if o['f'] != "" {
++				if !strings.Contains(l, sep) {
++					ls = append(ls, l)
++					continue
++				}
++				f = strings.Split(l, sep)
++			} else {
++				f, sep = strings.Split(l, ""), ""
++			}
++			var keep []string
++			for i, x := range f {
++				if inRanges(spec, i+1) {
++					keep = append(keep, x)
++				}
++			}
++			ls = append(ls, strings.Join(keep, sep))
++		}
++		put(ls)
++		return code
++	case "tr":
++		o, sets := opts(args, "")
++		if len(sets) == 0 {
++			return 1
++		}
++		a, b := trSet(sets[0]), ""
++		if len(sets) > 1 {
++			b = trSet(sets[1])
++		}
++		var w strings.Builder
++		s := rest(io)
++		for i := 0; i < len(s); i++ {
++			k := strings.IndexByte(a, s[i])
++			switch {
++			case o['d'] != "" && (k >= 0) != (o['c'] != ""):
++			case k >= 0 && b != "" && o['d'] == "":
++				w.WriteByte(b[min(k, len(b)-1)])
++			default:
++				w.WriteByte(s[i])
++			}
++		}
++		io.out.WriteString(w.String())
++		return 0
++	case "awk":
++		_, files := opts(args, "Fv")
++		o, _ := opts(args, "Fv")
++		if len(files) == 0 {
++			return 1
++		}
++		s, code := r.input(name, files[1:], io)
++		m := regexp.MustCompile(`^\s*(?:/([^/]*)/)?\s*\{\s*print\s*(.*?)\s*;?\s*\}\s*$`).FindStringSubmatch(files[0])
++		if m == nil {
++			return code
++		}
++		re, err := regexp.Compile(m[1])
++		if err != nil {
++			return 1
++		}
++		for _, l := range textLines(s) {
++			if !re.MatchString(l) {
++				continue
++			}
++			f := strings.Fields(l)
++			if o['F'] != "" {
++				f = strings.Split(l, o['F'])
++			}
++			var parts []string
++			for _, e := range strings.Split(m[2], ",") {
++				t := ""
++				for _, x := range regexp.MustCompile(`"[^"]*"|\$NF|\$\d+|NF`).FindAllString(e, -1) {
++					switch {
++					case x[0] == '"':
++						t += x[1 : len(x)-1]
++					case x == "NF":
++						t += strconv.Itoa(len(f))
++					case x == "$NF" && len(f) > 0:
++						t += f[len(f)-1]
++					case x == "$0":
++						t += l
++					default:
++						if n, _ := strconv.Atoi(x[1:]); n > 0 && n <= len(f) {
++							t += f[n-1]
++						}
++					}
++				}
++				if e == "" {
++					t = l
++				}
++				parts = append(parts, t)
++			}
++			io.out.WriteString(strings.Join(parts, " ") + "\n")
++		}
++		return code
++	case "sed":
++		o, files := opts(args, "e")
++		prog := o['e']
++		if prog == "" {
++			if len(files) == 0 {
++				return 1
++			}
++			prog, files = files[0], files[1:]
++		}
++		s, code := r.input(name, files, io)
++		if len(prog) > 3 && prog[0] == 's' {
++			if f := strings.Split(prog[2:], prog[1:2]); len(f) >= 3 {
++				if re, err := regexp.Compile(f[0]); err == nil {
++					var ls []string
++					for _, l := range textLines(s) {
++						n := 0
++						ls = append(ls, re.ReplaceAllStringFunc(l, func(x string) string {
++							if n++; n > 1 && !strings.Contains(f[2], "g") {
++								return x
++							}
++							return f[1]
++						}))
++					}
++					put(ls)
++					return code
++				}
++			}
++		}
++		if n, err := strconv.Atoi(strings.TrimSuffix(prog, "p")); err == nil && o['n'] != "" {
++			if ls := textLines(s); n >= 1 && n <= len(ls) {
++				put(ls[n-1 : n])
++			}
++			return code
++		}
++		io.out.WriteString(s)
++		return code
++	case "md5sum":
++		_, files := opts(args, "")
++		if len(files) == 0 {
++			io.out.WriteString(fmt.Sprintf("%x  -\n", md5.Sum([]byte(rest(io)))))
++			return 0
++		}
++		code := 0
++		for _, f := range files {
++			s, c := r.input(name, []string{f}, io)
++			if code |= c; c == 0 {
++				io.out.WriteString(fmt.Sprintf("%x  %s\n", md5.Sum([]byte(s)), f))
++			}
++		}
++		return code
++	case "od", "hexdump":
++		o, files := opts(args, "AtNjen")
++		s, code := r.input(name, files, io)
++		if n := o['N'] + o['n']; n != "" {
++			s = s[:min(len(s), routerNum(n))]
++		}
++		if o['e'] != "" { // one byte at a time, whatever the format says
++			for i := 0; i < len(s); i++ {
++				sep := ""
++				if strings.Contains(o['e'], "x ") {
++					sep = " "
++				}
++				fmt.Fprintf(io.out, "%02x%s", s[i], sep)
++			}
++			return code
++		}
++		addr, one := "%07o", o['t'] == "x1" || o['b'] != ""
++		if name == "hexdump" {
++			addr, one = "%07x", o['C'] != ""
++			if o['C'] != "" {
++				addr = "%08x"
++			}
++		}
++		if o['A'] == "n" {
++			addr = ""
++		}
++		dec := o['t'] == "u1" || o['t'] == "d1"
++		at := func(i int) string {
++			if addr == "" {
++				return ""
++			}
++			return fmt.Sprintf(addr, i)
++		}
++		for i := 0; i < len(s); i += 16 {
++			row := s[i:min(len(s), i+16)]
++			b := at(i)
++			if name == "hexdump" && one {
++				b += " "
++			}
++			for j := 0; j < len(row); j++ {
++				if dec {
++					b += fmt.Sprintf(" %3d", row[j])
++				} else if one {
++					b += fmt.Sprintf(" %02x", row[j])
++					if name == "hexdump" && j == 7 {
++						b += " "
++					}
++				} else if j%2 == 0 {
++					v := int(row[j])
++					if j+1 < len(row) {
++						v |= int(row[j+1]) << 8
++					}
++					if name == "od" && o['t'] != "x2" && o['x'] == "" {
++						b += fmt.Sprintf(" %06o", v)
++					} else {
++						b += fmt.Sprintf(" %04x", v)
++					}
++				}
++			}
++			if name == "hexdump" && one {
++				b = fmt.Sprintf("%-60s|", b)
++				for j := 0; j < len(row); j++ {
++					if row[j] < 32 || row[j] > 126 {
++						b += "."
++					} else {
++						b += row[j : j+1]
++					}
++				}
++				b += "|"
++			}
++			io.out.WriteString(b + "\n")
++		}
++		if addr != "" && s != "" {
++			io.out.WriteString(at(len(s)) + "\n")
++		}
++		return code
++	}
++	io.err.WriteString(name + ": applet not found\n")
++	return 127
++}
++
++func inRanges(spec string, n int) bool {
++	for _, p := range strings.Split(spec, ",") {
++		a, b, dash := strings.Cut(p, "-")
++		lo, _ := strconv.Atoi(a)
++		hi, _ := strconv.Atoi(b)
++		if !dash {
++			hi = lo
++		} else if b == "" {
++			hi = 1 << 30
++		}
++		if n >= lo && n <= hi {
++			return true
++		}
++	}
++	return false
++}
++
++func trSet(s string) string {
++	s = strings.NewReplacer("[:upper:]", "A-Z", "[:lower:]", "a-z", "[:digit:]", "0-9", "[:space:]", " \t\r\n", "[:alnum:]", "0-9A-Za-z").Replace(s)
++	s, _ = unescape(s)
++	var b strings.Builder
++	for i := 0; i < len(s); i++ {
++		if i+2 < len(s) && s[i+1] == '-' && s[i+2] > s[i] {
++			for c := int(s[i]); c <= int(s[i+2]); c++ {
++				b.WriteByte(byte(c))
++			}
++			i += 2
++			continue
++		}
++		b.WriteByte(s[i])
++	}
++	return b.String()
++}
++
++func routerPrintf(f string, args []string) string {
++	f = regexp.MustCompile(`\\([1-3]?[0-7]{1,2})`).ReplaceAllString(f, `\0$1`)
++	f, _ = unescape(f)
++	verb := regexp.MustCompile(`%[-0-9.]*[a-zA-Z%]`)
++	var b strings.Builder
++	for {
++		used := 0
++		b.WriteString(verb.ReplaceAllStringFunc(f, func(v string) string {
++			c := v[len(v)-1]
++			if c == '%' {
++				return "%"
++			}
++			a := ""
++			if used < len(args) {
++				a = args[used]
++			}
++			used++
++			if w, _ := strconv.Atoi(strings.Trim(v[1:len(v)-1], "-.")); w > 200 {
++				return a
++			}
++			if c == 'd' || c == 'i' || c == 'u' || c == 'x' || c == 'X' || c == 'o' {
++				n, _ := strconv.ParseInt(a, 0, 64)
++				if c == 'i' || c == 'u' {
++					c = 'd'
++				}
++				return fmt.Sprintf(v[:len(v)-1]+string(c), n)
++			}
++			return fmt.Sprintf(v[:len(v)-1]+"s", a)
++		}))
++		if used == 0 || used >= len(args) || b.Len() > routerOut {
++			return b.String()
++		}
++		args = args[used:]
++	}
++}
++
++func (r *router) test(a []string) bool {
++	if len(a) > 0 && a[0] == "!" {
++		return !r.test(a[1:])
++	}
++	for i, x := range a {
++		if i > 0 && x == "-o" {
++			return r.test(a[:i]) || r.test(a[i+1:])
++		}
++	}
++	for i, x := range a {
++		if i > 0 && x == "-a" {
++			return r.test(a[:i]) && r.test(a[i+1:])
++		}
++	}
++	switch len(a) {
++	case 1:
++		return a[0] != ""
++	case 2:
++		p := r.abs(a[1])
++		s, file := r.read(a[1])
++		switch a[0] {
++		case "-z":
++			return a[1] == ""
++		case "-n":
++			return a[1] != ""
++		case "-d":
++			return r.isDir(p)
++		case "-f":
++			return file && !routerDevs[p]
++		case "-e", "-r":
++			return file || r.isDir(p)
++		case "-s":
++			return s != "" || r.isDir(p)
++		case "-w":
++			m := r.canWrite(p)
++			return (file || r.isDir(p)) && (m == "" || p == "/tmp" || p == "/var" || p == "/dev")
++		case "-x":
++			f := r.files[p]
++			return r.isDir(p) || f != nil && f.exec || f == nil && s == routerBin
++		}
++	case 3:
++		x, e1 := strconv.Atoi(a[0])
++		y, e2 := strconv.Atoi(a[2])
++		num := e1 == nil && e2 == nil
++		switch a[1] {
++		case "=", "==":
++			return a[0] == a[2]
++		case "!=":
++			return a[0] != a[2]
++		case "-eq":
++			return num && x == y
++		case "-ne":
++			return num && x != y
++		case "-lt":
++			return num && x < y
++		case "-le":
++			return num && x <= y
++		case "-gt":
++			return num && x > y
++		case "-ge":
++			return num && x >= y
++		}
++	}
++	return false
++}
++
++func (r *router) ls(args []string, io *rtIO) int {
++	o, paths := opts(args, "")
++	if len(paths) == 0 {
++		paths = []string{"."}
++	}
++	code := 0
++	boot := time.Now().Add(-routerUp())
++	row := func(p, show string) string {
++		if o['l'] == "" {
++			return show
++		}
++		mode, size, mt := "-rw-r--r--", 0, boot
++		if f := r.files[p]; f != nil {
++			size, mt = len(f.data), f.mt
++			if f.exec {
++				mode = "-rwxrwxrwx"
++			}
++		} else if r.isDir(p) {
++			mode = "drwxr-xr-x"
++		} else if routerDevs[p] {
++			mode = "crw-rw-rw-"
++		} else if s, ok := r.read(p); ok && s == routerBin && p != "/bin/busybox" {
++			mode, size, show = "lrwxrwxrwx", 7, show+" -> busybox"
++		} else if ok {
++			size = len(s)
++			if s == routerBin {
++				mode, size = "-rwxr-xr-x", routerBinSize
++			}
++			if strings.HasPrefix(p, "/proc/") {
++				size = 0
++			}
++		}
++		return fmt.Sprintf("%s    1 root     root     %9d %s %s", mode, size, mt.UTC().Format("Jan _2 15:04"), show)
++	}
++	for i, a := range paths {
++		p := r.abs(a)
++		if !r.isDir(p) || o['d'] != "" {
++			if _, ok := r.read(a); !ok && !r.isDir(p) {
++				io.err.WriteString("ls: " + a + ": No such file or directory\n")
++				code = 1
++				continue
++			}
++			io.out.WriteString(row(p, a) + "\n")
++			continue
++		}
++		if len(paths) > 1 {
++			if i > 0 {
++				io.out.WriteString("\n")
++			}
++			io.out.WriteString(a + ":\n")
++		}
++		var rows []string
++		if o['a'] != "" {
++			rows = append(rows, row(p, "."), row(path.Dir(p), ".."))
++		}
++		for _, n := range r.names(p) {
++			if n[0] != '.' || o['a'] != "" || o['A'] != "" {
++				rows = append(rows, row(path.Join(p, n), n))
++			}
++		}
++		if o['l'] != "" || o['1'] != "" || !io.tty {
++			for _, x := range rows {
++				io.out.WriteString(x + "\n")
++			}
++			continue
++		}
++		wide := 0
++		for _, x := range rows {
++			wide = max(wide, len(x)+2)
++		}
++		if wide == 0 {
++			continue
++		}
++		cols := max(1, 80/wide)
++		h := (len(rows) + cols - 1) / cols
++		for y := 0; y < h; y++ {
++			l := ""
++			for k := y; k < len(rows); k += h {
++				l += fmt.Sprintf("%-*s", wide, rows[k])
++			}
++			io.out.WriteString(strings.TrimRight(l, " ") + "\n")
++		}
++	}
++	return code
++}
+diff --git a/internal/protocols/strategies/TELNET/router_sh.go b/internal/protocols/strategies/TELNET/router_sh.go
+new file mode 100644
+index 0000000..33da228
+--- /dev/null
++++ b/internal/protocols/strategies/TELNET/router_sh.go
+@@ -0,0 +1,992 @@
++package TELNET
++
++// ATLAS//ICE: the shell of the fake router: a small BusyBox ash. It reads
++// lists, pipes, redirections, quotes, variables, $(…), if, for, while and
++// case. Nothing it runs is real: the applets in router.go print text and
++// change files that live in this session's memory. Every loop, output and file
++// has a cap.
++
++import (
++	"bytes"
++	"errors"
++	"path"
++	"sort"
++	"strconv"
++	"strings"
++	"time"
++)
++
++const (
++	routerOut   = 64 << 10 // output of one line
++	routerDisk  = 256 << 10
++	routerFiles = 200
++	routerSteps = 3000 // commands one line may run
++	routerDepth = 25   // nesting of $(…), sh -c, ( )
++	routerVar   = 8 << 10
++)
++
++var routerTime = 15 * time.Second // longest a line may take
++
++// ---------------- reading ----------------
++
++type shTok struct {
++	op  bool
++	s   string
++	fd  int // of a redirection
++	gap bool
++}
++
++var errQuote = errors.New("syntax error: unterminated quoted string")
++
++// skipSub returns the index after the parenthesis closing the one at s[i].
++func skipSub(s string, i int) int {
++	depth := 0
++	var q byte
++	for ; i < len(s); i++ {
++		c := s[i]
++		switch {
++		case c == '\\' && q != '\'':
++			i++
++		case q != 0:
++			if c == q {
++				q = 0
++			}
++		case c == '\'' || c == '"':
++			q = c
++		case c == '(':
++			depth++
++		case c == ')':
++			if depth--; depth == 0 {
++				return i + 1
++			}
++		}
++	}
++	return -1
++}
++
++func shLex(s string) ([]shTok, error) {
++	var out []shTok
++	var w strings.Builder
++	in := false
++	flush := func() {
++		if in {
++			out = append(out, shTok{s: w.String()})
++		}
++		w.Reset()
++		in = false
++	}
++	for i := 0; i < len(s); i++ {
++		c := s[i]
++		switch {
++		case c == '\'' || c == '"' || c == '`':
++			j := i + 1
++			for j < len(s) && s[j] != c {
++				if s[j] == '\\' && c != '\'' {
++					j++
++				} else if c == '"' && strings.HasPrefix(s[j:], "$(") { // it has quotes of its own
++					if k := skipSub(s, j+1); k > 0 {
++						j = k
++						continue
++					}
++				}
++				j++
++			}
++			if j >= len(s) {
++				return nil, errQuote
++			}
++			w.WriteString(s[i : j+1])
++			in = true
++			i = j
++		case c == '\\' && i+1 < len(s):
++			w.WriteString(s[i : i+2])
++			in = true
++			i++
++		case c == '$' && i+1 < len(s) && s[i+1] == '(':
++			j := skipSub(s, i+1)
++			if j < 0 {
++				return nil, errors.New("syntax error: unexpected end of file (expecting \")\")")
++			}
++			w.WriteString(s[i:j])
++			in = true
++			i = j - 1
++		case c == '$' && i+1 < len(s) && s[i+1] == '{':
++			j := strings.IndexByte(s[i:], '}')
++			if j < 0 {
++				return nil, errors.New("syntax error: missing '}'")
++			}
++			w.WriteString(s[i : i+j+1])
++			in = true
++			i += j
++		case c == ' ' || c == '\t':
++			flush()
++		case c == '#' && !in:
++			for i+1 < len(s) && s[i+1] != '\n' {
++				i++
++			}
++		case c == '\n':
++			flush()
++			out = append(out, shTok{op: true, s: ";"})
++		case strings.IndexByte(";&|()", c) >= 0:
++			flush()
++			op := string(c)
++			if i+1 < len(s) && s[i+1] == c && c != '(' && c != ')' {
++				op += op
++				i++
++			}
++			out = append(out, shTok{op: true, s: op})
++		case c == '<' || c == '>':
++			fd := 1
++			if c == '<' {
++				fd = 0
++			}
++			if t := w.String(); len(t) == 1 && t[0] >= '0' && t[0] <= '9' {
++				fd = int(t[0] - '0')
++				w.Reset()
++				in = false
++			} else {
++				flush()
++			}
++			op := string(c)
++			if i+1 < len(s) && (s[i+1] == c || s[i+1] == '&') {
++				i++
++				op += string(s[i])
++			}
++			out = append(out, shTok{op: true, s: op, fd: fd})
++		default:
++			w.WriteByte(c)
++			in = true
++		}
++	}
++	flush()
++	return out, nil
++}
++
++type shRedir struct {
++	op, word string
++	fd       int
++}
++
++type shArm struct {
++	pats []string
++	body []shNode
++}
++
++// shNode is a command, a pipeline or a compound; op joins it to the one before.
++type shNode struct {
++	kind   byte // 'c' command, '|' pipeline, 'i' if, 'f' for, 'w' while, 'u' until, 's' case, '(' subshell, '{' group
++	op     string
++	not    bool
++	words  []string
++	redirs []shRedir
++	parts  []shNode // pipeline
++	cond   [][]shNode
++	body   [][]shNode
++	arms   []shArm
++}
++
++type shParser struct {
++	t     []shTok
++	i     int
++	depth int
++}
++
++func (p *shParser) peek() shTok {
++	if p.i < len(p.t) {
++		return p.t[p.i]
++	}
++	return shTok{op: true, s: "EOF"}
++}
++
++func (p *shParser) fail() error {
++	t := p.peek()
++	if t.s == "EOF" {
++		return errors.New("syntax error: unexpected end of file")
++	}
++	return errors.New("syntax error: unexpected \"" + t.s + "\"")
++}
++
++func (p *shParser) isWord(ws ...string) bool {
++	t := p.peek()
++	if t.op {
++		return false
++	}
++	for _, w := range ws {
++		if t.s == w {
++			return true
++		}
++	}
++	return false
++}
++
++func (p *shParser) want(w string) error {
++	if !p.isWord(w) {
++		return p.fail()
++	}
++	p.i++
++	return nil
++}
++
++// list reads commands up to one of the closing words or operators.
++func (p *shParser) list(end ...string) ([]shNode, error) {
++	if p.depth++; p.depth > routerDepth {
++		return nil, errors.New("syntax error: too deep")
++	}
++	defer func() { p.depth-- }()
++	var out []shNode
++	op := ";"
++	for {
++		for p.peek().op && (p.peek().s == ";" || p.peek().s == "&") {
++			p.i++
++			op = ";"
++		}
++		t := p.peek()
++		if t.s == "EOF" && t.op || p.isWord(end...) || t.op && (t.s == ")" || t.s == ";;") {
++			return out, nil
++		}
++		n, err := p.pipeline()
++		if err != nil {
++			return nil, err
++		}
++		n.op = op
++		out = append(out, n)
++		t = p.peek()
++		if t.op && (t.s == "&&" || t.s == "||" || t.s == ";" || t.s == "&") {
++			op = t.s
++			p.i++
++			if op == "&" {
++				op = ";"
++			}
++			continue
++		}
++		if t.op && (t.s == "EOF" || t.s == ")" || t.s == ";;") || p.isWord(end...) {
++			return out, nil
++		}
++		return nil, p.fail()
++	}
++}
++
++func (p *shParser) pipeline() (shNode, error) {
++	not := false
++	for p.isWord("!") {
++		not = !not
++		p.i++
++	}
++	n, err := p.command()
++	if err != nil {
++		return n, err
++	}
++	if t := p.peek(); !t.op || t.s != "|" {
++		n.not = not
++		return n, nil
++	}
++	pl := shNode{kind: '|', not: not, parts: []shNode{n}}
++	for p.peek().op && p.peek().s == "|" {
++		p.i++
++		for p.peek().op && p.peek().s == ";" && p.i+1 < len(p.t) {
++			p.i++ // a line may end in |
++		}
++		if n, err = p.command(); err != nil {
++			return pl, err
++		}
++		pl.parts = append(pl.parts, n)
++	}
++	return pl, nil
++}
++
++func (p *shParser) command() (n shNode, err error) {
++	t := p.peek()
++	switch {
++	case t.op && t.s == "(":
++		p.i++
++		var b []shNode
++		if b, err = p.list(); err != nil {
++			return
++		}
++		if t := p.peek(); !t.op || t.s != ")" {
++			return n, p.fail()
++		}
++		p.i++
++		n = shNode{kind: '(', body: [][]shNode{b}}
++	case p.isWord("{"):
++		p.i++
++		var b []shNode
++		if b, err = p.list("}"); err == nil {
++			err = p.want("}")
++		}
++		n = shNode{kind: '{', body: [][]shNode{b}}
++	case p.isWord("if"):
++		n.kind = 'i'
++		for {
++			p.i++ // if, elif
++			var c, b []shNode
++			if c, err = p.list("then"); err != nil {
++				return
++			}
++			if err = p.want("then"); err != nil {
++				return
++			}
++			if b, err = p.list("elif", "else", "fi"); err != nil {
++				return
++			}
++			n.cond, n.body = append(n.cond, c), append(n.body, b)
++			if !p.isWord("elif") {
++				break
++			}
++		}
++		if p.isWord("else") {
++			p.i++
++			var b []shNode
++			if b, err = p.list("fi"); err != nil {
++				return
++			}
++			n.body = append(n.body, b)
++		}
++		err = p.want("fi")
++	case p.isWord("while", "until"):
++		n.kind = t.s[0]
++		p.i++
++		var c, b []shNode
++		if c, err = p.list("do"); err != nil {
++			return
++		}
++		if err = p.want("do"); err != nil {
++			return
++		}
++		if b, err = p.list("done"); err == nil {
++			err = p.want("done")
++		}
++		n.cond, n.body = [][]shNode{c}, [][]shNode{b}
++	case p.isWord("for"):
++		n.kind = 'f'
++		p.i++
++		if p.peek().op {
++			return n, p.fail()
++		}
++		n.words = []string{p.peek().s}
++		p.i++
++		if p.isWord("in") {
++			for p.i++; !p.peek().op; p.i++ {
++				n.words = append(n.words, p.peek().s)
++			}
++		}
++		for p.peek().op && p.peek().s == ";" {
++			p.i++
++		}
++		if err = p.want("do"); err != nil {
++			return
++		}
++		var b []shNode
++		if b, err = p.list("done"); err == nil {
++			err = p.want("done")
++		}
++		n.body = [][]shNode{b}
++	case p.isWord("case"):
++		n.kind = 's'
++		p.i++
++		if p.peek().op {
++			return n, p.fail()
++		}
++		n.words = []string{p.peek().s}
++		p.i++
++		if err = p.want("in"); err != nil {
++			return
++		}
++		for {
++			for p.peek().op && (p.peek().s == ";" || p.peek().s == ";;" || p.peek().s == "(") {
++				p.i++
++			}
++			if p.isWord("esac") {
++				p.i++
++				break
++			}
++			var a shArm
++			for !p.peek().op {
++				a.pats = append(a.pats, p.peek().s)
++				p.i++
++				if p.peek().op && p.peek().s == "|" {
++					p.i++
++				}
++			}
++			if t := p.peek(); !t.op || t.s != ")" || len(a.pats) == 0 {
++				return n, p.fail()
++			}
++			p.i++
++			if a.body, err = p.list("esac"); err != nil {
++				return
++			}
++			n.arms = append(n.arms, a)
++		}
++	default:
++		n.kind = 'c'
++		if t.op && t.s[0] != '<' && t.s[0] != '>' || p.isWord("then", "else", "elif", "fi", "do", "done", "esac", "}") {
++			return n, p.fail()
++		}
++	}
++	if err != nil {
++		return
++	}
++	for { // words and redirections, or only these after a compound
++		t := p.peek()
++		if t.op && t.s != "EOF" && (t.s[0] == '<' || t.s[0] == '>') {
++			p.i++
++			if p.peek().op {
++				return n, p.fail()
++			}
++			n.redirs = append(n.redirs, shRedir{t.s, p.peek().s, t.fd})
++			p.i++
++			continue
++		}
++		if t.op || n.kind != 'c' {
++			return n, nil
++		}
++		n.words = append(n.words, t.s)
++		p.i++
++	}
++}
++
++// ---------------- running ----------------
++
++type rtFile struct {
++	data string
++	exec bool
++	mt   time.Time
++}
++
++// rtIO is where a command reads and writes. At the terminal out and err are
++// the same buffer, so the lines keep their order.
++type rtIO struct {
++	in       *strings.Reader
++	out, err *bytes.Buffer
++	tty      bool // out is the terminal
++}
++
++type router struct {
++	files  map[string]*rtFile // what this session wrote, over the fixed files
++	dirs   map[string]bool
++	vars   map[string]string
++	cwd    string
++	args   []string
++	status int
++	exit   bool
++	brk    byte
++	steps  int
++	depth  int
++	end    time.Time
++	from   time.Time // login
++}
++
++func newRouter() *router {
++	return &router{files: map[string]*rtFile{}, dirs: map[string]bool{}, cwd: "/root", from: time.Now(),
++		vars: map[string]string{"HOME": "/root", "USER": "root", "LOGNAME": "root", "SHELL": "/bin/sh", "PATH": "/bin:/sbin:/usr/bin:/usr/sbin", "PWD": "/root", "TERM": "vt102", "IFS": " \t\n"}}
++}
++
++func (r *router) prompt() string {
++	d := r.cwd
++	if d == "/root" || strings.HasPrefix(d, "/root/") {
++		d = "~" + d[5:]
++	}
++	return d + " # "
++}
++
++// run answers one line as the terminal would show it.
++func (r *router) run(line string) (out string) {
++	r.steps, r.depth, r.brk = 0, 0, 0
++	r.end = time.Now().Add(routerTime)
++	var b bytes.Buffer
++	defer func() {
++		if recover() != nil { // a decoy never goes down because of what is typed
++			out = ""
++		}
++	}()
++	r.script(line, &rtIO{in: strings.NewReader(""), out: &b, err: &b, tty: true})
++	if b.Len() > routerOut {
++		b.Truncate(routerOut)
++	}
++	return b.String()
++}
++
++func (r *router) script(s string, io *rtIO) {
++	if r.depth++; r.depth > routerDepth {
++		r.depth--
++		r.status = 2
++		return
++	}
++	defer func() { r.depth-- }()
++	t, err := shLex(s)
++	if err == nil {
++		p := &shParser{t: t}
++		var l []shNode
++		if l, err = p.list(); err == nil && p.i < len(p.t) {
++			err = p.fail()
++		}
++		if err == nil {
++			r.list(l, io)
++			return
++		}
++	}
++	io.err.WriteString("-sh: " + err.Error() + "\n")
++	r.status = 2
++}
++
++// over says that the line has used up what it may.
++func (r *router) over(io *rtIO) bool {
++	return r.exit || r.steps > routerSteps || io.out.Len() > routerOut || time.Now().After(r.end)
++}
++
++func (r *router) list(l []shNode, io *rtIO) {
++	for i := range l {
++		n := &l[i]
++		if i > 0 && (n.op == "&&" && r.status != 0 || n.op == "||" && r.status == 0) {
++			continue
++		}
++		if r.over(io) || r.brk != 0 {
++			return
++		}
++		r.node(n, io)
++		if n.not {
++			r.status = map[bool]int{true: 1, false: 0}[r.status == 0]
++		}
++	}
++}
++
++func (r *router) sub(f func()) { // a subshell keeps its variables and directory to itself
++	vars, cwd, exit := r.vars, r.cwd, r.exit
++	r.vars = make(map[string]string, len(vars))
++	for k, v := range vars {
++		r.vars[k] = v
++	}
++	f()
++	r.vars, r.cwd, r.exit = vars, cwd, exit
++}
++
++func (r *router) node(n *shNode, io *rtIO) {
++	r.steps++
++	if n.kind == '|' {
++		in := io.in
++		for i := range n.parts {
++			if i == len(n.parts)-1 {
++				r.sub(func() { r.node(&n.parts[i], &rtIO{in: in, out: io.out, err: io.err, tty: io.tty}) })
++				return
++			}
++			var b bytes.Buffer
++			r.sub(func() { r.node(&n.parts[i], &rtIO{in: in, out: &b, err: io.err}) })
++			in = strings.NewReader(b.String())
++		}
++		return
++	}
++	io, done, ok := r.redirect(n.redirs, io)
++	defer done()
++	if !ok {
++		r.status = 1
++		return
++	}
++	switch n.kind {
++	case 'c':
++		r.simple(n.words, io)
++	case '{':
++		r.list(n.body[0], io)
++	case '(':
++		if r.depth++; r.depth <= routerDepth {
++			r.sub(func() { r.list(n.body[0], io) })
++		}
++		r.depth--
++	case 'i':
++		for i, c := range n.cond {
++			r.list(c, io)
++			if r.status == 0 {
++				r.list(n.body[i], io)
++				return
++			}
++		}
++		r.status = 0
++		if len(n.body) > len(n.cond) {
++			r.list(n.body[len(n.cond)], io)
++		}
++	case 's':
++		v := strings.Join(r.expand(n.words[0], false), " ")
++		r.status = 0
++		for _, a := range n.arms {
++			for _, p := range a.pats {
++				if m, _ := path.Match(strings.ReplaceAll(strings.Join(r.expand(p, false), " "), "/", "\x01"), strings.ReplaceAll(v, "/", "\x01")); m {
++					r.list(a.body, io)
++					return
++				}
++			}
++		}
++	case 'f':
++		var items []string
++		for _, w := range n.words[1:] {
++			items = append(items, r.expand(w, true)...)
++		}
++		for _, it := range items {
++			r.setVar(n.words[0], it)
++			if !r.turn(n.body[0], io) {
++				return
++			}
++		}
++	case 'w', 'u':
++		for !r.over(io) {
++			r.list(n.cond[0], io)
++			if (r.status == 0) != (n.kind == 'w') {
++				r.status = 0
++				return
++			}
++			if !r.turn(n.body[0], io) {
++				return
++			}
++		}
++	}
++}
++
++func (r *router) turn(body []shNode, io *rtIO) bool {
++	r.list(body, io)
++	stop := r.brk == 'b'
++	r.brk = 0
++	return !stop && !r.over(io)
++}
++
++// redirect opens the files of a command; done writes what went into them.
++func (r *router) redirect(rs []shRedir, io *rtIO) (*rtIO, func(), bool) {
++	if len(rs) == 0 {
++		return io, func() {}, true
++	}
++	n := *io
++	type sink struct {
++		p   string
++		b   *bytes.Buffer
++		app bool
++	}
++	var sinks []sink
++	done := func() {
++		for _, s := range sinks {
++			old := ""
++			if f := r.files[s.p]; s.app && f != nil {
++				old = f.data
++			}
++			r.write(s.p, old+s.b.String())
++		}
++	}
++	for _, rd := range rs {
++		w := strings.Join(r.expand(rd.word, false), " ")
++		switch {
++		case rd.op == ">&":
++			if w == "1" && rd.fd == 2 {
++				n.err = n.out
++			} else if w == "2" && rd.fd == 1 {
++				n.out = n.err
++			}
++		case rd.op == "<<": // no here-documents on one line
++		case rd.op[0] == '<':
++			d, ok := r.read(w)
++			if !ok {
++				io.err.WriteString("-sh: can't open " + w + ": no such file\n")
++				return io, done, false
++			}
++			n.in = strings.NewReader(d)
++		default:
++			p, b := r.abs(w), &bytes.Buffer{}
++			if p != "/dev/null" {
++				if msg := r.canWrite(p); msg != "" {
++					io.err.WriteString("-sh: can't create " + w + ": " + msg + "\n")
++					return io, done, false
++				}
++				if rd.op == ">" {
++					r.write(p, "")
++				}
++				sinks = append(sinks, sink{p, b, rd.op == ">>"})
++			}
++			if rd.fd == 2 {
++				n.err = b
++			} else {
++				n.out, n.tty = b, false
++			}
++		}
++	}
++	return &n, done, true
++}
++
++func isName(s string) bool {
++	for i := 0; i < len(s); i++ {
++		if c := s[i]; c != '_' && !(c|32 >= 'a' && c|32 <= 'z') && !(i > 0 && c >= '0' && c <= '9') {
++			return false
++		}
++	}
++	return s != ""
++}
++
++func (r *router) setVar(k, v string) { r.vars[k] = v[:min(len(v), routerVar)] }
++
++func (r *router) simple(raw []string, io *rtIO) {
++	i := 0
++	type kv struct{ k, v string }
++	var set []kv
++	for ; i < len(raw); i++ {
++		k, v, ok := strings.Cut(raw[i], "=")
++		if !ok || !isName(k) {
++			break
++		}
++		set = append(set, kv{k, strings.Join(r.expand(v, false), " ")})
++	}
++	var words []string
++	for _, w := range raw[i:] {
++		words = append(words, r.expand(w, true)...)
++	}
++	if len(words) == 0 {
++		r.status = 0
++		for _, s := range set {
++			r.setVar(s.k, s.v)
++		}
++		return
++	}
++	for _, s := range set { // X=1 cmd: only for that command
++		old, had := r.vars[s.k]
++		defer func() {
++			if had {
++				r.vars[s.k] = old
++			} else {
++				delete(r.vars, s.k)
++			}
++		}()
++		r.setVar(s.k, s.v)
++	}
++	r.status = r.command(words, io)
++}
++
++// ---------------- expansion ----------------
++
++// expand turns a raw word into fields; split=false keeps it whole.
++func (r *router) expand(w string, split bool) []string {
++	var out []string
++	var b strings.Builder
++	have, glob := false, false
++	add := func(v string, quoted bool) {
++		if quoted || !split {
++			b.WriteString(v)
++			have = have || quoted || v != ""
++			return
++		}
++		for i := 0; i < len(v); i++ {
++			if strings.IndexByte(" \t\n", v[i]) < 0 {
++				b.WriteByte(v[i])
++				have = true
++			} else if have {
++				out = append(out, b.String())
++				b.Reset()
++				have = false
++			}
++		}
++	}
++	dbl := false
++	for i := 0; i < len(w); i++ {
++		c := w[i]
++		switch {
++		case c == '\'' && !dbl:
++			j := strings.IndexByte(w[i+1:], '\'')
++			if j < 0 {
++				j = len(w) - i - 1
++			}
++			add(w[i+1:i+1+j], true)
++			i += j + 1
++		case c == '"':
++			dbl = !dbl
++			have = true
++		case c == '\\' && i+1 < len(w):
++			if dbl && strings.IndexByte("$`\"\\", w[i+1]) < 0 {
++				b.WriteByte('\\')
++				continue
++			}
++			i++
++			add(w[i:i+1], true)
++		case c == '`':
++			j := strings.IndexByte(w[i+1:], '`')
++			if j < 0 {
++				j = len(w) - i - 1
++			}
++			add(r.capture(w[i+1:i+1+j]), dbl)
++			i += j + 1
++		case c == '$' && i+1 < len(w):
++			v, n := r.dollar(w[i:])
++			if n == 0 {
++				add("$", true)
++				continue
++			}
++			add(v, dbl)
++			i += n - 1
++		case c == '~' && i == 0 && (len(w) == 1 || w[1] == '/'):
++			add("/root", true)
++		default:
++			if !dbl && strings.IndexByte("*?[", c) >= 0 {
++				glob = true
++			}
++			b.WriteByte(c)
++			have = true
++		}
++		if b.Len() > routerOut {
++			break
++		}
++	}
++	if have || !split {
++		out = append(out, b.String())
++	}
++	if glob && split && len(out) == 1 {
++		if m := r.glob(out[0]); len(m) > 0 {
++			return m
++		}
++	}
++	return out
++}
++
++func (r *router) capture(s string) string {
++	var b bytes.Buffer
++	r.sub(func() { r.script(s, &rtIO{in: strings.NewReader(""), out: &b, err: &bytes.Buffer{}}) })
++	return strings.TrimRight(strings.ReplaceAll(b.String(), "\x00", ""), "\n")
++}
++
++// dollar expands the $… at the start of s and says how many bytes it took.
++func (r *router) dollar(s string) (string, int) {
++	switch c := s[1]; {
++	case c == '(':
++		j := skipSub(s, 1)
++		if j < 0 {
++			return "", len(s)
++		}
++		if strings.HasPrefix(s, "$((") && strings.HasSuffix(s[:j], "))") {
++			return strconv.FormatInt(r.sum(s[3:j-2]), 10), j
++		}
++		return r.capture(s[2 : j-1]), j
++	case c == '{':
++		j := strings.IndexByte(s, '}')
++		if j < 0 {
++			return "", len(s)
++		}
++		e := s[2:j]
++		if n := strings.TrimPrefix(e, "#"); n != e && isName(n) {
++			return strconv.Itoa(len(r.vars[n])), j + 1
++		}
++		k, def, ok := strings.Cut(e, "-")
++		if ok && r.vars[strings.TrimSuffix(k, ":")] == "" {
++			return def, j + 1
++		}
++		return r.vars[strings.TrimSuffix(k, ":")], j + 1
++	case c == '?':
++		return strconv.Itoa(r.status), 2
++	case c == '$':
++		return "2491", 2
++	case c == '#':
++		return strconv.Itoa(max(0, len(r.args)-1)), 2
++	case c == '@' || c == '*':
++		if len(r.args) > 1 {
++			return strings.Join(r.args[1:], " "), 2
++		}
++		return "", 2
++	case c >= '0' && c <= '9':
++		if n := int(c - '0'); n < len(r.args) {
++			return r.args[n], 2
++		} else if n == 0 {
++			return "-sh", 2
++		}
++		return "", 2
++	}
++	n := 1
++	for n < len(s) && isName(s[1:n+1]) {
++		n++
++	}
++	if n == 1 {
++		return "", 0
++	}
++	return r.vars[s[1:n]], n
++}
++
++// sum works out a $((…)) of whole numbers.
++func (r *router) sum(e string) int64 {
++	i := 0
++	var expr func(level, depth int) int64
++	expr = func(level, depth int) int64 {
++		for i < len(e) && e[i] == ' ' {
++			i++
++		}
++		if i >= len(e) || depth > 30 {
++			return 0
++		}
++		if level == 2 {
++			switch c := e[i]; {
++			case c == '-':
++				i++
++				return -expr(2, depth+1)
++			case c == '(':
++				i++
++				v := expr(0, depth+1)
++				i++
++				return v
++			case c == '$':
++				i++
++			}
++			from := i
++			for i < len(e) && (isName(e[i:i+1]) || e[i] >= '0' && e[i] <= '9') {
++				i++
++			}
++			w := e[from:i]
++			if isName(w) {
++				w = r.vars[w]
++			}
++			v, _ := strconv.ParseInt(w, 0, 64)
++			return v
++		}
++		v := expr(level+1, depth)
++		for {
++			for i < len(e) && e[i] == ' ' {
++				i++
++			}
++			if i >= len(e) || strings.IndexByte([]string{"+-", "*/%"}[level], e[i]) < 0 {
++				return v
++			}
++			op := e[i]
++			i++
++			w := expr(level+1, depth)
++			switch {
++			case op == '+':
++				v += w
++			case op == '-':
++				v -= w
++			case op == '*':
++				v *= w
++			case w == 0:
++				return 0
++			case op == '/':
++				v /= w
++			default:
++				v %= w
++			}
++		}
++	}
++	return expr(0, 0)
++}
++
++func (r *router) glob(pat string) []string {
++	dirs := []string{""}
++	if strings.HasPrefix(pat, "/") {
++		dirs = []string{"/"}
++	}
++	for _, seg := range strings.Split(strings.Trim(pat, "/"), "/") {
++		var next []string
++		for _, d := range dirs {
++			for _, n := range r.names(r.abs(d)) {
++				if m, _ := path.Match(seg, n); m && (n[0] != '.' || seg[0] == '.') {
++					next = append(next, d+n)
++				}
++			}
++		}
++		if len(next) > 500 {
++			next = next[:500]
++		}
++		dirs = next
++		for i := range dirs {
++			dirs[i] += "/"
++		}
++	}
++	for i := range dirs {
++		dirs[i] = strings.TrimSuffix(dirs[i], "/")
++	}
++	sort.Strings(dirs)
++	return dirs
++}
+diff --git a/internal/protocols/strategies/TELNET/router_test.go b/internal/protocols/strategies/TELNET/router_test.go
+new file mode 100644
+index 0000000..6e38bc5
+--- /dev/null
++++ b/internal/protocols/strategies/TELNET/router_test.go
+@@ -0,0 +1,229 @@
++package TELNET
++
++import (
++	"net"
++	"regexp"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/beelzebub-labs/beelzebub/v3/internal/parser"
++	"github.com/beelzebub-labs/beelzebub/v3/internal/tracer"
++)
++
++func TestRouterShell(t *testing.T) {
++	for line, want := range map[string]string{
++		"/bin/busybox SORA":              "SORA: applet not found\n",
++		"/bin/busybox kq83x":             "kq83x: applet not found\n",
++		"busybox echo hi":                "hi\n",
++		"enable":                         "",
++		"system":                         "",
++		"shell":                          "",
++		"sh":                             "",
++		"foobar":                         "-sh: foobar: not found\n",
++		"uname -m":                       "mips\n",
++		"id":                             "uid=0(root) gid=0(root)\n",
++		"whoami; hostname":               "root\nrouter\n",
++		"echo ok && echo yes || echo no": "ok\nyes\n",
++		"false || echo no":               "no\n",
++		"echo WT > /tmp/.wt; cat /tmp/.wt; rm /tmp/.wt": "WT\n",
++		"cat /tmp/none":                                             "cat: can't open '/tmp/none': No such file or directory\n",
++		"cat /tmp/none 2>/dev/null; echo $?":                        "1\n",
++		"echo x > /etc/x":                                           "-sh: can't create /etc/x: Read-only file system\n",
++		"cd /tmp && pwd":                                            "/tmp\n",
++		"cd /nope":                                                  "-sh: cd: can't cd to /nope\n",
++		"X=5; echo a$X ${X}b '$X' \"$X\"":                           "a5 5b $X 5\n",
++		"echo $(uname -m) `whoami`":                                 "mips root\n",
++		"echo a b c | cut -d' ' -f2":                                "b\n",
++		"echo Hi | cat":                                             "Hi\n",
++		"echo -ne '\\x41\\x42'":                                     "AB",
++		"cat /proc/mounts | grep tmpfs | wc -l":                     "3\n",
++		"for i in 1 2; do echo n$i; done":                           "n1\nn2\n",
++		"if [ -d /tmp ]; then echo d; else echo n; fi":              "d\n",
++		"case mips in arm*) echo A;; mips|x) echo M;; esac":         "M\n",
++		"case $(uname -m) in *86*) echo I;; *) echo other;; esac":   "other\n",
++		"printf 'a\\nb\\n' | while read l; do echo \"<$l>\"; done":  "<a>\n<b>\n",
++		"cp /bin/busybox /tmp/h; chmod 777 /tmp/h; /tmp/h X":        "h: applet not found\n",
++		"dd if=/bin/busybox bs=1 count=4 2>/dev/null | od -An -tx1": " 7f 45 4c 46\n",
++		"dd bs=1 count=1 skip=18 if=/bin/busybox 2>/dev/null | hexdump -e '1/1 \"%02x\"'": "08",
++		"head -c 6 /bin/busybox | tail -c 2 | od -t x1 -A n":                              " 01 01\n",
++		"echo $((2+3*2))":                  "8\n",
++		"test -f /bin/busybox && echo y":   "y\n",
++		"./nothere":                        "-sh: ./nothere: not found\n",
++		"echo 'unclosed":                   "-sh: syntax error: unterminated quoted string\n",
++		"echo a;":                          "a\n",
++		"echo hi > /dev/null 2>&1; echo e": "e\n",
++		"sh -c 'echo in'":                  "in\n",
++	} {
++		if got := newRouter().run(line); got != want {
++			t.Errorf("%s:\n got %q\nwant %q", line, got, want)
++		}
++	}
++}
++
++// Everything the router says about itself is the same machine.
++func TestRouterIsOneMachine(t *testing.T) {
++	r := newRouter()
++	cpu := r.run("cat /proc/cpuinfo")
++	for _, w := range []string{"system type", "MT7620", "MIPS 24KEc", "BogoMIPS"} {
++		if !strings.Contains(cpu, w) {
++			t.Errorf("cpuinfo lacks %q", w)
++		}
++	}
++	for _, c := range []string{"uname -a", "cat /proc/version"} {
++		if o := r.run(c); !strings.Contains(o, "3.10.14") || !strings.Contains(o, "Thu Nov 7 09:31:22 CST 2019") {
++			t.Errorf("%s: %s", c, o)
++		}
++	}
++	total := regexp.MustCompile(`MemTotal:\s+(\d+) kB`).FindStringSubmatch(r.run("cat /proc/meminfo"))[1]
++	if o := r.run("free"); !strings.Contains(o, total) {
++		t.Errorf("free and meminfo disagree: %s", o)
++	}
++	ps := r.run("ps")
++	for _, w := range []string{"  PID USER       VSZ STAT COMMAND\n", "telnetd", "-sh", " ps\n", "[kthreadd]", "/sbin/init"} {
++		if !strings.Contains(ps, w) {
++			t.Errorf("ps lacks %q:\n%s", w, ps)
++		}
++	}
++	if o := r.run("ps | grep telnetd | grep -v grep"); strings.Count(o, "\n") != 1 {
++		t.Errorf("ps | grep: %q", o)
++	}
++	up := r.run("cat /proc/uptime")
++	if !regexp.MustCompile(`^\d+\.\d\d \d+\.\d\d\n$`).MatchString(up) {
++		t.Errorf("uptime: %q", up)
++	}
++	if o := r.run("uptime"); !strings.Contains(o, " up ") || !strings.Contains(o, "load average:") {
++		t.Errorf("uptime: %q", o)
++	}
++	for _, c := range []string{"ls /", "ls -la /tmp", "mount", "df", "ifconfig", "route -n", "netstat -an", "cat /etc/passwd", "cat /etc/issue", "date", "busybox", "ls /bin", "dmesg", "cat /proc/self/status", "cat /proc/net/dev"} {
++		if o := r.run(c); o == "" || strings.Contains(o, "not found") && c != "busybox" || strings.Contains(o, "No such file") {
++			t.Errorf("%s: %q", c, o)
++		}
++	}
++	if o := r.run("ls /"); !strings.Contains(o, "bin") || !strings.Contains(o, "tmp") {
++		t.Errorf("ls /: %q", o)
++	}
++}
++
++func TestRouterRemembersWithinASession(t *testing.T) {
++	r := newRouter()
++	r.run("cd /tmp; X=7")
++	if got := r.prompt(); got != "/tmp # " {
++		t.Fatalf("prompt %q", got)
++	}
++	r.run("echo -ne '\\x7f\\x45' > a; echo -ne '\\x4c' >> a; mkdir d")
++	if got := r.run("cat a; echo; echo $X; ls"); got != "\x7f\x45\x4c\n7\na  d\n" {
++		t.Fatalf("got %q", got)
++	}
++	if got := newRouter().run("ls /tmp/a"); !strings.Contains(got, "No such file") {
++		t.Fatalf("another session sees the file: %q", got)
++	}
++}
++
++func TestRouterHasLimits(t *testing.T) {
++	done := make(chan int, 1)
++	go func() {
++		r := newRouter()
++		n := len(r.run("while true; do echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; done"))
++		n += len(r.run("X=aaaaaaaaaaaaaaaa; while true; do X=$X$X; done; echo $X"))
++		r.run("while true; do echo x >> /tmp/f; cat /tmp/f /tmp/f >> /tmp/g; done")
++		r.run(strings.Repeat("$(", 5000))
++		r.run(strings.Repeat("(", 5000))
++		r.run("sh -c 'sh -c \"sh -c \\\"echo\\\"\"'")
++		r.run("echo 'sh /tmp/s' > /tmp/s; sh /tmp/s")
++		total := 0
++		for _, f := range r.files {
++			total += len(f.data)
++		}
++		if total > 4*routerDisk {
++			t.Errorf("%d bytes kept", total)
++		}
++		done <- n
++	}()
++	select {
++	case n := <-done:
++		if n > 4*routerOut {
++			t.Errorf("%d bytes of output", n)
++		}
++	case <-time.After(10 * time.Second):
++		t.Fatal("a loop never ends")
++	}
++}
++
++// With the AtlasRouter rule the whole session is the router's.
++func TestTelnetSessionOnTheRouter(t *testing.T) {
++	client, server := net.Pipe()
++	defer client.Close()
++	tr := &mockTracer{}
++	conf := parser.BeelzebubServiceConfiguration{ServerName: "router", PasswordRegex: "^admin$", DeadlineTimeoutSeconds: 10,
++		Commands: []parser.Command{{Regex: regexp.MustCompile("^(.+)$"), Plugin: routerPlugin}}}
++	ended := make(chan struct{})
++	go func() { handleTelnetConnection(server, conf, tr, newTelnetStrategy()); close(ended) }()
++	var got strings.Builder
++	until := func(s string) {
++		t.Helper()
++		buf := make([]byte, 512)
++		for !strings.Contains(got.String(), s) {
++			client.SetReadDeadline(time.Now().Add(3 * time.Second))
++			n, err := client.Read(buf)
++			got.Write(buf[:n])
++			if err != nil {
++				t.Fatalf("waiting for %q, got %q", s, got.String())
++			}
++		}
++	}
++	send := func(s string) { got.Reset(); client.Write([]byte(s + "\r\n")) }
++	until("login: ")
++	send("root")
++	until("Password: ")
++	send("admin")
++	until("~ # ")
++	if !strings.Contains(got.String(), "BusyBox v1.24.1") {
++		t.Fatalf("no banner: %q", got.String())
++	}
++	send("echo WT > /tmp/.wt; cat /tmp/.wt; uname -m")
++	until("~ # ")
++	if got.String() != "WT\r\nmips\r\n~ # " {
++		t.Fatalf("got %q", got.String())
++	}
++	send("exit")
++	<-ended
++	var cmds []string
++	for _, e := range tr.events {
++		if e.Status == tracer.Interaction.String() {
++			cmds = append(cmds, e.Command+"|"+e.CommandOutput+"|"+e.Handler)
++		}
++	}
++	if len(cmds) != 1 || cmds[0] != "echo WT > /tmp/.wt; cat /tmp/.wt; uname -m|WT\nmips\n|router" {
++		t.Fatalf("trace: %q", cmds)
++	}
++}
++
++// What a real dropper typed, line by line, to choose which program to send.
++func TestRouterAgainstARealDropper(t *testing.T) {
++	r := newRouter()
++	for _, l := range []string{
++		`A=; U=$(uname -m)`, `C=$(cat /proc/cpuinfo)`,
++		`case "$U" in x86_64|amd64)A=x86_64;;i?86)A=i686;;aarch64|arm64)A=aarch64;;armv8l|armv7*)A=arm7;;mips)A=mips;;mipsel)A=mipsel;;ppc*|powerpc*)A=powerpc;;sh4|sh)A=sh4;;esac`,
++		`[ -z "$A" ] && case "$C" in *ARMv8*|*AArch64*)A=aarch64;;*MIPS*|*mips*)A=mipsel;;esac`,
++	} {
++		if o := r.run(l); o != "" {
++			t.Errorf("%s printed %q", l, o)
++		}
++	}
++	for l, want := range map[string]string{
++		`case "$C" in *" lm "*|*"address sizes"*)A=x86_64;;esac; [ -z "$A" ] && A=arm7; echo ARCH=$A`:                                          "ARCH=mips\n",
++		`A=mips; [ "$(dd if=/bin/busybox bs=1 skip=5 count=1 2>/dev/null | od -An -tu1 | tr -d " ")" = "1" ] && A=mipsl; echo $A`:              "mipsl\n",
++		`cat /proc/cpuinfo 2>/dev/null | head -5 | wc -l; uname -a 2>/dev/null | cut -c1-12; hostname 2>/dev/null; cat /etc/issue 2>/dev/null`: "5\nLinux router\nrouter\nWelcome to router\n",
++		`echo WTESTDIR > /dev/shm/.wt; cat /dev/shm/.wt; echo WTESTDIR > /var/tmp/.wt; cat /var/tmp/.wt`:                                       "WTESTDIR\nWTESTDIR\n",
++		`cat /proc`:                                 "cat: read error: Is a directory\n",
++		`ls /proc/1/status 2>/dev/null`:             "/proc/1/status\n",
++		`cat /tmp/.botid`:                           "cat: can't open '/tmp/.botid': No such file or directory\n",
++		"&k`g&k|zpkfq)ES[M":                         "-sh: syntax error: unterminated quoted string\n",
++		`cat /etc/motd 2>/dev/null; cat /etc/issue`: "Welcome to router\n",
++	} {
++		if got := r.run(l); got != want {
++			t.Errorf("%s:\n got %q\nwant %q", l, got, want)
++		}
++	}
++}
+diff --git a/internal/protocols/strategies/TELNET/telnet.go b/internal/protocols/strategies/TELNET/telnet.go
+index c438c09..6020a20 100644
+--- a/internal/protocols/strategies/TELNET/telnet.go
++++ b/internal/protocols/strategies/TELNET/telnet.go
+@@ -168,10 +168,22 @@ func handleTelnetConnection(conn net.Conn, servConf parser.BeelzebubServiceConfi
+ 		histories = telnetStrategy.Sessions.Query(sessionKey)
+ 	}
+ 
++	// ATLAS//ICE: a whole BusyBox router behind the login (router.go)
++	var box *router
++	if usesRouter(servConf) {
++		box = newRouter()
++		if _, err := conn.Write([]byte(strings.ReplaceAll(routerBanner, "\n", "\r\n"))); err != nil {
++			return
++		}
++	}
++
+ 	// Interactive command loop
+ 	for {
+ 		// Display prompt (no newline - user types on same line)
+ 		prompt := buildPrompt(username, servConf.ServerName)
++		if box != nil {
++			prompt = box.prompt()
++		}
+ 		_, err := conn.Write([]byte(prompt))
+ 		if err != nil {
+ 			break
+@@ -217,6 +229,34 @@ func handleTelnetConnection(conn net.Conn, servConf parser.BeelzebubServiceConfi
+ 			continue
+ 		}
+ 
++		if box != nil {
++			if commandInput == "" {
++				continue
++			}
++			out := box.run(commandInput)
++			if _, err := conn.Write([]byte(strings.ReplaceAll(out, "\n", "\r\n"))); err != nil {
++				break
++			}
++			tr.TraceEvent(tracer.Event{
++				Msg:           "TELNET Terminal Session Interaction",
++				RemoteAddr:    conn.RemoteAddr().String(),
++				SourceIp:      host,
++				SourcePort:    port,
++				Status:        tracer.Interaction.String(),
++				Command:       commandInput,
++				CommandOutput: strings.ToValidUTF8(out[:min(len(out), 4096)], "?"),
++				ID:            uuidSession.String(),
++				Protocol:      tracer.TELNET.String(),
++				User:          username,
++				Description:   servConf.Description,
++				Handler:       "router",
++			})
++			if box.exit {
++				break
++			}
++			continue
++		}
++
+ 		// ATLAS//ICE: echo answers any word, as a real shell would (echo.go)
+ 		if out, ok := shellReply(commandInput, servConf.Commands); ok {
+ 			entries := []plugins.Message{

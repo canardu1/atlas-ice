@@ -145,7 +145,7 @@ func main() {
 		started++
 	}
 	if on["pulsar"] {
-		go serveHTTP(":"+*pulsarPort, http.HandlerFunc(pulsar))
+		go serveHTTP(":"+*pulsarPort, pulsarLures(on))
 		started++
 	}
 	if on["btc"] {
@@ -359,12 +359,58 @@ func baitBody(path, host, ip string) (string, bool) {
 	return "", false
 }
 
+// webBait answers the bait files and the WordPress login, on the web port and
+// on the Pulsar one: bots ask 8080 for the same paths. false is another path.
+func webBait(on map[string]bool, w http.ResponseWriter, r *http.Request) bool {
+	ip, p := clientIP(r), r.URL.Path
+	if on["bait"] {
+		if body, ok := baitBody(p, r.Host, ip); ok {
+			w.Header().Set("Server", webServer)
+			L.put("bait", ip, "file", p+" on "+cutHost(r.Host))
+			if tok := trackToken(ip); tok != "" && (p == "/customers.csv" || strings.HasSuffix(p, ".sql")) {
+				L.put("bait", ip, "tracking", "token "+tok+" in "+p)
+			}
+			if strings.HasSuffix(p, ".dat") {
+				w.Header().Set("Content-Type", "application/octet-stream")
+			} else {
+				w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
+			}
+			io.WriteString(w, body)
+			return true
+		}
+	}
+	if !on["wp"] || p != "/wp-login.php" && p != "/xmlrpc.php" {
+		return false
+	}
+	w.Header().Set("Server", webServer)
+	switch {
+	case r.Method == http.MethodPost:
+		user, pass := "", ""
+		if p == "/wp-login.php" {
+			r.ParseForm()
+			user, pass = r.PostForm.Get("log"), r.PostForm.Get("pwd")
+		} else if m := reXMLRPC.FindStringSubmatch(readBody(r)); m != nil {
+			user, pass = m[1], m[2]
+		}
+		n := wpTries.inc(ip)
+		L.put("wp", ip, "login", fmt.Sprintf("%s / %s (try %d)", user, pass, n))
+		drip(w, wpError, 1, time.Second) // one byte a second: minutes per guess
+	case p == "/xmlrpc.php":
+		io.WriteString(w, "XML-RPC server accepts POST requests only.")
+	default:
+		io.WriteString(w, wpLogin)
+	}
+	return true
+}
+
+const webServer = "Apache/2.4.41 (Ubuntu)"
+
 func webLures(on map[string]bool) http.Handler {
 	comp := loadCompanions()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip := clientIP(r)
 		p := r.URL.Path
-		w.Header().Set("Server", "Apache/2.4.41 (Ubuntu)")
+		w.Header().Set("Server", webServer)
 		if on["agentbait"] && agentBait(w, r) {
 			return
 		}
@@ -376,40 +422,7 @@ func webLures(on map[string]bool) http.Handler {
 			io.WriteString(w, "User-agent: *\nDisallow: /archive/\n") // polite crawlers stay out of the maze
 		case healthPaths[p]:
 			healthCheck(w, r)
-		case on["bait"] && func() bool { _, ok := baitBody(p, r.Host, ip); return ok }():
-			body, _ := baitBody(p, r.Host, ip)
-			L.put("bait", ip, "file", p+" on "+cutHost(r.Host))
-			if tok := trackToken(ip); tok != "" && (p == "/customers.csv" || strings.HasSuffix(p, ".sql")) {
-				L.put("bait", ip, "tracking", "token "+tok+" in "+p)
-			}
-			if strings.HasSuffix(p, ".dat") {
-				w.Header().Set("Content-Type", "application/octet-stream")
-			} else {
-				w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
-			}
-			io.WriteString(w, body)
-		case on["wp"] && (p == "/wp-login.php" || p == "/xmlrpc.php"):
-			if r.Method == http.MethodPost {
-				user, pass := "", ""
-				if p == "/wp-login.php" {
-					r.ParseForm()
-					user, pass = r.PostForm.Get("log"), r.PostForm.Get("pwd")
-				} else {
-					body := readBody(r)
-					if m := reXMLRPC.FindStringSubmatch(body); m != nil {
-						user, pass = m[1], m[2]
-					}
-				}
-				n := wpTries.inc(ip)
-				L.put("wp", ip, "login", fmt.Sprintf("%s / %s (try %d)", user, pass, n))
-				drip(w, wpError, 1, time.Second) // one byte a second: minutes per guess
-				return
-			}
-			if p == "/xmlrpc.php" {
-				io.WriteString(w, "XML-RPC server accepts POST requests only.")
-				return
-			}
-			io.WriteString(w, wpLogin)
+		case webBait(on, w, r):
 		case on["maze"] && strings.HasPrefix(p, "/archive/"):
 			mazePage(w, r)
 		case p == "/":
