@@ -367,7 +367,7 @@ Bots rarely work alone: the same crew hits you from dozens of infected machines.
 
 Planted passwords are shown masked (`Rp-9…`) in the dossier, in its command log and in the text you copy from it, and never go into an AbuseIPDB report.
 
-Linked attackers form a **family** with a generated name, such as *Rusty Hydra*. Each family shows its members as a small graph, the countries it attacks from and the traits that give it away. A new family of three or more triggers a notification.
+Linked attackers form a **family** with a generated name, such as *Rusty Hydra*. Each family shows its members as a small graph, the countries it attacks from and the traits that give it away. A new family of three or more triggers a notification. The section is folded by default, with the number of crews (the page shows 12 at most) and their attackers in its title; the page remembers whether you left it open.
 
 ![Botnet families: one card per crew, with its members, countries and shared traits](docs/images/families.png)
 
