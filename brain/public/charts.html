@@ -256,7 +256,7 @@ const fit=cv=>{
 };
 /* animate a draw: fn(x,w,h,p) is called with p 0→1 */
 const animate=(cv,fn)=>{
-  const go=p=>{const{x,w,h}=fit(cv);x.clearRect(0,0,w,h);fn(x,w,h,p)};
+  const go=p=>{const{x,w,h}=fit(cv);x.clearRect(0,0,w,h);try{fn(x,w,h,p)}catch(e){cv._busy=false;throw e}};
   if(cv._busy)return; // still playing: it reads the new data as it goes
   if(STILL||cv._shown){go(1);return}
   if(cv.closest('.rv:not(.in)')){go(0);return} // reveal() plays it when it comes on screen
@@ -584,8 +584,10 @@ document.fonts?.ready.then(()=>{if(S)redraw()});
 
 /* ---------- live ---------- */
 const load=async()=>{
-  S=await fetchJ('state');
-  TL=await fetchJ('timelapse');TL.events=TL.events||[]; // null on a node nobody has attacked yet
+  // both land together: a redraw in between would find no events
+  const[s,tl]=await Promise.all([fetchJ('state'),fetchJ('timelapse')]);
+  tl.events=tl.events||[]; // null on a node nobody has attacked yet
+  S=s;TL=tl;
 };
 const start=async()=>{
   try{await load()}catch{LIVE=false}
