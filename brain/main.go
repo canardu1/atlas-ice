@@ -289,6 +289,7 @@ type brain struct {
 	lab           labState             // what was never seen before (lab.go), in lab.json
 	labOpen       map[string]*labVisit // visits still going on, by trap|ip
 	labToks       map[string]map[string]bool
+	labLogs       sync.Mutex // one reading of the logs at a time
 	labDirty      bool
 	labBroken     bool // lab.json could not be read and was set aside
 	wk            *Week

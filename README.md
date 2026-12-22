@@ -301,9 +301,23 @@ It refreshes every 15 seconds and wears the color theme you picked on the dashbo
 2. **Autopsy.** The script comes split into steps. You say what each one does, with [MITRE ATT&CK](https://attack.mitre.org) techniques, then decide: a new strain, a variant of one you know (with the lines that changed), or noise. Only then does the page show what the built-in rules make of it.
 3. **Strain catalog.** A strain keeps its name, your notes and a color bar, one color per step. When it comes back, the lab recognises it, on any trap and from any address, and tells you.
 
+**New to this?** The *Next* line tells you what to do now, and each technique is explained in one sentence when you pick it. **Practice case** opens two invented attacks to solve from start to finish: no XP, nothing saved.
+
+**Decode.** A step that looks encoded gets a **Decode** button. Pick a tool (Base64, Hex, URL, Gzip or a one-byte XOR) and one layer comes off; pick again if there is more underneath. The conversion is real, but it cannot open real encryption. Nothing is ever run, and passwords are masked in the text that comes out.
+
+**Trace.** Two attacks on two different traps can come from the same hands. Pick two finds or strains on the board, read their scripts side by side and click the fragment that gives them away: a folder, a host, a made-up name. The lab then reads the logs still on disk, encoded scripts included, and answers:
+
+- **Holds**: both use it, and no other attacker does. The two are linked, and linked pieces form a group you can name.
+- **Weak**: a few others use it too, up to 1% of the attackers checked.
+- **Proves nothing**: it is a common word, too many use it, or only one of the two does.
+
+![Trace: two attacks on the board, linked by a folder name that only shows after decoding](docs/images/trace.png)
+
+A link that holds is a solid clue, not proof of who is behind it: scripts get copied. [Botnet families](#botnet-families) link addresses on their own; Trace links scripts, by hand, and catches what the families cannot see. Real links are rare, so expect a few a month.
+
 "New" means new to your server, not to the world: search the web before you call something unknown. The comparison uses plain rules and no AI, so it costs nothing and an attacker's text cannot talk its way past it. The lab only reads: it bans nobody, runs nothing and never appears on the public page.
 
-At most 3 finds a day come from one address and 20 in all, so a flood cannot bury the rest. The first start fills the lab from the logs still on disk. Finds, strains and notes are in `/var/lib/atlas-ice/lab.json`: include it in your backups, the notes are your own work.
+At most 3 finds a day come from one address and 20 in all, so a flood cannot bury the rest. The first start fills the lab from the logs still on disk. Finds, strains, notes and links are in `/var/lib/atlas-ice/lab.json`: include it in your backups, the notes are your own work.
 
 ## Gamification
 
@@ -317,12 +331,13 @@ Defending a server is more fun as a game. Every bot that falls into a trap earns
 | An attack from a country never seen before | 40 |
 | First activity of the day | 5 per streak day, up to 50 |
 | You study a find in the lab | 20 |
+| You link two attacks in the lab | 30 at the first fragment you try, 10 after that |
 | A strain you named comes back | 60, once a day per strain |
 | An achievement | 150 |
 | A weekly challenge | 200 to 400 |
 
 - **Levels and ranks**: from *Script Kiddie Hunter* through *Packet Ghoul*, *Ghost Operator*, *ICE Architect*, *Black Ice* (15), *Daemon Warden* (20) and *Neural Sentinel* (25) to *Zero-Day Oracle* at level 30.
-- **54 achievements**, such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials), *Not today* (a prompt injection blocked by the AI shell), *Night shift* (100 attacks between 3 and 6 am), *Fooled you* (a bot looked for a honeypot, then kept typing) and *Key keeper* (an SSH key planted in the fake shell). Locked ones show how far you are; four are secret and show only `???` until they happen.
+- **56 achievements**, such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials), *Not today* (a prompt injection blocked by the AI shell), *Night shift* (100 attacks between 3 and 6 am), *Fooled you* (a bot looked for a honeypot, then kept typing) and *Key keeper* (an SSH key planted in the fake shell). Locked ones show how far you are; four are secret and show only `???` until they happen.
 - **Three weekly challenges**, rotating every Monday, and a daily streak.
 - **Notifications** when you unlock an achievement, finish a challenge or level up.
 

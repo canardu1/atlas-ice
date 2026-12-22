@@ -209,7 +209,7 @@ func (b *brain) labVerdict(id, verdict string, tags []string, name, note, source
 			b.lab.Strains = append(b.lab.Strains, st)
 		}
 		st.meet(f.Trap, f.IP, at)
-		st.Seq, st.Steps = slices.Clone(tags), f.Steps
+		st.Seq, st.Steps, st.Decoded, st.enc = slices.Clone(tags), f.Steps, f.Decoded, nil
 		if st.Shapes = append(st.Shapes, f.Shapes); len(st.Shapes) > labFormsMax {
 			st.Shapes = slices.Delete(st.Shapes, 1, 2) // the first specimen stays
 		}
@@ -225,6 +225,9 @@ func (b *brain) labVerdict(id, verdict string, tags []string, name, note, source
 		b.lab.XP += labStudyXP
 		b.addXP("lab", labStudyXP)
 		b.labScore()
+		b.labMoved(f.ID, st.ID)
+	} else {
+		b.labMoved(f.ID, "")
 	}
 	b.labChanged()
 	return st, rules, nil

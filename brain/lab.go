@@ -46,6 +46,9 @@ type labFind struct {
 	Cut    bool     `json:"cut,omitempty"`  // part of the text was dropped
 	Shapes []string `json:"shapes"`
 
+	Decoded []labDecoded `json:"decoded,omitempty"`
+
+	enc    []int     // steps that look encoded, worked out once
 	diff   []labLine // with the strain it is close to, as it was
 	diffOf string    // strain and form the diff was made with
 }
@@ -67,6 +70,9 @@ type labStrain struct {
 	Seen     int            `json:"seen"`    // times it came back
 	Variants int            `json:"variants"`
 	XPDay    string         `json:"xpDay"`
+	Decoded  []labDecoded   `json:"decoded,omitempty"` // of Steps
+
+	enc []int
 }
 
 // labDay counts the finds of one day, for the limits.
@@ -82,6 +88,9 @@ type labState struct {
 	Dropped map[string]int      `json:"dropped"` // day -> finds over the limits
 	Days    map[string]*labDay  `json:"days"`
 	XP      int                 `json:"xp"`
+	Links   []labLink           `json:"links,omitempty"`
+	Names   map[string]string   `json:"names,omitempty"` // piece -> name of its group
+	Tries   map[string]int      `json:"tries,omitempty"` // pair -> fragments tried so far
 }
 
 func (l *labState) init() {
@@ -93,6 +102,12 @@ func (l *labState) init() {
 	}
 	if l.Days == nil {
 		l.Days = map[string]*labDay{}
+	}
+	if l.Names == nil {
+		l.Names = map[string]string{}
+	}
+	if l.Tries == nil {
+		l.Tries = map[string]int{}
 	}
 }
 
