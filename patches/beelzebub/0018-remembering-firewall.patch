@@ -1,0 +1,2662 @@
+ATLAS//ICE: a firewall that remembers, a prompt that moves, one machine for two addresses
+
+On 19 December a visitor rewrote the firewall to keep the box and came back
+from the address just authorized. The shell gave itself away: iptables was
+improvised by the AI and forgot every rule, and the second address found a
+brand new machine. Now:
+
+- iptables, ip6tables and iptables-save keep rules in memory, silent when a
+  change works, with the real error texts. 200 rules per machine. The
+  server's own firewall is never read or changed.
+- A public address let in by an ACCEPT rule on INPUT finds the same machine
+  if it connects within 24 hours; at most 4 addresses per machine.
+- ping answers with the right address for the office machines; no packet is
+  sent and no name is resolved.
+- The prompt follows user and directory, with # for root. Passwords typed at
+  a question are not shown. Directory, variables and half-typed commands
+  belong to the login, no longer to every window at once.
+- `cat > file <<EOF` leaves the file instead of printing it.
+- The dropped packets in the logs name this machine's card and address.
+
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index aadc4d1..4852911 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -35,6 +35,7 @@ import (
+ 	"strconv"
+ 	"strings"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ 
+ 	log "github.com/sirupsen/logrus"
+@@ -70,10 +71,10 @@ type fakeProc struct {
+ 
+ type fakeFS struct {
+ 	mu      sync.Mutex
+-	at      time.Time
+-	user    string // the ssh login that owns this filesystem
+-	piped   bool   // the running command writes into a pipe
+-	ip      string // its source address (account-state attribution)
++	at      atomic.Int64 // last use, unix nanoseconds
++	user    string       // the ssh login that owns this filesystem
++	piped   bool         // the running command writes into a pipe
++	ip      string       // its source address (account-state attribution)
+ 	cwd     string
+ 	ents    map[string]*fakeEnt // absolute path -> entry (dirs included)
+ 	procs   []*fakeProc
+@@ -90,6 +91,10 @@ type fakeFS struct {
+ 	interactive bool            // a typed session (not one exec): the NAS maze grows
+ 	mazeGrown   map[string]bool // maze folders already filled (fakefs_maze.go)
+ 	mazeAdded   int
++
++	fw, fw6 fwTables // iptables, ip6tables (firewall.go)
++	stderr  bool     // the last owned cmd wrote to stderr only
++	visits  int      // logins so far
+ }
+ 
+ func (f *fakeEnt) isDir() bool { return f.dir }
+@@ -98,8 +103,12 @@ func (f *fakeEnt) isDir() bool { return f.dir }
+ 
+ var fakeStore = struct {
+ 	sync.Mutex
+-	m map[string]*fakeFS
+-}{m: map[string]*fakeFS{}}
++	m      map[string]*fakeFS
++	grants map[string]*grant // address → the machine that let it in (session.go)
++}{m: map[string]*fakeFS{}, grants: map[string]*grant{}}
++
++func (fs *fakeFS) touch()          { fs.at.Store(time.Now().UnixNano()) }
++func (fs *fakeFS) used() time.Time { return time.Unix(0, fs.at.Load()) }
+ 
+ const fakeFSIdle = 36 * time.Hour
+ 
+@@ -107,15 +116,22 @@ func getFakeFS(key, user, ip string) *fakeFS {
+ 	fakeStore.Lock()
+ 	defer fakeStore.Unlock()
+ 	fs := fakeStore.m[key]
+-	if fs == nil || time.Since(fs.at) > fakeFSIdle {
++	if fs != nil && time.Since(fs.used()) > fakeFSIdle {
++		fs = nil
++	}
++	// an address let in by somebody's firewall finds that machine, unless it
++	// has worked on its own since the rule was written
++	if g := fakeStore.grants[ip]; g != nil && time.Since(g.at) < grantFor && (fs == nil || fs.used().Before(g.at)) {
++		fs = g.fs
++	}
++	if fs == nil {
+ 		fs = newFakeFS(user, ip)
+-		fakeStore.m[key] = fs
+ 	}
+-	fs.user, fs.ip = user, ip
+-	fs.at = time.Now()
++	fakeStore.m[key] = fs
++	fs.touch()
+ 	if len(fakeStore.m) > 2048 { // bounded: drop idle ones
+ 		for k, x := range fakeStore.m {
+-			if x != fs && time.Since(x.at) > fakeFSIdle {
++			if x != fs && time.Since(x.used()) > fakeFSIdle {
+ 				delete(fakeStore.m, k)
+ 			}
+ 		}
+@@ -211,23 +227,14 @@ func newFakeFS(user, ip string) *fakeFS {
+ 	if user == "" {
+ 		user = "root"
+ 	}
+-	home := "/root"
+-	if user != "root" {
+-		home = "/home/" + user
+-	}
++	home := homeOf(user)
+ 	fs := &fakeFS{
+ 		user:    user,
+ 		ip:      ip,
+ 		cwd:     home,
+ 		ents:    map[string]*fakeEnt{},
+ 		nextPid: 4800 + rand.Intn(300),
+-		vars: map[string]string{
+-			"HOME": home, "USER": user, "LOGNAME": user, "PWD": home,
+-			"SHELL": "/bin/bash", "TERM": "xterm", "LANG": "en_US.UTF-8",
+-			"PATH":     "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+-			"HOSTNAME": machine.Hostname, "HOSTTYPE": machine.Arch,
+-			"OSTYPE": "linux-gnu",
+-		},
++		vars:    shellVars(user),
+ 	}
+ 	dirs, files := append([]string{}, seedDirs...), map[string]seedF{}
+ 	for n, f := range seedFiles {
+@@ -266,6 +273,49 @@ func newFakeFS(user, ip string) *fakeFS {
+ 	for n, f := range files {
+ 		put(n, f)
+ 	}
++	fs.seedUser(user)
++	// canary keys: installer-provided beats embedded fallback
++	if dir := strings.TrimSpace(os.Getenv("ATLAS_CANARY_DIR")); dir != "" {
++		for _, n := range []string{"id_ed25519", "id_ed25519.pub", "id_rsa", "id_rsa.pub"} {
++			if b, err := os.ReadFile(dir + "/" + n); err == nil && len(b) > 20 {
++				fs.ents["/root/.ssh/"+n] = &fakeEnt{size: int64(len(b)), data: string(b), mt: now - 37400000}
++			}
++		}
++	}
++	for name, content := range canaryFiles {
++		p := "/root/.ssh/" + name[strings.LastIndex(name, "/")+1:]
++		if _, ok := fs.ents[p]; !ok {
++			fs.ents[p] = &fakeEnt{size: int64(len(content)), data: content, mt: now - 37400000}
++		}
++	}
++	fs.hist = append(fs.hist, strings.Split(defaultHistory, "\n")...)
++	fs.seedLogs()
++	fs.seedProc()
++	return fs
++}
++
++// homeOf is a login's home directory: root→/root, else /home/<user>.
++func homeOf(user string) string {
++	if user != "" && user != "root" {
++		return "/home/" + user
++	}
++	return "/root"
++}
++
++func shellVars(user string) map[string]string {
++	home := homeOf(user)
++	return map[string]string{
++		"HOME": home, "USER": user, "LOGNAME": user, "PWD": home,
++		"SHELL": "/bin/bash", "TERM": "xterm", "LANG": "en_US.UTF-8",
++		"PATH":     "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
++		"HOSTNAME": machine.Hostname, "HOSTTYPE": machine.Arch,
++		"OSTYPE": "linux-gnu",
++	}
++}
++
++// seedUser puts a login's home and its planted keys on the machine.
++func (fs *fakeFS) seedUser(user string) {
++	home := homeOf(user)
+ 	if user != "root" {
+ 		// a real non-root login starts in a populated ~/
+ 		fs.ents[home] = &fakeEnt{dir: true, size: 4096, mt: time.Now().Unix() - 37400000}
+@@ -285,24 +335,6 @@ func newFakeFS(user, ip string) *fakeFS {
+ 	} else if deleted {
+ 		delete(fs.ents, home+"/.ssh/authorized_keys")
+ 	}
+-	// canary keys: installer-provided beats embedded fallback
+-	if dir := strings.TrimSpace(os.Getenv("ATLAS_CANARY_DIR")); dir != "" {
+-		for _, n := range []string{"id_ed25519", "id_ed25519.pub", "id_rsa", "id_rsa.pub"} {
+-			if b, err := os.ReadFile(dir + "/" + n); err == nil && len(b) > 20 {
+-				fs.ents["/root/.ssh/"+n] = &fakeEnt{size: int64(len(b)), data: string(b), mt: now - 37400000}
+-			}
+-		}
+-	}
+-	for name, content := range canaryFiles {
+-		p := "/root/.ssh/" + name[strings.LastIndex(name, "/")+1:]
+-		if _, ok := fs.ents[p]; !ok {
+-			fs.ents[p] = &fakeEnt{size: int64(len(content)), data: content, mt: now - 37400000}
+-		}
+-	}
+-	fs.hist = append(fs.hist, strings.Split(defaultHistory, "\n")...)
+-	fs.seedLogs()
+-	fs.seedProc()
+-	return fs
+ }
+ 
+ // ---------------- path helpers ----------------
+@@ -319,17 +351,15 @@ func cleanPath(p string) string {
+ 
+ // resolve turns a possibly relative path into an absolute one using cwd and ~.
+ // home is the logged-in user's home directory (root→/root, else /home/<u>).
+-func (fs *fakeFS) home() string {
+-	if fs.user != "" && fs.user != "root" {
+-		return "/home/" + fs.user
+-	}
+-	return "/root"
+-}
++func (fs *fakeFS) home() string { return homeOf(fs.user) }
+ 
+ func (fs *fakeFS) resolve(p string) string {
+-	if p == "" || p == "~" {
++	if p == "" {
+ 		return fs.cwd
+ 	}
++	if p == "~" {
++		return fs.home()
++	}
+ 	if strings.HasPrefix(p, "~/") {
+ 		p = fs.home() + "/" + p[2:]
+ 	} else if strings.HasPrefix(p, "~") {
+@@ -745,7 +775,7 @@ func (fs *fakeFS) exec(line string, answer func(string) (string, string)) (strin
+ // execLocked is exec with the fs mutex already held — subshells `(a; b)` and
+ // `eval` recurse into it without double-locking.
+ func (fs *fakeFS) execLocked(line string, answer func(string) (string, string)) (string, string) {
+-	fs.at = time.Now()
++	fs.touch()
+ 	fs.ans = answer
+ 	fs.refreshProc()
+ 	fs.hist = append(fs.hist, line)
+@@ -961,7 +991,7 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ 		}
+ 	}
+ 	if hdDelim != "" {
+-		fs.hd = &heredoc{delim: hdDelim, cmd: cmdline, stripTabs: hdTabs}
++		fs.hd = &heredoc{delim: hdDelim, cmd: raw, stripTabs: hdTabs} // raw: with its redirection
+ 		return "", true, "atlas-fakefs", false
+ 	}
+ 	// background marker: `cmd &`
+@@ -1027,7 +1057,9 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ 		exact = fs.exact
+ 	}
+ 	if errNull {
+-		out = dropErrLines(out)
++		if out = dropErrLines(out); owned && fs.stderr {
++			out = ""
++		}
+ 	}
+ 	if target != "" {
+ 		p := fs.resolve(target)
+@@ -1060,7 +1092,7 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ // runCmd is the per-command switch. owned=false means "not our business",
+ // the caller must consult the YAML commands.
+ func (fs *fakeFS) runCmd(seg string, bg bool, answer func(string) (string, string), stdin string) (out string, ok bool, name string, owned bool) {
+-	fs.exact = false
++	fs.exact, fs.stderr = false, false
+ 	args := tokensVars(seg, fs.vars)
+ 	if len(args) == 0 {
+ 		return "", true, "", false
+@@ -1069,6 +1101,7 @@ func (fs *fakeFS) runCmd(seg string, bg bool, answer func(string) (string, strin
+ 		fs.exact = true
+ 		return o, code == 0, "atlas-fakefs", true
+ 	}
++	sudo := args[0] == "sudo"
+ 	// unwrap env prefixes: sudo, env, nohup, setsid, timeout, busybox, stdbuf
+ 	nohup := false
+ 	for len(args) > 1 {
+@@ -1118,6 +1151,16 @@ unwrapped:
+ 		}
+ 	}
+ 
++	// this machine's network, also by full path (/usr/sbin/iptables)
++	if base == argv0 || knownBins[base] != "" && sysDir(path.Dir(argv0)) {
++		switch base {
++		case "iptables", "ip6tables", "iptables-save", "ip6tables-save", "ufw":
++			return fs.firewallCmd(base, args[1:], sudo)
++		case "ping":
++			return fs.pingCmd(args[1:])
++		}
++	}
++
+ 	// direct or interpreted execution of a tracked file
+ 	if strings.Contains(argv0, "/") || nohup {
+ 		target := argv0
+@@ -1312,8 +1355,12 @@ func permOf(name string, e *fakeEnt) string {
+ }
+ 
+ func (fs *fakeFS) cdCmd(args []string) (string, bool, string, bool) {
+-	dst := fs.home()
+-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
++	dst, back := fs.home(), false
++	if len(args) > 0 && args[0] == "-" {
++		if dst, back = fs.vars["OLDPWD"], true; dst == "" {
++			return "bash: cd: OLDPWD not set", false, "atlas-fakefs", true
++		}
++	} else if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+ 		dst = args[0]
+ 	}
+ 	p := fs.resolve(dst)
+@@ -1322,7 +1369,10 @@ func (fs *fakeFS) cdCmd(args []string) (string, bool, string, bool) {
+ 	if (e == nil || !e.dir) && !(e == nil && sysDir(p)) {
+ 		return "bash: cd: " + dst + ": No such file or directory", false, "atlas-fakefs", true
+ 	}
+-	fs.cwd = p
++	fs.vars["OLDPWD"], fs.vars["PWD"], fs.cwd = fs.cwd, p, p
++	if back {
++		return p, true, "atlas-fakefs", true
++	}
+ 	return "", true, "atlas-fakefs", true
+ }
+ 
+@@ -3174,7 +3224,7 @@ func stripHere(s string, stdin string) (cmd, in, delim string, tabs bool) {
+ 					w.WriteRune(rs[i])
+ 					i++
+ 				}
+-				return strings.TrimSpace(b.String()), w.String() + "\n", "", false
++				return strings.TrimSpace(b.String() + string(rs[i:])), w.String() + "\n", "", false
+ 			}
+ 			if i < len(rs) && rs[i] == '-' {
+ 				tabs = true
+@@ -3207,7 +3257,7 @@ func stripHere(s string, stdin string) (cmd, in, delim string, tabs bool) {
+ 				d.WriteRune(rs[i])
+ 				i++
+ 			}
+-			return strings.TrimSpace(b.String()), stdin, d.String(), tabs
++			return strings.TrimSpace(b.String() + string(rs[i:])), stdin, d.String(), tabs
+ 		}
+ 		b.WriteRune(c)
+ 	}
+diff --git a/internal/protocols/strategies/SSH/fakefs_logs.go b/internal/protocols/strategies/SSH/fakefs_logs.go
+index dea5aed..39fcc03 100644
+--- a/internal/protocols/strategies/SSH/fakefs_logs.go
++++ b/internal/protocols/strategies/SSH/fakefs_logs.go
+@@ -115,20 +115,27 @@ func (fs *fakeFS) authLog(r *rand.Rand, hour, now time.Time) string {
+ 		}
+ 	}
+ 	// this session's own login, as sshd writes it
+-	port := 30000 + r.Intn(35000)
+-	pid += 3
+-	user := fs.user
++	b.WriteString(loginLines(r, now, pid+3, fs.user, fs.ip))
++	return b.String()
++}
++
++// loginLines is one accepted login, as sshd and logind write it.
++func loginLines(r *rand.Rand, now time.Time, pid int, user, ip string) string {
++	var b strings.Builder
++	host, st, port := machine.Hostname, syslogStamp(now), 30000+r.Intn(35000)
+ 	uid := 0
+ 	if user != "root" {
+ 		uid = 1000
+ 	}
+-	st := syslogStamp(now)
+-	fmt.Fprintf(&b, "%s %s sshd[%d]: Accepted password for %s from %s port %d ssh2\n", st, host, pid, user, fs.ip, port)
++	fmt.Fprintf(&b, "%s %s sshd[%d]: Accepted password for %s from %s port %d ssh2\n", st, host, pid, user, ip, port)
+ 	fmt.Fprintf(&b, "%s %s sshd[%d]: pam_unix(sshd:session): session opened for user %s(uid=%d) by (uid=0)\n", st, host, pid, user, uid)
+ 	fmt.Fprintf(&b, "%s %s systemd-logind[812]: New session %d of user %s.\n", st, host, 4000+r.Intn(900), user)
+ 	return b.String()
+ }
+ 
++// dropMAC: this card, the provider's gateway (as in the ARP table), IPv4.
++func dropMAC() string { return machine.WanMAC + ":84:16:f9:02:11:40:08:00" }
++
+ func syslogLines(r *rand.Rand, hour time.Time) string {
+ 	host := machine.Hostname
+ 	msgs := []string{
+@@ -145,7 +152,7 @@ func syslogLines(r *rand.Rand, hour time.Time) string {
+ 		"nvidia-persistenced[1104]: Verbose syslog connection opened",
+ 		"rsyslogd: [origin software=\"rsyslogd\" swVersion=\"8.2112.0\" x-pid=\"733\" x-info=\"https://www.rsyslog.com\"] rsyslogd was HUPed",
+ 		"CRON[%d]: (root) CMD (/usr/local/bin/backup-sync.sh >/dev/null 2>&1)",
+-		"kernel: [UFW BLOCK] IN=eth0 OUT= MAC=52:54:00:3a:1f:c2 SRC=%s DST=10.20.0.5 LEN=44 TOS=0x00 PREC=0x00 TTL=242 ID=54321 PROTO=TCP SPT=%d DPT=3389 WINDOW=1024 RES=0x00 SYN URGP=0",
++		"kernel: [IPT DROP] IN=" + machine.WanIf + " OUT= MAC=" + dropMAC() + " SRC=%s DST=" + machine.PublicIP + " LEN=44 TOS=0x00 PREC=0x00 TTL=242 ID=54321 PROTO=TCP SPT=%d DPT=3389 WINDOW=1024 RES=0x00 SYN URGP=0",
+ 	}
+ 	var b strings.Builder
+ 	t := hour.Add(-20 * time.Hour)
+@@ -180,8 +187,8 @@ func kernLines(r *rand.Rand, hour time.Time) string {
+ 			break
+ 		}
+ 		up := t.Sub(boot).Seconds()
+-		fmt.Fprintf(&b, "%s %s kernel: [%d.%06d] [UFW BLOCK] IN=eth0 OUT= MAC=52:54:00:3a:1f:c2 SRC=%s DST=10.20.0.5 LEN=40 TOS=0x00 PREC=0x00 TTL=%d ID=%d PROTO=TCP SPT=%d DPT=%d WINDOW=1024 RES=0x00 SYN URGP=0\n",
+-			syslogStamp(t), host, int(up), r.Intn(1000000), randIP(r), 40+r.Intn(200), r.Intn(65535), 30000+r.Intn(35000), []int{23, 445, 3389, 5900, 8080, 1433}[r.Intn(6)])
++		fmt.Fprintf(&b, "%s %s kernel: [%d.%06d] [IPT DROP] IN=%s OUT= MAC=%s SRC=%s DST=%s LEN=40 TOS=0x00 PREC=0x00 TTL=%d ID=%d PROTO=TCP SPT=%d DPT=%d WINDOW=1024 RES=0x00 SYN URGP=0\n",
++			syslogStamp(t), host, int(up), r.Intn(1000000), machine.WanIf, dropMAC(), randIP(r), machine.PublicIP, 40+r.Intn(200), r.Intn(65535), 30000+r.Intn(35000), []int{445, 3389, 5900, 1433, 139, 2222}[r.Intn(6)])
+ 	}
+ 	return b.String()
+ }
+diff --git a/internal/protocols/strategies/SSH/fakefs_proc.go b/internal/protocols/strategies/SSH/fakefs_proc.go
+index 12fa9b4..7a55a26 100644
+--- a/internal/protocols/strategies/SSH/fakefs_proc.go
++++ b/internal/protocols/strategies/SSH/fakefs_proc.go
+@@ -258,10 +258,10 @@ func init() {
+ 	for _, b := range strings.Fields(`alias bg bind break builtin caller cd command compgen complete continue declare dirs disown echo enable eval exec exit export false fc fg getopts hash help history jobs kill let local logout mapfile popd printf pushd pwd read readarray readonly return set shift shopt source suspend test times trap true type typeset ulimit umask unalias unset wait`) {
+ 		shellBuiltins[b] = true
+ 	}
+-	for _, b := range strings.Fields(`awk base64 basename bash cat chattr chmod chown cp crontab curl cut date dd df diff dirname du env file find free grep gzip head hostname id ip kill killall last less ln ls lsattr lsblk lscpu md5sum mkdir mktemp more mount mv nano netstat nohup nproc openssl perl pgrep pkill ps python3 readlink realpath rm rmdir rsync scp screen sed sh sha256sum sleep sort ss ssh stat su sudo systemctl tail tar tee timeout top touch tr uname uniq unzip uptime vi vim w wc wget which who whoami xargs xz zip nvidia-smi docker mysql mysqldump git make gcc python crontab dmidecode lspci`) {
++	for _, b := range strings.Fields(`awk base64 basename bash cat chattr chmod chown cp crontab curl cut date dd df diff dirname du env file find free grep gzip head hostname id ip kill killall last less ln ls lsattr lsblk lscpu md5sum mkdir mktemp more mount mv nano netstat nohup nproc openssl perl pgrep ping pkill ps python3 readlink realpath rm rmdir rsync scp screen sed sh sha256sum sleep sort ss ssh stat su sudo systemctl tail tar tee timeout top touch tr uname uniq unzip uptime vi vim w wc wget which who whoami xargs xz zip nvidia-smi docker mysql mysqldump git make gcc python crontab dmidecode lspci`) {
+ 		knownBins[b] = "/usr/bin/" + b
+ 	}
+-	for _, b := range strings.Fields(`ip ss ifconfig iptables useradd usermod sshd chpasswd dmidecode lspci`) {
++	for _, b := range strings.Fields(`ip ss ifconfig iptables ip6tables iptables-save ip6tables-save ufw useradd usermod sshd chpasswd dmidecode lspci`) {
+ 		knownBins[b] = "/usr/sbin/" + b
+ 	}
+ 	knownBins["python"] = "" // Ubuntu 22.04 has only python3
+diff --git a/internal/protocols/strategies/SSH/fakenet.go b/internal/protocols/strategies/SSH/fakenet.go
+new file mode 100644
+index 0000000..4381312
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakenet.go
+@@ -0,0 +1,196 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++//
++// The network around the fake machine, as text. ping sends nothing and
++// resolves nothing: who answers is decided here.
++package SSH
++
++import (
++	"fmt"
++	"math/rand"
++	"net"
++	"strconv"
++	"strings"
++)
++
++// lanHosts are the machines of the office network that the notes, the
++// history, last and the ARP table mention.
++var lanHosts = map[string]string{
++	"10.20.0.1":  "gw",
++	"10.20.0.12": "nas-01",
++	"10.20.0.21": "vault-01",
++	"10.20.0.53": "dns",
++	"10.20.6.41": "ws-41",
++}
++
++// wellKnown names are the ones people ping to see whether a box is online.
++var wellKnown = map[string]string{
++	"google.com":     "142.250.185.78",
++	"cloudflare.com": "104.16.132.229",
++	"github.com":     "140.82.121.4",
++}
++
++const (
++	lanDomain    = ".office.lan"
++	pingMaxLines = 50
++)
++
++// lanLookup finds an office machine by address or by name.
++func lanLookup(h string) (ip, fqdn string, ok bool) {
++	if n, found := lanHosts[h]; found {
++		return h, n + lanDomain, true
++	}
++	for i, n := range lanHosts {
++		if strings.EqualFold(h, n) || strings.EqualFold(h, n+lanDomain) {
++			return i, n + lanDomain, true
++		}
++	}
++	return "", "", false
++}
++
++// officeNet is 10.20.0.0/16.
++func officeNet(ip net.IP) bool {
++	p := ip.To4()
++	return p != nil && p[0] == 10 && p[1] == 20
++}
++
++// nameAddr is the address the box believes an outside name has: always the
++// same for one name, and never asked of a real resolver.
++func nameAddr(name string) string {
++	if a := wellKnown[strings.TrimPrefix(strings.ToLower(name), "www.")]; a != "" {
++		return a
++	}
++	return randIP(rand.New(rand.NewSource(int64(fnv32("dns|" + strings.ToLower(name))))))
++}
++
++// pingCmd answers ping. A target it does not model (IPv6) is left alone.
++func (fs *fakeFS) pingCmd(args []string) (string, bool, string, bool) {
++	fs.exact = true
++	fail := func(s string) (string, bool, string, bool) {
++		fs.stderr = true
++		return s + "\n", false, "atlas-fakefs", true
++	}
++	n, size, quiet, target := 4, 56, false, ""
++	for i := 0; i < len(args); i++ {
++		a := args[i]
++		if len(a) < 2 || a[0] != '-' {
++			target = a
++			continue
++		}
++		for k := 1; k < len(a); k++ {
++			if a[k] == 'q' {
++				quiet = true
++			}
++			if a[k] == '6' {
++				return "", true, "", false
++			}
++			if strings.IndexByte("ciwWstIlmMpQSFTe", a[k]) < 0 {
++				continue
++			}
++			v := a[k+1:]
++			if v == "" {
++				if i++; i >= len(args) {
++					return fail("ping: option requires an argument -- '" + string(a[k]) + "'")
++				}
++				v = args[i]
++			}
++			if a[k] == 'c' || a[k] == 's' {
++				x, err := strconv.Atoi(v)
++				if err != nil || x < 0 || (x == 0 && a[k] == 'c') {
++					return fail("ping: invalid argument: '" + v + "'")
++				}
++				if a[k] == 'c' {
++					n = x
++				} else if x <= 65507 {
++					size = x
++				}
++			}
++			break
++		}
++	}
++	if target == "" {
++		return fail("ping: usage error: Destination address required")
++	}
++	if strings.Contains(target, ":") {
++		return "", true, "", false
++	}
++	if n > pingMaxLines {
++		n = pingMaxLines
++	}
++
++	shown, addr := target, target
++	ip := net.ParseIP(target)
++	if ip == nil {
++		switch lip, fqdn, ok := lanLookup(target); {
++		case ok:
++			shown, addr = fqdn, lip
++		case target == "localhost":
++			addr = "127.0.0.1"
++		case strings.EqualFold(target, machine.Hostname) || strings.EqualFold(target, machine.FQDN):
++			shown, addr = machine.Hostname, "127.0.1.1"
++		case !strings.Contains(strings.Trim(target, "."), ".") || strings.HasSuffix(target, lanDomain) || strings.ContainsAny(target, "/@ "):
++			return fail("ping: " + target + ": Name or service not known")
++		default:
++			addr = nameAddr(target)
++		}
++		ip = net.ParseIP(addr)
++	}
++	from := addr
++	if shown != addr {
++		from = shown + " (" + addr + ")"
++	}
++
++	self := ip.IsLoopback() || addr == machine.LanIP || addr == machine.PublicIP || addr == "172.17.0.1"
++	_, _, onLan := lanLookup(addr)
++	base, ttl := 4+float64(fnv32(addr)%300)/10, 48+int(fnv32(addr)%10)
++	up, unreachable := true, false
++	switch {
++	case self:
++		base, ttl = 0.03, 64
++	case onLan:
++		base, ttl = 0.21, 64
++	case officeNet(ip):
++		up, unreachable = false, true
++	case ip.IsPrivate() || ip.IsUnspecified() || ip.IsMulticast():
++		up = false
++	}
++
++	var b strings.Builder
++	fmt.Fprintf(&b, "PING %s (%s) %d(%d) bytes of data.\n", shown, addr, size, size+28)
++	r := rand.New(rand.NewSource(int64(fnv32(addr)) + int64(n)))
++	lo, hi, sum := 1e9, 0.0, 0.0
++	for i := 1; i <= n; i++ {
++		t := base * (1 + r.Float64()*0.3)
++		lo, hi, sum = min(lo, t), max(hi, t), sum+t
++		if up && !quiet {
++			fmt.Fprintf(&b, "%d bytes from %s: icmp_seq=%d ttl=%d time=%s ms\n", size+8, from, i, ttl, pingMs(t))
++		} else if unreachable && !quiet {
++			fmt.Fprintf(&b, "From %s icmp_seq=%d Destination Host Unreachable\n", machine.LanIP, i)
++		}
++	}
++	ms := 0
++	if n > 1 {
++		ms = (n-1)*1001 + r.Intn(9*n)
++	}
++	fmt.Fprintf(&b, "\n--- %s ping statistics ---\n", shown)
++	switch {
++	case up:
++		avg := sum / float64(n)
++		fmt.Fprintf(&b, "%d packets transmitted, %d received, 0%% packet loss, time %dms\nrtt min/avg/max/mdev = %.3f/%.3f/%.3f/%.3f ms\n", n, n, ms, lo, avg, hi, (hi-lo)/3)
++	case unreachable:
++		fmt.Fprintf(&b, "%d packets transmitted, 0 received, +%d errors, 100%% packet loss, time %dms\n\n", n, n, ms)
++	default:
++		fmt.Fprintf(&b, "%d packets transmitted, 0 received, 100%% packet loss, time %dms\n\n", n, ms)
++	}
++	return b.String(), up, "atlas-fakefs", true
++}
++
++// pingMs: three significant digits, like iputils.
++func pingMs(t float64) string {
++	switch {
++	case t < 1:
++		return fmt.Sprintf("%.3f", t)
++	case t < 10:
++		return fmt.Sprintf("%.2f", t)
++	}
++	return fmt.Sprintf("%.1f", t)
++}
+diff --git a/internal/protocols/strategies/SSH/firewall.go b/internal/protocols/strategies/SSH/firewall.go
+new file mode 100644
+index 0000000..513f070
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/firewall.go
+@@ -0,0 +1,1193 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++//
++// iptables for the fake machine. Someone who takes a box over rewrites its
++// firewall to keep the others out; a real iptables says nothing when a change
++// works and shows it in the next listing. The rules are lines in memory:
++// nothing here reads or changes the firewall of the server the shell runs on.
++package SSH
++
++import (
++	"fmt"
++	"net"
++	"regexp"
++	"strconv"
++	"strings"
++	"time"
++)
++
++const (
++	fwMaxRules  = 200 // rules one machine keeps, all chains together
++	fwMaxChains = 40  // chains of its own
++	fwMaxArg    = 256 // bytes of one argument
++	fwMaxArgs   = 80
++	fwVersion   = "v1.8.7 (nf_tables)" // Ubuntu 22.04
++)
++
++// fwMatch is one match (or the target's options) in the two ways iptables
++// writes it: as typed (-S) and as listed (-L, names or numbers).
++type fwMatch struct{ save, list, names string }
++
++type fwRule struct {
++	proto, src, dst, in, out                string
++	protoNot, srcNot, dstNot, inNot, outNot bool
++	matches                                 []fwMatch
++	jump                                    string
++	jumpGoto                                bool
++	opts                                    fwMatch // the target's own options
++	since                                   time.Time
++	rate                                    float64 // packets a second, for the counters
++	size                                    float64 // bytes a packet
++}
++
++type fwChain struct {
++	name, policy string // policy "" = made by the visitor
++	rules        []*fwRule
++	since        time.Time
++}
++
++// fwTables: table name → chains, in listing order.
++type fwTables map[string][]*fwChain
++
++var fwBuiltin = map[string][]string{
++	"filter":   {"INPUT", "FORWARD", "OUTPUT"},
++	"nat":      {"PREROUTING", "INPUT", "OUTPUT", "POSTROUTING"},
++	"mangle":   {"PREROUTING", "INPUT", "FORWARD", "OUTPUT", "POSTROUTING"},
++	"raw":      {"PREROUTING", "OUTPUT"},
++	"security": {"INPUT", "FORWARD", "OUTPUT"},
++}
++
++// fwOpenPorts agrees with what ss lists on 0.0.0.0.
++const fwOpenPorts = "80,443,2375,8088,9100"
++
++func (t fwTables) table(name string) []*fwChain {
++	if t[name] == nil {
++		for _, c := range fwBuiltin[name] {
++			t[name] = append(t[name], &fwChain{name: c, policy: "ACCEPT", since: time.Now()})
++		}
++	}
++	return t[name]
++}
++
++func (t fwTables) chain(table, name string) *fwChain {
++	for _, c := range t.table(table) {
++		if c.name == name {
++			return c
++		}
++	}
++	return nil
++}
++
++func (t fwTables) count() (rules, chains int) {
++	for _, cs := range t {
++		for _, c := range cs {
++			rules += len(c.rules)
++			if c.policy == "" {
++				chains++
++			}
++		}
++	}
++	return
++}
++
++// newFirewall is the firewall of the box as its owner left it.
++func newFirewall() fwTables {
++	t := fwTables{}
++	booted := time.Unix(bootEpoch(), 0)
++	t.table("filter")
++	for _, c := range t["filter"] {
++		c.since = booted
++	}
++	t.chain("filter", "INPUT").policy = "DROP"
++	t.chain("filter", "FORWARD").policy = "DROP"
++	in := t.chain("filter", "INPUT")
++	for _, r := range []struct {
++		args       string
++		rate, size float64
++	}{
++		{"-i lo -j ACCEPT", 0.81, 412},
++		{"-m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT", 9.4, 870},
++		{"-s 10.20.0.0/16 -i " + machine.LanIf + " -j ACCEPT", 0.013, 96},
++		{"-p tcp --dport 22 -j ACCEPT", 0.052, 60},
++		{"-p tcp -m multiport --dports " + fwOpenPorts + " -j ACCEPT", 0.031, 58},
++		{"-m limit --limit 3/min -j LOG --log-prefix", 0.012, 44},
++	} {
++		a := strings.Fields(r.args)
++		if a[len(a)-1] == "--log-prefix" {
++			a = append(a, "[IPT DROP] ")
++		}
++		c, err := parseFw(a, false)
++		if err != "" {
++			continue
++		}
++		for _, x := range c.rules() {
++			x.since, x.rate, x.size = booted, r.rate, r.size
++			in.rules = append(in.rules, x)
++		}
++	}
++	return t
++}
++
++// ---------------- writing rules ----------------
++
++func fwNot(not bool) string {
++	if not {
++		return "! "
++	}
++	return ""
++}
++
++// spec is the rule as -S and iptables-save write it; two rules are the same
++// rule when their specs are.
++func (r *fwRule) spec() string {
++	var p []string
++	add := func(flag, v string, not bool) {
++		if v != "" {
++			p = append(p, fwNot(not)+flag+" "+v)
++		}
++	}
++	add("-s", r.src, r.srcNot)
++	add("-d", r.dst, r.dstNot)
++	add("-i", r.in, r.inNot)
++	add("-o", r.out, r.outNot)
++	add("-p", r.proto, r.protoNot)
++	for _, m := range r.matches {
++		if m.save != "" {
++			p = append(p, m.save)
++		}
++	}
++	if r.jump != "" {
++		j := "-j "
++		if r.jumpGoto {
++			j = "-g "
++		}
++		p = append(p, j+r.jump)
++	}
++	if r.opts.save != "" {
++		p = append(p, r.opts.save)
++	}
++	return strings.Join(p, " ")
++}
++
++func (r *fwRule) counters() (pkts, bytes int64) {
++	pkts = int64(time.Since(r.since).Seconds() * r.rate)
++	return pkts, int64(float64(pkts) * r.size)
++}
++
++func (c *fwChain) counters() (pkts, bytes int64) {
++	if c.policy == "" {
++		return 0, 0
++	}
++	rate := map[string]float64{"INPUT": 0.11, "OUTPUT": 8.7}[c.name]
++	pkts = int64(time.Since(c.since).Seconds() * rate)
++	return pkts, pkts * 52
++}
++
++// fwNum is a counter as iptables rounds it: 99999, 1234K, 56M.
++func fwNum(n int64) string {
++	if n <= 99999 {
++		return strconv.FormatInt(n, 10)
++	}
++	for _, u := range []string{"K", "M", "G"} {
++		n = (n + 500) / 1000
++		if n <= 9999 || u == "G" {
++			return strconv.FormatInt(n, 10) + u
++		}
++	}
++	return ""
++}
++
++func fwAddr(a string, c *fwCmd) string {
++	switch {
++	case a == "" && !c.numeric:
++		return "anywhere"
++	case a == "" && c.v6:
++		return "::/0"
++	case a == "":
++		return "0.0.0.0/0"
++	}
++	return strings.TrimSuffix(strings.TrimSuffix(a, "/32"), "/128")
++}
++
++func (r *fwRule) line(n int, c *fwCmd) string {
++	var b strings.Builder
++	if c.numbers {
++		fmt.Fprintf(&b, "%-4d ", n)
++	}
++	if c.verbose {
++		p, by := r.counters()
++		if c.exact {
++			fmt.Fprintf(&b, "%8d %8d ", p, by)
++		} else {
++			fmt.Fprintf(&b, "%5s %5s ", fwNum(p), fwNum(by))
++		}
++	}
++	bang := func(not bool) string {
++		if not {
++			return "!"
++		}
++		return " "
++	}
++	proto := r.proto
++	if proto == "" {
++		proto = "all"
++	}
++	fmt.Fprintf(&b, "%-9s %s%-5s", r.jump, bang(r.protoNot), proto)
++	if c.v6 {
++		b.WriteString("   ")
++	} else {
++		b.WriteString("-- ")
++	}
++	if c.verbose {
++		star := func(s string) string {
++			if s == "" && c.numeric {
++				return "*"
++			} else if s == "" {
++				return "any"
++			}
++			return s
++		}
++		fmt.Fprintf(&b, "%s%-6s %-6s ", bang(r.inNot), star(r.in), strings.TrimSpace(bang(r.outNot)+star(r.out)))
++	}
++	fmt.Fprintf(&b, "%s%-19s %s%-19s ", bang(r.srcNot), fwAddr(r.src, c), bang(r.dstNot), fwAddr(r.dst, c))
++	for _, m := range append(append([]fwMatch{}, r.matches...), r.opts) {
++		s := m.list
++		if !c.numeric && m.names != "" {
++			s = m.names
++		}
++		if s != "" {
++			b.WriteString(" " + s)
++		}
++	}
++	if r.jumpGoto {
++		b.WriteString("[goto] ")
++	}
++	return b.String() + "\n"
++}
++
++func (t fwTables) list(c *fwCmd, ch *fwChain) string {
++	var b strings.Builder
++	if ch.policy == "" {
++		n := 0
++		for _, x := range t.table(c.table) {
++			for _, r := range x.rules {
++				if r.jump == ch.name {
++					n++
++				}
++			}
++		}
++		fmt.Fprintf(&b, "Chain %s (%d references)\n", ch.name, n)
++	} else if c.verbose {
++		p, by := ch.counters()
++		fmt.Fprintf(&b, "Chain %s (policy %s %s packets, %s bytes)\n", ch.name, ch.policy, fwNum(p), fwNum(by))
++	} else {
++		fmt.Fprintf(&b, "Chain %s (policy %s)\n", ch.name, ch.policy)
++	}
++	if c.numbers {
++		b.WriteString("num  ")
++	}
++	if c.verbose && c.exact {
++		b.WriteString("    pkts      bytes ")
++	} else if c.verbose {
++		b.WriteString(" pkts bytes ")
++	}
++	b.WriteString("target     prot opt")
++	if c.verbose {
++		b.WriteString(" in     out    ")
++	}
++	b.WriteString(" source               destination         \n")
++	for i, r := range ch.rules {
++		b.WriteString(r.line(i+1, c))
++	}
++	return b.String()
++}
++
++func (t fwTables) saveTable(name string) string {
++	var b strings.Builder
++	fmt.Fprintf(&b, "# Generated by iptables-save v1.8.7 on %s\n*%s\n", time.Now().Format("Mon Jan _2 15:04:05 2006"), name)
++	for _, c := range t.table(name) {
++		pol := c.policy
++		if pol == "" {
++			pol = "-"
++		}
++		p, by := c.counters()
++		fmt.Fprintf(&b, ":%s %s [%d:%d]\n", c.name, pol, p, by)
++	}
++	for _, c := range t.table(name) {
++		for _, r := range c.rules {
++			b.WriteString(strings.TrimSpace("-A "+c.name+" "+r.spec()) + "\n")
++		}
++	}
++	fmt.Fprintf(&b, "COMMIT\n# Completed on %s\n", time.Now().Format("Mon Jan _2 15:04:05 2006"))
++	return b.String()
++}
++
++// ---------------- reading a command line ----------------
++
++type fwCmd struct {
++	op                               byte
++	table, chain, arg                string
++	num                              int
++	hasNum                           bool
++	numeric, verbose, exact, numbers bool
++	v6                               bool
++	srcs, dsts                       []string
++	rule                             fwRule
++}
++
++// rules is the rule once per -s and -d address: `-s a,b` makes two.
++func (c *fwCmd) rules() []*fwRule {
++	srcs, dsts := c.srcs, c.dsts
++	if len(srcs) == 0 {
++		srcs = []string{""}
++	}
++	if len(dsts) == 0 {
++		dsts = []string{""}
++	}
++	var out []*fwRule
++	for _, s := range srcs {
++		for _, d := range dsts {
++			r := c.rule
++			r.src, r.dst = s, d
++			r.since, r.rate, r.size = time.Now(), 0.02, 60
++			out = append(out, &r)
++		}
++	}
++	return out
++}
++
++var fwLong = map[string]byte{
++	"append": 'A', "delete": 'D', "replace": 'R', "insert": 'I', "check": 'C', "list": 'L', "list-rules": 'S',
++	"flush": 'F', "zero": 'Z', "new-chain": 'N', "delete-chain": 'X', "rename-chain": 'E', "policy": 'P',
++	"protocol": 'p', "proto": 'p', "source": 's', "src": 's', "destination": 'd', "dst": 'd',
++	"in-interface": 'i', "out-interface": 'o', "jump": 'j', "goto": 'g', "match": 'm', "table": 't',
++	"numeric": 'n', "verbose": 'v', "exact": 'x', "line-numbers": '0', "wait": 'w', "wait-interval": 'W',
++	"fragments": 'f', "ipv4": '4', "ipv6": '6', "version": 'V', "help": 'h', "set-counters": 'c',
++}
++
++var fwProtos = map[string]string{"0": "all", "1": "icmp", "6": "tcp", "17": "udp", "47": "gre", "50": "esp", "51": "ah", "58": "ipv6-icmp", "132": "sctp", "icmpv6": "ipv6-icmp"}
++
++var fwServices = map[string]string{"21": "ftp", "22": "ssh", "23": "telnet", "25": "smtp", "53": "domain", "80": "http", "110": "pop3", "143": "imap2", "443": "https", "3306": "mysql", "5432": "postgresql", "6379": "redis", "8080": "http-alt"}
++
++// modules whose options are kept as they were typed
++var fwOther = map[string]bool{"recent": true, "string": true, "iprange": true, "connlimit": true, "hashlimit": true, "owner": true, "addrtype": true, "time": true, "length": true, "mark": true, "connmark": true, "pkttype": true, "u32": true, "ttl": true, "tos": true, "set": true, "statistic": true, "mac": true, "socket": true, "physdev": true}
++
++var fwTargets = map[string]bool{"ACCEPT": true, "DROP": true, "RETURN": true, "QUEUE": true, "REJECT": true, "LOG": true, "MASQUERADE": true, "DNAT": true, "SNAT": true, "REDIRECT": true, "MARK": true, "TCPMSS": true, "NOTRACK": true, "TARPIT": false}
++
++var (
++	reFwBare  = regexp.MustCompile(`^[A-Za-z0-9_.,:/!-]+$`)
++	reFwChain = regexp.MustCompile(`^[^\s!-]\S{0,28}$`)
++	reFwPort  = regexp.MustCompile(`^[0-9]{1,5}(:[0-9]{0,5})?$`)
++)
++
++func fwQuote(s string) string {
++	if reFwBare.MatchString(s) {
++		return s
++	}
++	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
++}
++
++func fwErr(format string, a ...interface{}) string {
++	return "iptables " + fwVersion + ": " + fmt.Sprintf(format, a...) + "\nTry `iptables -h' or 'iptables --help' for more information.\n"
++}
++
++func fwPort(s string) (num, names string, ok bool) {
++	if !reFwPort.MatchString(s) {
++		for n, name := range fwServices {
++			if s == name || (s == "imap" && name == "imap2") {
++				return n, name, true
++			}
++		}
++		return "", "", false
++	}
++	for _, p := range strings.Split(s, ":") {
++		if n, err := strconv.Atoi(p); p != "" && (err != nil || n > 65535) {
++			return "", "", false
++		}
++	}
++	if fwServices[s] != "" {
++		return s, fwServices[s], true
++	}
++	return s, s, true
++}
++
++// fwHost normalizes an address the way iptables stores it: the network of a
++// CIDR, /32 for one host, "" for everything. Names are not resolved.
++func fwHost(s string, v6 bool) (string, bool) {
++	if s == "localhost" && !v6 {
++		s = "127.0.0.1"
++	}
++	addr, mask, has := strings.Cut(s, "/")
++	if !v6 {
++		for strings.Count(addr, ".") < 3 && has && addr != "" { // 10/8
++			addr += ".0"
++		}
++	}
++	ip, bits := net.ParseIP(addr), 128
++	if ip == nil || (ip.To4() != nil) == v6 {
++		return "", false
++	}
++	if !v6 {
++		ip, bits = ip.To4(), 32
++	}
++	ones := bits
++	if has {
++		if m := net.ParseIP(mask); m != nil && !v6 && m.To4() != nil {
++			o, b := net.IPMask(m.To4()).Size()
++			if b == 0 {
++				return "", false
++			}
++			ones = o
++		} else if n, err := strconv.Atoi(mask); err == nil && n >= 0 && n <= bits {
++			ones = n
++		} else {
++			return "", false
++		}
++	}
++	if ones == 0 {
++		return "", true
++	}
++	return fmt.Sprintf("%s/%d", ip.Mask(net.CIDRMask(ones, bits)), ones), true
++}
++
++var fwStates = []string{"INVALID", "NEW", "RELATED", "ESTABLISHED", "UNTRACKED"}
++
++// parseFw reads iptables' arguments; err is what the program would print.
++func parseFw(args []string, v6 bool) (*fwCmd, string) {
++	c := &fwCmd{table: "filter", v6: v6}
++	if len(args) > fwMaxArgs {
++		return c, fwErr("too many arguments")
++	}
++	for i, a := range args {
++		if len(a) > fwMaxArg {
++			return c, fwErr("argument too long: `%s'", a[:32])
++		}
++		args[i] = strings.Map(func(r rune) rune {
++			if r < ' ' || r == 0x7f {
++				return '?'
++			}
++			return r
++		}, a)
++	}
++	var not bool
++	var ports struct{ sport, dport, sName, dName, extra string }
++	var icmp, state, stateMod, limit, burst, multi string
++	var comment *string
++	var modules []string
++	loaded := map[string]bool{}
++	var other []fwMatch
++	var log struct{ prefix, level string }
++	i := 0
++	isValue := func(k int) bool {
++		return k < len(args) && args[k] != "!" && (!strings.HasPrefix(args[k], "-") || args[k] == "-")
++	}
++	isNum := func(k int) bool {
++		if k >= len(args) {
++			return false
++		}
++		_, err := strconv.Atoi(args[k])
++		return err == nil && isValue(k)
++	}
++	for i < len(args) {
++		a := args[i]
++		i++
++		if a == "!" {
++			not = true
++			continue
++		}
++		if !strings.HasPrefix(a, "-") || a == "-" {
++			return c, fwErr("Bad argument `%s'", a)
++		}
++		var letters, val string
++		var hasVal bool
++		if strings.HasPrefix(a, "--") {
++			name, v, eq := strings.Cut(a[2:], "=")
++			val, hasVal = v, eq
++			if l, ok := fwLong[name]; ok {
++				letters = string(l)
++			} else { // an option of a match or a target
++				need := func() bool {
++					if !hasVal && i < len(args) {
++						val, hasVal = args[i], true
++						i++
++					}
++					return hasVal
++				}
++				missing := fwErr("option %q requires an argument", "--"+name)
++				tcpudp := !c.rule.protoNot && (c.rule.proto == "tcp" || c.rule.proto == "udp" || c.rule.proto == "sctp")
++				switch {
++				case tcpudp && (name == "dport" || name == "destination-port" || name == "sport" || name == "source-port"):
++					if !need() {
++						return c, missing
++					}
++					n, s, ok := fwPort(val)
++					if !ok {
++						return c, fwErr("invalid port/service `%s' specified", val)
++					}
++					flag, tag := "dport", "dpt"
++					if name[0] == 's' {
++						flag, tag = "sport", "spt"
++					}
++					if strings.Contains(n, ":") {
++						tag += "s"
++					}
++					bang := ""
++					if not {
++						bang = "!"
++					}
++					save, list, names := " "+fwNot(not)+"--"+flag+" "+n, " "+tag+":"+bang+n, " "+tag+":"+bang+s
++					if flag == "dport" {
++						ports.dport, ports.dName = save+"\x00"+list, names
++					} else {
++						ports.sport, ports.sName = save+"\x00"+list, names
++					}
++				case c.rule.proto == "tcp" && name == "syn":
++					ports.extra = " " + fwNot(not) + "--tcp-flags FIN,SYN,RST,ACK SYN\x00 flags:" + strings.TrimSpace(fwNot(not)) + "0x17/0x02"
++				case c.rule.proto == "tcp" && name == "tcp-flags":
++					if !need() || !isValue(i) {
++						return c, missing
++					}
++					ports.extra = " " + fwNot(not) + "--tcp-flags " + fwQuote(val) + " " + fwQuote(args[i]) + "\x00 tcpflags: " + val + "/" + args[i]
++					i++
++				case (c.rule.proto == "icmp" || c.rule.proto == "ipv6-icmp") && (name == "icmp-type" || name == "icmpv6-type"):
++					if !need() {
++						return c, missing
++					}
++					if n := map[string]string{"echo-request": "8", "echo-reply": "0", "any": "any"}[val]; n != "" {
++						val = n
++					}
++					icmp = fwNot(not) + "--" + name + " " + fwQuote(val) + "\x00" + "icmptype " + val
++				case loaded["multiport"] && (name == "dports" || name == "destination-ports" || name == "sports" || name == "source-ports" || name == "ports"):
++					if !need() {
++						return c, missing
++					}
++					var nums []string
++					for _, p := range strings.Split(val, ",") {
++						n, _, ok := fwPort(p)
++						if !ok {
++							return c, fwErr("invalid port/service `%s' specified", p)
++						}
++						nums = append(nums, n)
++					}
++					if len(nums) > 15 {
++						return c, fwErr("too many ports specified")
++					}
++					k := "ports"
++					if name[0] == 'd' {
++						k = "dports"
++					} else if name[0] == 's' {
++						k = "sports"
++					}
++					multi = "-m multiport " + fwNot(not) + "--" + k + " " + strings.Join(nums, ",") + "\x00multiport " + k + " " + fwNot(not) + strings.Join(nums, ",")
++				case (loaded["conntrack"] && name == "ctstate") || (loaded["state"] && name == "state"):
++					if !need() {
++						return c, missing
++					}
++					want := map[string]bool{}
++					for _, s := range strings.Split(strings.ToUpper(val), ",") {
++						want[s] = true
++					}
++					var have []string
++					for _, s := range fwStates {
++						if want[s] {
++							have = append(have, s)
++							delete(want, s)
++						}
++					}
++					if len(want) > 0 || len(have) == 0 {
++						return c, fwErr("Bad %s value %q", name, val)
++					}
++					stateMod, state = "-m conntrack ", fwNot(not)+name+" "+strings.Join(have, ",")
++					if name == "state" {
++						stateMod = "-m state "
++					}
++				case loaded["limit"] && name == "limit":
++					if !need() {
++						return c, missing
++					}
++					n, per, _ := strings.Cut(val, "/")
++					unit := map[byte]string{'s': "sec", 'm': "min", 'h': "hour", 'd': "day"}[(per + "s")[0]]
++					if _, err := strconv.Atoi(n); err != nil || unit == "" {
++						return c, fwErr("bad rate %q'", val)
++					}
++					limit = n + "/" + unit
++				case loaded["limit"] && name == "limit-burst":
++					if !need() {
++						return c, missing
++					}
++					burst = fwQuote(val)
++				case loaded["comment"] && name == "comment":
++					if !need() {
++						return c, missing
++					}
++					v := val
++					comment = &v
++				case c.rule.jump == "REJECT" && name == "reject-with":
++					if !need() {
++						return c, missing
++					}
++					c.rule.opts = fwMatch{save: "--reject-with " + fwQuote(val), list: "reject-with " + val}
++				case c.rule.jump == "LOG" && strings.HasPrefix(name, "log-"):
++					if (name == "log-prefix" || name == "log-level") && !need() {
++						return c, missing
++					}
++					if name == "log-prefix" {
++						log.prefix = val
++					} else if name == "log-level" {
++						log.level = val
++					}
++				case (c.rule.jump == "DNAT" && name == "to-destination") || (c.rule.jump == "SNAT" && name == "to-source"):
++					if !need() {
++						return c, missing
++					}
++					c.rule.opts = fwMatch{save: "--" + name + " " + fwQuote(val), list: "to:" + val}
++				case (c.rule.jump == "REDIRECT" || c.rule.jump == "MASQUERADE") && name == "to-ports":
++					if !need() {
++						return c, missing
++					}
++					c.rule.opts = fwMatch{save: "--to-ports " + fwQuote(val), list: "redir ports " + val}
++				case len(other) > 0 || c.rule.jump == "MARK" || c.rule.jump == "TCPMSS":
++					words := []string{fwNot(not) + "--" + name}
++					if hasVal {
++						words = append(words, fwQuote(val))
++					}
++					for !hasVal && isValue(i) {
++						words = append(words, fwQuote(args[i]))
++						i++
++					}
++					if len(other) > 0 && c.rule.jump == "" {
++						m := &other[len(other)-1]
++						m.save += " " + strings.Join(words, " ")
++						m.list += " " + strings.TrimPrefix(strings.Join(words, " "), "--")
++					} else {
++						c.rule.opts.save = strings.TrimSpace(c.rule.opts.save + " " + strings.Join(words, " "))
++						c.rule.opts.list = strings.TrimSpace(c.rule.opts.list + " " + strings.TrimPrefix(strings.Join(words, " "), "--"))
++					}
++				default:
++					return c, fwErr("unknown option %q", "--"+name)
++				}
++				not = false
++				continue
++			}
++		} else {
++			letters = a[1:]
++		}
++		for k := 0; k < len(letters); k++ {
++			l := letters[k]
++			rest := letters[k+1:]
++			// arg takes the option's argument: glued (-pudp) or the next word
++			arg := func() bool {
++				if hasVal {
++					return true
++				}
++				if rest != "" {
++					val, hasVal, k = rest, true, len(letters)
++					return true
++				}
++				if i < len(args) && args[i] != "!" {
++					val, hasVal = args[i], true
++					i++
++					return true
++				}
++				return false
++			}
++			missing := fwErr("option requires an argument -- '%c'", l)
++			if strings.IndexByte("ADRILSFZNXEPC", l) >= 0 {
++				if c.op != 0 && !(l == 'Z' && c.op == 'L') {
++					return c, fwErr("Cannot use -%c with -%c", l, c.op)
++				}
++				if c.op == 0 {
++					c.op = l
++				}
++				if strings.IndexByte("LSFZX", l) >= 0 { // chain is optional
++					if hasVal || (rest == "" && isValue(i)) {
++						arg()
++						c.chain = val
++					}
++				} else {
++					if !arg() {
++						return c, missing
++					}
++					c.chain = val
++				}
++				if strings.IndexByte("DRILS", l) >= 0 && c.chain != "" && isNum(i) {
++					c.num, _ = strconv.Atoi(args[i])
++					c.hasNum = true
++					i++
++					if c.num <= 0 {
++						return c, fwErr("Invalid rule number `%s'", args[i-1])
++					}
++				}
++				if l == 'R' && !c.hasNum {
++					return c, fwErr("-R requires a rule number")
++				}
++				if l == 'P' || l == 'E' {
++					if !isValue(i) {
++						return c, fwErr("-%c requires a chain and a %s", l, map[byte]string{'P': "policy", 'E': "new name"}[l])
++					}
++					c.arg = args[i]
++					i++
++				}
++				hasVal = false
++				continue
++			}
++			switch l {
++			case 'n':
++				c.numeric = true
++			case 'v':
++				c.verbose = true
++			case 'x':
++				c.exact = true
++			case '0':
++				c.numbers = true
++			case 'f', '4', '6':
++			case 'w', 'W':
++				if !hasVal && rest == "" && isNum(i) {
++					i++
++				}
++			case 'c':
++				i += 2
++			case 'V', 'h':
++				if c.op == 0 {
++					c.op = l
++				}
++			case 't':
++				if !arg() {
++					return c, missing
++				}
++				if fwBuiltin[val] == nil {
++					return c, "iptables " + fwVersion + ": table '" + val + "' does not exist\nPerhaps iptables or your kernel needs to be upgraded.\n"
++				}
++				c.table = val
++			case 'p':
++				if !arg() {
++					return c, missing
++				}
++				p := strings.ToLower(val)
++				if fwProtos[p] != "" {
++					p = fwProtos[p]
++				}
++				known := p == "all"
++				for _, x := range fwProtos {
++					known = known || x == p
++				}
++				if !known {
++					return c, fwErr("unknown protocol \"%s\" specified", val)
++				}
++				if p == "all" {
++					p = ""
++				}
++				c.rule.proto, c.rule.protoNot = p, not
++			case 's', 'd':
++				if !arg() {
++					return c, missing
++				}
++				var hosts []string
++				for _, h := range strings.Split(val, ",") {
++					n, ok := fwHost(h, v6)
++					if !ok {
++						return c, fwErr("host/network `%s' not found", h)
++					}
++					hosts = append(hosts, n)
++				}
++				if len(hosts) > 16 {
++					return c, fwErr("too many addresses specified")
++				}
++				if not && len(hosts) > 1 {
++					return c, fwErr("! not allowed with multiple source or destination IP addresses")
++				}
++				if l == 's' {
++					c.srcs, c.rule.srcNot = hosts, not
++				} else {
++					c.dsts, c.rule.dstNot = hosts, not
++				}
++			case 'i', 'o':
++				if !arg() {
++					return c, missing
++				}
++				if len(val) > 15 || val == "" {
++					return c, fwErr("interface name `%s' must be shorter than IFNAMSIZ (15)", val)
++				}
++				if l == 'i' {
++					c.rule.in, c.rule.inNot = val, not
++				} else {
++					c.rule.out, c.rule.outNot = val, not
++				}
++			case 'j', 'g':
++				if !arg() {
++					return c, missing
++				}
++				c.rule.jump, c.rule.jumpGoto = val, l == 'g'
++				if val == "REJECT" {
++					c.rule.opts = fwMatch{save: "--reject-with icmp-port-unreachable", list: "reject-with icmp-port-unreachable"}
++				}
++			case 'm':
++				if !arg() {
++					return c, missing
++				}
++				switch {
++				case fwOther[val]:
++					if !loaded[val] {
++						other = append(other, fwMatch{save: "-m " + val, list: val})
++					}
++				case val == "tcp" || val == "udp" || val == "icmp" || val == "icmp6" || val == "multiport" || val == "conntrack" || val == "state" || val == "limit" || val == "comment":
++				default:
++					return c, fwErr("Couldn't load match `%s':No such file or directory\n", val)
++				}
++				if !loaded[val] {
++					loaded[val] = true
++					modules = append(modules, val)
++				}
++			default:
++				return c, fwErr("unknown option \"-%c\"", l)
++			}
++			hasVal = false
++			not = false
++		}
++	}
++	two := func(s string) (string, string) { a, b, _ := strings.Cut(s, "\x00"); return a, b }
++	if ports.sport+ports.dport+ports.extra != "" {
++		s1, l1 := two(ports.sport)
++		s2, l2 := two(ports.dport)
++		s3, l3 := two(ports.extra)
++		p := c.rule.proto
++		c.rule.matches = append(c.rule.matches, fwMatch{save: "-m " + p + s1 + s2 + s3, list: p + l1 + l2 + l3, names: p + ports.sName + ports.dName + l3})
++	} else if c.rule.proto != "" && loaded[c.rule.proto] && icmp == "" {
++		c.rule.matches = append(c.rule.matches, fwMatch{save: "-m " + c.rule.proto, list: c.rule.proto})
++	}
++	if icmp != "" {
++		s, l := two(icmp)
++		c.rule.matches = append(c.rule.matches, fwMatch{save: "-m icmp " + s, list: l})
++	}
++	oi := 0
++	for _, m := range modules { // in the order they were named
++		switch {
++		case fwOther[m]:
++			c.rule.matches = append(c.rule.matches, other[oi])
++			oi++
++		case m == "multiport" && multi != "":
++			s, l := two(multi)
++			c.rule.matches = append(c.rule.matches, fwMatch{save: s, list: l})
++		case (m == "conntrack" || m == "state") && stateMod == "-m "+m+" ":
++			neg := strings.TrimPrefix(state, "! ")
++			save := stateMod + "--" + neg
++			if neg != state {
++				save, neg = stateMod+"! --"+neg, "! "+neg
++			}
++			c.rule.matches = append(c.rule.matches, fwMatch{save: save, list: neg})
++		case m == "limit":
++			if limit == "" {
++				limit = "3/hour"
++			}
++			sv, b := "-m limit --limit "+limit, "5"
++			if burst != "" && burst != "5" {
++				sv, b = sv+" --limit-burst "+burst, burst
++			}
++			c.rule.matches = append(c.rule.matches, fwMatch{save: sv, list: "limit: avg " + limit + " burst " + b})
++		case m == "comment":
++			if comment == nil {
++				return c, fwErr("comment: option \"--comment\" must be specified")
++			}
++			c.rule.matches = append(c.rule.matches, fwMatch{save: "-m comment --comment " + fwQuote(*comment), list: "/* " + *comment + " */"})
++		}
++	}
++	if c.rule.jump == "LOG" {
++		lv := log.level
++		if n := map[string]string{"emerg": "0", "alert": "1", "crit": "2", "err": "3", "error": "3", "": "4", "warning": "4", "warn": "4", "notice": "5", "info": "6", "debug": "7"}[lv]; n != "" {
++			lv = n
++		}
++		m := fwMatch{list: "LOG flags 0 level " + lv}
++		if log.prefix != "" {
++			m.save, m.list = "--log-prefix "+fwQuote(log.prefix), m.list+` prefix "`+log.prefix+`"`
++		}
++		if lv != "4" {
++			m.save = strings.TrimSpace(m.save + " --log-level " + fwQuote(lv))
++		}
++		c.rule.opts = m
++	}
++	return c, ""
++}
++
++// ---------------- the commands ----------------
++
++const (
++	fwNoChain = "iptables: No chain/target/match by that name.\n"
++	fwNoRule  = "iptables: Bad rule (does a matching rule exist in that chain?).\n"
++)
++
++// iptablesCmd answers iptables and ip6tables; ok is the exit status. What it
++// prints when it fails goes to stderr.
++func (fs *fakeFS) iptablesCmd(args []string, v6 bool) (string, bool) {
++	c, bad := parseFw(append([]string{}, args...), v6)
++	if bad != "" {
++		return bad, false
++	}
++	t := fs.firewall(v6)
++	switch c.op {
++	case 0:
++		return fwErr("no command specified"), false
++	case 'V':
++		return "iptables " + fwVersion + "\n", true
++	case 'h':
++		return "iptables " + fwVersion + "\n\nUsage: iptables -[ACD] chain rule-specification [options]\n\tiptables -I chain [rulenum] rule-specification [options]\n\tiptables -R chain rulenum rule-specification [options]\n\tiptables -D chain rulenum [options]\n\tiptables -[LS] [chain [rulenum]] [options]\n\tiptables -[FZ] [chain] [options]\n\tiptables -[NX] chain\n\tiptables -E old-chain-name new-chain-name\n\tiptables -P chain target [options]\n\tiptables -h (print this help information)\n", true
++	}
++	all := t.table(c.table)
++	var ch *fwChain
++	if c.chain != "" && c.op != 'N' {
++		if ch = t.chain(c.table, c.chain); ch == nil {
++			return fwNoChain, false
++		}
++	}
++	picked := all
++	if ch != nil {
++		picked = []*fwChain{ch}
++	}
++	if strings.IndexByte("AIRDC", c.op) >= 0 && !(c.op == 'D' && c.hasNum) {
++		if j := c.rule.jump; j != "" && !fwTargets[j] {
++			if to := t.chain(c.table, j); to == nil || to.policy != "" {
++				return fwErr("Couldn't load target `%s':No such file or directory\n", j), false
++			}
++		}
++	}
++	find := func(r *fwRule) int {
++		for i, x := range ch.rules {
++			if x.spec() == r.spec() {
++				return i
++			}
++		}
++		return -1
++	}
++	switch c.op {
++	case 'A', 'I':
++		add := c.rules()
++		if n, _ := t.count(); n+len(add) > fwMaxRules {
++			return "iptables: Memory allocation problem.\n", false
++		}
++		at := len(ch.rules)
++		if c.op == 'I' {
++			at = 0
++			if c.hasNum {
++				at = c.num - 1
++			}
++			if at > len(ch.rules) {
++				return "iptables: Index of insertion too big.\n", false
++			}
++		}
++		ch.rules = append(append(append([]*fwRule{}, ch.rules[:at]...), add...), ch.rules[at:]...)
++	case 'R':
++		if c.num > len(ch.rules) {
++			return "iptables: Index of replacement too big.\n", false
++		}
++		add := c.rules()
++		if len(add) != 1 {
++			return fwErr("Replacement rule does not specify a unique address"), false
++		}
++		ch.rules[c.num-1] = add[0]
++	case 'D':
++		if c.hasNum {
++			if c.num > len(ch.rules) {
++				return "iptables: Index of deletion too big.\n", false
++			}
++			ch.rules = append(append([]*fwRule{}, ch.rules[:c.num-1]...), ch.rules[c.num:]...)
++			break
++		}
++		for _, r := range c.rules() {
++			i := find(r)
++			if i < 0 {
++				return fwNoRule, false
++			}
++			ch.rules = append(append([]*fwRule{}, ch.rules[:i]...), ch.rules[i+1:]...)
++		}
++	case 'C':
++		for _, r := range c.rules() {
++			if find(r) < 0 {
++				return fwNoRule, false
++			}
++		}
++		return "", true
++	case 'L':
++		if c.hasNum {
++			if c.num > len(ch.rules) {
++				return "", true
++			}
++			return ch.rules[c.num-1].line(c.num, c), true
++		}
++		var out []string
++		for _, x := range picked {
++			out = append(out, t.list(c, x))
++		}
++		return strings.Join(out, "\n"), true
++	case 'S':
++		if c.hasNum {
++			if c.num > len(ch.rules) {
++				return "", true
++			}
++			return strings.TrimSpace("-A "+ch.name+" "+ch.rules[c.num-1].spec()) + "\n", true
++		}
++		var b strings.Builder
++		for _, x := range picked {
++			if x.policy != "" {
++				b.WriteString("-P " + x.name + " " + x.policy + "\n")
++			} else {
++				b.WriteString("-N " + x.name + "\n")
++			}
++		}
++		for _, x := range picked {
++			for _, r := range x.rules {
++				b.WriteString(strings.TrimSpace("-A "+x.name+" "+r.spec()) + "\n")
++			}
++		}
++		return b.String(), true
++	case 'F':
++		for _, x := range picked {
++			x.rules = nil
++		}
++	case 'Z':
++		for _, x := range picked {
++			x.since = time.Now()
++			for _, r := range x.rules {
++				r.since = time.Now()
++			}
++		}
++	case 'N':
++		if t.chain(c.table, c.chain) != nil {
++			return "iptables: Chain already exists.\n", false
++		}
++		if !reFwChain.MatchString(c.chain) || fwTargets[c.chain] {
++			return fwErr("Invalid chain name `%s'", c.chain), false
++		}
++		if _, n := t.count(); n >= fwMaxChains {
++			return "iptables: Memory allocation problem.\n", false
++		}
++		t[c.table] = append(all, &fwChain{name: c.chain, since: time.Now()})
++	case 'X':
++		var keep []*fwChain
++		for _, x := range all {
++			if x.policy != "" || (ch != nil && x != ch) {
++				if x == ch {
++					return fwErr("Can't delete built-in chain `%s'", ch.name), false
++				}
++				keep = append(keep, x)
++				continue
++			}
++			for _, y := range all {
++				for _, r := range y.rules {
++					if r.jump == x.name {
++						return "iptables " + fwVersion + ":  CHAIN_USER_DEL failed (Device or resource busy): chain " + x.name + "\n", false
++					}
++				}
++			}
++			if len(x.rules) > 0 {
++				return "iptables " + fwVersion + ":  CHAIN_USER_DEL failed (Device or resource busy): chain " + x.name + "\n", false
++			}
++		}
++		t[c.table] = keep
++	case 'E':
++		if t.chain(c.table, c.arg) != nil || !reFwChain.MatchString(c.arg) || ch.policy != "" {
++			return "iptables: File exists.\n", false
++		}
++		for _, x := range all {
++			for _, r := range x.rules {
++				if r.jump == ch.name {
++					r.jump = c.arg
++				}
++			}
++		}
++		ch.name = c.arg
++	case 'P':
++		if ch.policy == "" {
++			return "iptables: Bad built-in chain name.\n", false
++		}
++		if c.arg != "ACCEPT" && c.arg != "DROP" {
++			return "iptables: Bad policy name. Run `dmesg' for more information.\n", false
++		}
++		ch.policy = c.arg
++	}
++	if !v6 {
++		authorize(fs, t.authorized(), time.Now())
++	}
++	return "", true
++}
++
++func (fs *fakeFS) iptablesSaveCmd(args []string, v6 bool) (string, bool) {
++	t := fs.firewall(v6)
++	only := ""
++	for i, a := range args {
++		if (a == "-t" || a == "--table") && i+1 < len(args) {
++			if only = args[i+1]; fwBuiltin[only] == nil {
++				return fwErr("table '%s' does not exist", only), false
++			}
++		}
++	}
++	var b strings.Builder
++	for _, n := range []string{"mangle", "raw", "filter", "nat", "security"} {
++		if (only == "" && t[n] != nil) || only == n {
++			b.WriteString(t.saveTable(n))
++		}
++	}
++	return b.String(), true
++}
++
++// firewall is this machine's rules, made on first use.
++func (fs *fakeFS) firewall(v6 bool) fwTables {
++	if v6 {
++		if fs.fw6 == nil {
++			fs.fw6 = fwTables{}
++			fs.fw6.table("filter")
++		}
++		return fs.fw6
++	}
++	if fs.fw == nil {
++		fs.fw = newFirewall()
++	}
++	return fs.fw
++}
++
++// authorized are the public addresses the INPUT chain lets in by name.
++func (t fwTables) authorized() []string {
++	var out []string
++	for _, r := range t.chain("filter", "INPUT").rules {
++		ip, one := strings.CutSuffix(r.src, "/32")
++		if r.jump != "ACCEPT" || r.srcNot || !one {
++			continue
++		}
++		if p := net.ParseIP(ip); p == nil || !p.IsGlobalUnicast() || p.IsPrivate() {
++			continue
++		}
++		out = append(out, ip)
++	}
++	return out
++}
++
++// firewallCmd is the shell's entry point for iptables and its friends.
++func (fs *fakeFS) firewallCmd(base string, args []string, sudo bool) (string, bool, string, bool) {
++	fs.exact = true
++	v6 := strings.HasPrefix(base, "ip6")
++	root := sudo || fs.user == "root"
++	var out string
++	var ok bool
++	switch {
++	case base == "ufw":
++		if !root {
++			out = "ERROR: You need to be root to run this script\n"
++			break
++		}
++		if len(args) == 0 {
++			return "", true, "", false
++		}
++		switch args[0] {
++		case "status": // the rules above are plain iptables, not ufw's
++			return "Status: inactive\n", true, "atlas-fakefs", true
++		case "disable":
++			return "Firewall stopped and disabled on system startup\n", true, "atlas-fakefs", true
++		}
++		return "", true, "", false
++	case !root:
++		out = "iptables " + fwVersion + ": Could not fetch rule set generation id: Permission denied (you must be root)\n"
++	case strings.HasSuffix(base, "-save"):
++		out, ok = fs.iptablesSaveCmd(args, v6)
++	default:
++		out, ok = fs.iptablesCmd(args, v6)
++	}
++	fs.stderr = !ok
++	return out, ok, "atlas-fakefs", true
++}
+diff --git a/internal/protocols/strategies/SSH/firewall_test.go b/internal/protocols/strategies/SSH/firewall_test.go
+new file mode 100644
+index 0000000..87e0b9b
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/firewall_test.go
+@@ -0,0 +1,218 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++package SSH
++
++import (
++	"fmt"
++	"strings"
++	"testing"
++)
++
++func fwRun(t *testing.T, fs *fakeFS, cmd string) string {
++	t.Helper()
++	out, _ := fs.exec(cmd, func(c string) (string, string) {
++		t.Fatalf("%q was left to the answer table (as %q)", cmd, c)
++		return "", ""
++	})
++	return out
++}
++
++func TestFirewallListsTheRulesOfThisBox(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	want := `Chain INPUT (policy DROP)
++num  target     prot opt source               destination         
++1    ACCEPT     all  --  0.0.0.0/0            0.0.0.0/0           
++2    ACCEPT     all  --  0.0.0.0/0            0.0.0.0/0            ctstate RELATED,ESTABLISHED
++3    ACCEPT     all  --  10.20.0.0/16         0.0.0.0/0           
++4    ACCEPT     tcp  --  0.0.0.0/0            0.0.0.0/0            tcp dpt:22
++5    ACCEPT     tcp  --  0.0.0.0/0            0.0.0.0/0            multiport dports 80,443,2375,8088,9100
++6    LOG        all  --  0.0.0.0/0            0.0.0.0/0            limit: avg 3/min burst 5 LOG flags 0 level 4 prefix "[IPT DROP] "
++`
++	if got := fwRun(t, fs, "iptables -L INPUT -n --line-numbers"); got != want {
++		t.Fatalf("got\n%s\nwant\n%s", got, want)
++	}
++	s := fwRun(t, fs, "iptables -S")
++	for _, l := range []string{"-P INPUT DROP", "-P FORWARD DROP", "-P OUTPUT ACCEPT", "-A INPUT -i lo -j ACCEPT",
++		"-A INPUT -s 10.20.0.0/16 -i eno2 -j ACCEPT", "-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT",
++		"-A INPUT -p tcp -m multiport --dports 80,443,2375,8088,9100 -j ACCEPT",
++		`-A INPUT -m limit --limit 3/min -j LOG --log-prefix "[IPT DROP] "`} {
++		if !strings.Contains(s, l+"\n") {
++			t.Fatalf("-S lacks %q:\n%s", l, s)
++		}
++	}
++	all := fwRun(t, fs, "iptables -L")
++	for _, l := range []string{"Chain FORWARD (policy DROP)", "Chain OUTPUT (policy ACCEPT)", "anywhere", "tcp dpt:ssh"} {
++		if !strings.Contains(all, l) {
++			t.Fatalf("-L lacks %q:\n%s", l, all)
++		}
++	}
++	v := fwRun(t, fs, "iptables -nvL INPUT")
++	if !strings.Contains(v, " pkts bytes target     prot opt in     out     source               destination") || !strings.Contains(v, "  lo     *       0.0.0.0/0") {
++		t.Fatalf("-nvL:\n%s", v)
++	}
++}
++
++// The sequence a visitor typed on 19 December, with documentation addresses:
++// real iptables says nothing, and remembers.
++func TestFirewallRemembersWhatTheVisitorChanged(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	for _, c := range []string{
++		"iptables -I INPUT 3 -p tcp -s 203.0.113.7/32 --dport 22 -j ACCEPT",
++		"iptables -D INPUT -p tcp --dport 22 -j ACCEPT",
++		"sudo iptables -A INPUT -p tcp --dport 22 -j DROP",
++		"/usr/sbin/iptables -w -A INPUT -s 198.51.100.0/24 ! -i lo -m comment --comment 'my net' -j ACCEPT",
++		"iptables -C INPUT -s 203.0.113.7 -p tcp --dport 22 -j ACCEPT",
++	} {
++		if out := fwRun(t, fs, c); out != "" {
++			t.Fatalf("%s printed %q", c, out)
++		}
++	}
++	l := fwRun(t, fs, "iptables -L INPUT -n --line-numbers")
++	if !strings.Contains(l, "\n3    ACCEPT     tcp  --  203.0.113.7          0.0.0.0/0            tcp dpt:22\n") {
++		t.Fatalf("rule 3 is not the visitor's:\n%s", l)
++	}
++	if !strings.Contains(l, "DROP       tcp  --  0.0.0.0/0            0.0.0.0/0            tcp dpt:22\n") || strings.Contains(l, "ACCEPT     tcp  --  0.0.0.0/0            0.0.0.0/0            tcp dpt:22") {
++		t.Fatalf("port 22 rules:\n%s", l)
++	}
++	s := fwRun(t, fs, "iptables-save")
++	for _, w := range []string{"*filter\n", ":INPUT DROP [", `-A INPUT -s 198.51.100.0/24 ! -i lo -m comment --comment "my net" -j ACCEPT` + "\n", "\nCOMMIT\n"} {
++		if !strings.Contains(s, w) {
++			t.Fatalf("iptables-save lacks %q:\n%s", w, s)
++		}
++	}
++	// by number, replace, policy, flush, own chain
++	fwRun(t, fs, "iptables -R INPUT 3 -s 203.0.113.9 -j DROP")
++	if s := fwRun(t, fs, "iptables -S INPUT 3"); s != "-A INPUT -s 203.0.113.9/32 -j DROP\n" {
++		t.Fatalf("-S INPUT 3: %q", s)
++	}
++	fwRun(t, fs, "iptables -D INPUT 3; iptables -N KEEP; iptables -A INPUT -j KEEP")
++	if s := fwRun(t, fs, "iptables -L KEEP"); !strings.HasPrefix(s, "Chain KEEP (1 references)\n") {
++		t.Fatalf("own chain: %q", s)
++	}
++	fwRun(t, fs, "iptables -P INPUT ACCEPT; iptables -F; iptables -X")
++	if s := fwRun(t, fs, "iptables -S"); s != "-P INPUT ACCEPT\n-P FORWARD DROP\n-P OUTPUT ACCEPT\n" {
++		t.Fatalf("after a flush: %q", s)
++	}
++}
++
++func TestFirewallErrorsAreTheRealOnes(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	for c, want := range map[string]string{
++		"iptables -D INPUT 99":                            "iptables: Index of deletion too big.",
++		"iptables -I INPUT 99 -j DROP":                    "iptables: Index of insertion too big.",
++		"iptables -R INPUT 99 -j DROP":                    "iptables: Index of replacement too big.",
++		"iptables -D INPUT -s 203.0.113.7 -j DROP":        "iptables: Bad rule (does a matching rule exist in that chain?).",
++		"iptables -A NOPE -j DROP":                        "iptables: No chain/target/match by that name.",
++		"iptables -A INPUT -s 999.1.1.1 -j DROP":          "host/network `999.1.1.1' not found",
++		"iptables -A INPUT --dport 22 -j DROP":            `unknown option "--dport"`,
++		"iptables -P INPUT MAYBE":                         "iptables: Bad policy name. Run `dmesg' for more information.",
++		"iptables":                                        "no command specified",
++		"iptables -A INPUT -p":                            "option requires an argument -- 'p'",
++		"iptables -C INPUT -s 203.0.113.7 -j DROP":        "iptables: Bad rule (does a matching rule exist in that chain?).",
++		"iptables -A INPUT -p tcp --dport nosuch -j DROP": "invalid port/service `nosuch' specified",
++	} {
++		if out := fwRun(t, fs, c); !strings.Contains(out, want) {
++			t.Fatalf("%s: %q, want %q", c, out, want)
++		}
++	}
++	if out := fwRun(t, fs, "iptables -D INPUT 99 && echo yes || echo no"); !strings.HasSuffix(out, "no\n") {
++		t.Fatalf("a failed command must fail: %q", out)
++	}
++	if out := fwRun(t, fs, "iptables -D INPUT 99 2>/dev/null"); out != "" {
++		t.Fatalf("2>/dev/null still prints %q", out)
++	}
++	u := newFakeFS("admin", "198.51.100.7")
++	if out := fwRun(t, u, "iptables -L"); !strings.Contains(out, "Permission denied (you must be root)") {
++		t.Fatalf("not root: %q", out)
++	}
++}
++
++func TestFirewallHasALimit(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	var last string
++	for i := 0; i < fwMaxRules+20; i++ {
++		last = fwRun(t, fs, fmt.Sprintf("iptables -A INPUT -p tcp --dport %d -j DROP", 1000+i))
++	}
++	if n := strings.Count(fwRun(t, fs, "iptables -S"), "-A "); n > fwMaxRules {
++		t.Fatalf("%d rules kept", n)
++	}
++	if !strings.Contains(last, "Memory allocation problem") {
++		t.Fatalf("over the limit: %q", last)
++	}
++	for i := 0; i < fwMaxRules; i++ {
++		fwRun(t, fs, fmt.Sprintf("iptables -N C%d", i))
++	}
++	if n := strings.Count(fwRun(t, fs, "iptables -S"), "-N "); n > fwMaxChains {
++		t.Fatalf("%d chains kept", n)
++	}
++	if out := fwRun(t, fs, "iptables -A OUTPUT -m comment --comment "+strings.Repeat("x", 5000)+" -j DROP"); out == "" {
++		t.Fatal("a 5000 byte comment was accepted")
++	}
++}
++
++func TestFirewallMatchesTheLogs(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	k := fwRun(t, fs, "cat /var/log/kern.log")
++	if strings.Contains(k, "UFW") || strings.Contains(k, "eth0") || strings.Contains(k, "10.20.0.5 ") {
++		t.Fatalf("kern.log tells of another machine: %.300q", k)
++	}
++	if !strings.Contains(k, "[IPT DROP] IN=eno1 ") || !strings.Contains(k, " DST="+machine.PublicIP+" ") {
++		t.Fatalf("kern.log: %.300q", k)
++	}
++	for _, p := range []string{"DPT=8080 ", "DPT=23 "} { // open decoys
++		if strings.Contains(k, p) {
++			t.Fatalf("kern.log drops an open port: %s", p)
++		}
++	}
++	if out := fwRun(t, fs, "ufw status"); out != "Status: inactive\n" {
++		t.Fatalf("ufw: %q", out)
++	}
++}
++
++func TestPingAnswersForTheRightMachine(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	out := fwRun(t, fs, "ping -c 2 10.20.0.12")
++	if !strings.HasPrefix(out, "PING 10.20.0.12 (10.20.0.12) 56(84) bytes of data.\n64 bytes from 10.20.0.12: icmp_seq=1 ttl=64 time=0.") ||
++		!strings.Contains(out, "\n2 packets transmitted, 2 received, 0% packet loss, time 1") || strings.Count(out, "icmp_seq=") != 2 {
++		t.Fatalf("nas: %q", out)
++	}
++	if out := fwRun(t, fs, "ping -c1 nas-01"); !strings.HasPrefix(out, "PING nas-01.office.lan (10.20.0.12) 56(84)") {
++		t.Fatalf("by name: %q", out)
++	}
++	if out := fwRun(t, fs, "ping -c 1 10.20.9.9"); !strings.Contains(out, "From 10.20.4.15 icmp_seq=1 Destination Host Unreachable") || !strings.Contains(out, "+1 errors, 100% packet loss") {
++		t.Fatalf("nobody there: %q", out)
++	}
++	if out := fwRun(t, fs, "ping -c 1 10.20.9.9 >/dev/null && echo up || echo down"); out != "down\n" {
++		t.Fatalf("status: %q", out)
++	}
++	if out := fwRun(t, fs, "ping -c 1 203.0.113.5"); !strings.HasPrefix(out, "PING 203.0.113.5 (203.0.113.5) 56(84)") {
++		t.Fatalf("outside: %q", out)
++	}
++	a, b := fwRun(t, fs, "ping -c 1 one.example"), fwRun(t, fs, "ping -c 1 two.example")
++	if strings.Contains(a, "93.184.216.34") || strings.Split(a, " ")[2] == strings.Split(b, " ")[2] {
++		t.Fatalf("every name is the same machine: %q %q", a, b)
++	}
++	if n := strings.Count(fwRun(t, fs, "ping -c 999999999 10.20.0.12"), "\n"); n > 60 {
++		t.Fatalf("%d lines", n)
++	}
++	if out := fwRun(t, fs, "ping"); !strings.Contains(out, "usage error: Destination address required") {
++		t.Fatalf("no target: %q", out)
++	}
++}
++
++// The arguments are whatever an attacker types: no input may panic, and what
++// is accepted must list and save as whole lines.
++func FuzzIptables(f *testing.F) {
++	for _, s := range []string{"-A INPUT -s 203.0.113.7 -p tcp --dport 22 -j ACCEPT", "-I INPUT 3 -m recent -m recent --set -j DROP", "-c", "-c 1 -s", "-R INPUT 1 -p tcp --tcp-flags A", "-nvxL INPUT 1", "-m limit --limit / -j LOG", "-t nat -A PREROUTING -p tcp -j DNAT --to-destination 203.0.113.1:80", "-E INPUT X", "-X INPUT", "! ! -s", "-P", "-A INPUT -m comment --comment \"a\\\"b\""} {
++		f.Add(s)
++	}
++	f.Fuzz(func(t *testing.T, s string) {
++		fs := newFakeFS("root", "198.51.100.7")
++		fs.iptablesCmd(strings.Fields(s), false)
++		for _, l := range strings.Split(strings.TrimSpace(fs.firewall(false).saveTable("filter")), "\n") {
++			if l == "" || !strings.ContainsRune("#*:-C", rune(l[0])) {
++				t.Fatalf("%q broke a line: %q", s, l)
++			}
++		}
++		fs.iptablesCmd([]string{"-nvL", "--line-numbers"}, false)
++	})
++}
+diff --git a/internal/protocols/strategies/SSH/isolation_test.go b/internal/protocols/strategies/SSH/isolation_test.go
+new file mode 100644
+index 0000000..65169c1
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/isolation_test.go
+@@ -0,0 +1,35 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++package SSH
++
++import (
++	"go/parser"
++	"go/token"
++	"os"
++	"regexp"
++	"testing"
++)
++
++// The fake ping and firewall are text: these files must have no way to start a
++// process, open a connection or resolve a name.
++func TestFakeNetworkNeverTouchesTheRealOne(t *testing.T) {
++	dial := regexp.MustCompile(`net\.(Dial|Listen|Lookup|Resolve|DefaultResolver|Interface)|\bbridge[A-Z]`)
++	for _, f := range []string{"firewall.go", "fakenet.go", "session.go"} {
++		src, err := os.ReadFile(f)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if m := dial.Find(src); m != nil {
++			t.Fatalf("%s uses %s", f, m)
++		}
++		p, err := parser.ParseFile(token.NewFileSet(), f, src, parser.ImportsOnly)
++		if err != nil {
++			t.Fatal(err)
++		}
++		for _, i := range p.Imports {
++			switch i.Path.Value {
++			case `"os/exec"`, `"syscall"`, `"net/http"`, `"golang.org/x/net/icmp"`, `"golang.org/x/sys/unix"`:
++				t.Fatalf("%s imports %s", f, i.Path.Value)
++			}
++		}
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/machine.go b/internal/protocols/strategies/SSH/machine.go
+index 3ebe1c0..5e5bbc8 100644
+--- a/internal/protocols/strategies/SSH/machine.go
++++ b/internal/protocols/strategies/SSH/machine.go
+@@ -26,6 +26,9 @@ type machineProfile struct {
+ 	OSIdent    string // uname -o
+ 	PublicIP   string
+ 	LanIP      string
++	LanIf      string
++	WanIf      string
++	WanMAC     string
+ 	Cores      int // nproc / CPU(s)
+ 	CoresSock  int
+ 	Sockets    int
+@@ -53,6 +56,10 @@ func loadMachine() *machineProfile {
+ 			OSName:     "Linux",
+ 			OSIdent:    "GNU/Linux",
+ 			PublicIP:   "185.220.101.4",
++			LanIP:      "10.20.4.15",
++			LanIf:      "eno2",
++			WanIf:      "eno1",
++			WanMAC:     "ac:1f:6b:8c:2d:4e",
+ 			Cores:      64,
+ 			CoresSock:  16,
+ 			Sockets:    2,
+@@ -81,6 +88,9 @@ func loadMachine() *machineProfile {
+ 			Net struct {
+ 				PublicIP string `json:"public_ip"`
+ 				LanIP    string `json:"lan_ip"`
++				LanIf    string `json:"lan_if"`
++				WanIf    string `json:"wan_if"`
++				WanMAC   string `json:"wan_mac"`
+ 			} `json:"net"`
+ 			CPU struct {
+ 				ModelName string `json:"model_name"`
+@@ -117,6 +127,15 @@ func loadMachine() *machineProfile {
+ 			if j.Net.LanIP != "" {
+ 				p.LanIP = j.Net.LanIP
+ 			}
++			if j.Net.LanIf != "" {
++				p.LanIf = j.Net.LanIf
++			}
++			if j.Net.WanIf != "" {
++				p.WanIf = j.Net.WanIf
++			}
++			if j.Net.WanMAC != "" {
++				p.WanMAC = j.Net.WanMAC
++			}
+ 			if j.CPU.ModelName != "" {
+ 				p.CPUModel = j.CPU.ModelName
+ 			}
+diff --git a/internal/protocols/strategies/SSH/session.go b/internal/protocols/strategies/SSH/session.go
+new file mode 100644
+index 0000000..a973720
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/session.go
+@@ -0,0 +1,119 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++//
++// One login on a fake machine. The machine (files, processes, firewall) can be
++// shared: by two windows of one visitor, or by an address the visitor let in
++// through the fake firewall. Who is typing, where, and what is half typed
++// belongs to the login.
++package SSH
++
++import (
++	"math/rand"
++	"strings"
++	"time"
++)
++
++const (
++	grantFor = 24 * time.Hour // an authorized address finds the machine this long
++	grantMax = 4              // addresses one machine can authorize
++)
++
++// grant: the address may land on this machine.
++type grant struct {
++	fs *fakeFS
++	at time.Time
++}
++
++// authorize keeps the grants of one machine in step with its firewall. Called
++// with fs.mu held; the store lock is always the inner one.
++func authorize(fs *fakeFS, ips []string, now time.Time) {
++	fakeStore.Lock()
++	defer fakeStore.Unlock()
++	still := map[string]bool{}
++	for _, ip := range ips {
++		if ip != fs.ip && len(still) < grantMax {
++			still[ip] = true
++		}
++	}
++	for ip, g := range fakeStore.grants {
++		if (g.fs == fs && !still[ip]) || now.Sub(g.at) > grantFor {
++			delete(fakeStore.grants, ip)
++		}
++	}
++	for ip := range still {
++		if g := fakeStore.grants[ip]; g == nil || g.fs != fs {
++			fakeStore.grants[ip] = &grant{fs: fs, at: now}
++		}
++	}
++}
++
++type shellSession struct {
++	fs          *fakeFS
++	user, ip    string
++	cwd         string
++	vars        map[string]string
++	pend        *pendingInput
++	hd          *heredoc
++	interactive bool
++}
++
++func newShellSession(key, user, ip string) *shellSession {
++	fs := getFakeFS(key, user, ip)
++	if user == "" {
++		user = "root"
++	}
++	home := homeOf(user)
++	fs.mu.Lock()
++	defer fs.mu.Unlock()
++	if fs.ents[home] == nil && user != "root" {
++		fs.seedUser(user)
++	}
++	if fs.visits++; fs.visits > 1 { // the first login is in the log already
++		fs.logLogin(user, ip)
++	}
++	return &shellSession{fs: fs, user: user, ip: ip, cwd: home, vars: shellVars(user)}
++}
++
++// logLogin adds a login to auth.log, while there is one.
++func (fs *fakeFS) logLogin(user, ip string) {
++	e := fs.ents["/var/log/auth.log"]
++	if e == nil || e.dir || len(e.data) > fakeFileMax-1024 {
++		return
++	}
++	r := rand.New(rand.NewSource(time.Now().UnixNano()))
++	e.data += loginLines(r, time.Now(), 990000+fs.visits*3+r.Intn(3), user, ip)
++	e.size, e.mt = int64(len(e.data)), time.Now().Unix()
++}
++
++// exec runs one line as this login.
++func (s *shellSession) exec(line string, answer func(string) (string, string)) (string, string) {
++	fs := s.fs
++	fs.mu.Lock()
++	defer fs.mu.Unlock()
++	fs.user, fs.ip, fs.cwd, fs.vars = s.user, s.ip, s.cwd, s.vars
++	fs.pend, fs.hd, fs.interactive = s.pend, s.hd, s.interactive
++	defer func() {
++		s.cwd, s.pend, s.hd = fs.cwd, fs.pend, fs.hd
++		fs.pend, fs.hd = nil, nil
++	}()
++	return fs.execLocked(line, answer)
++}
++
++// asking: a command is waiting for a password, which a terminal never shows.
++func (s *shellSession) asking() bool { return s.pend != nil }
++
++// prompt is what bash prints before the next line.
++func (s *shellSession) prompt(host string) string {
++	switch {
++	case s.pend != nil:
++		return "" // the question is the prompt
++	case s.hd != nil:
++		return "> "
++	}
++	dir, home := s.cwd, homeOf(s.user)
++	if dir == home {
++		dir = "~"
++	} else if strings.HasPrefix(dir, home+"/") {
++		dir = "~" + dir[len(home):]
++	}
++	return buildPrompt(s.user, host, dir)
++}
+diff --git a/internal/protocols/strategies/SSH/session_test.go b/internal/protocols/strategies/SSH/session_test.go
+new file mode 100644
+index 0000000..757f88c
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/session_test.go
+@@ -0,0 +1,201 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++package SSH
++
++import (
++	"strings"
++	"testing"
++	"time"
++)
++
++func sessRun(s *shellSession, cmd string) string {
++	out, _ := s.exec(cmd, func(string) (string, string) { return "", "" })
++	return out
++}
++
++func TestPromptFollowsUserAndDirectory(t *testing.T) {
++	s := newShellSession("SSHprompt-root", "root", "198.51.100.10")
++	for _, c := range []struct{ cmd, want string }{
++		{"", "root@backup-office:~# "},
++		{"cd /tmp", "root@backup-office:/tmp# "},
++		{"cd ~/.ssh", "root@backup-office:~/.ssh# "},
++		{"cd ~", "root@backup-office:~# "},
++		{"cd /srv/invoices; cd /tmp; cd -", "root@backup-office:/srv/invoices# "},
++		{"cat > /tmp/x <<EOF", "> "},
++		{"EOF", "root@backup-office:/srv/invoices# "},
++		{"passwd", ""},
++		{"Secret-1", ""},
++		{"Secret-2", "root@backup-office:/srv/invoices# "},
++	} {
++		if c.cmd != "" {
++			sessRun(s, c.cmd)
++		}
++		if got := s.prompt("backup-office"); got != c.want {
++			t.Fatalf("after %q: %q, want %q", c.cmd, got, c.want)
++		}
++	}
++	if out := sessRun(s, "cd /tmp; cd -"); out != "/srv/invoices\n" {
++		t.Fatalf("cd - prints %q", out)
++	}
++	u := newShellSession("SSHprompt-admin", "admin", "198.51.100.10")
++	if got := u.prompt("backup-office"); got != "admin@backup-office:~$ " {
++		t.Fatalf("user prompt %q", got)
++	}
++}
++
++// Two windows on one machine: same files, each with its own directory and its
++// own half-typed command.
++func TestSessionsShareFilesNotDirectory(t *testing.T) {
++	a := newShellSession("SSHshare-root", "root", "198.51.100.11")
++	b := newShellSession("SSHshare-root", "root", "198.51.100.11")
++	sessRun(a, "cd /tmp")
++	sessRun(a, "echo hi > here")
++	sessRun(a, "cat > /tmp/doc <<END")
++	if out := sessRun(b, "pwd"); out != "/root\n" {
++		t.Fatalf("second session starts in %q", out)
++	}
++	if out := sessRun(b, "cat /tmp/here"); out != "hi\n" {
++		t.Fatalf("files are not shared: %q", out)
++	}
++	sessRun(a, "line")
++	sessRun(a, "END")
++	if out := sessRun(a, "cat doc; pwd"); out != "line\n/tmp\n" {
++		t.Fatalf("first session: %q", out)
++	}
++	if c := newShellSession("SSHshare-root", "root", "198.51.100.11"); c.prompt("h") != "root@h:~# " {
++		t.Fatalf("a new login starts in %q", c.prompt("h"))
++	}
++}
++
++func open(ip, user string) *shellSession { return newShellSession("SSH"+ip+user, user, ip) }
++
++func TestAuthorizedAddressFindsTheSameMachine(t *testing.T) {
++	resetFakeStore()
++	a := open("198.51.100.20", "root")
++	sessRun(a, "echo mine > /root/kept")
++	sessRun(a, "iptables -I INPUT 3 -p tcp -s 203.0.113.20/32 --dport 22 -j ACCEPT")
++	b := open("203.0.113.20", "root")
++	if out := sessRun(b, "cat /root/kept; iptables -S INPUT 3"); !strings.Contains(out, "mine\n-A INPUT -s 203.0.113.20/32 ") {
++		t.Fatalf("the authorized address does not find the machine: %q", out)
++	}
++	if out := sessRun(b, "tail -n 3 /var/log/auth.log"); !strings.Contains(out, "from 203.0.113.20 port") {
++		t.Fatalf("its login is not in auth.log: %q", out)
++	}
++	// it is the same machine from then on, both ways
++	sessRun(b, "echo two > /root/second")
++	if out := sessRun(open("198.51.100.20", "root"), "cat /root/second"); out != "two\n" {
++		t.Fatalf("the first does not see the second: %q", out)
++	}
++	if out := sessRun(open("203.0.113.20", "root"), "cat /root/kept"); out != "mine\n" {
++		t.Fatalf("second visit: %q", out)
++	}
++	if out := sessRun(open("203.0.113.21", "root"), "cat /root/kept"); strings.Contains(out, "mine") {
++		t.Fatal("a stranger landed on somebody's machine")
++	}
++	// a different user there still has a home
++	sessRun(a, "iptables -A INPUT -s 203.0.113.22 -j ACCEPT")
++	if out := sessRun(open("203.0.113.22", "admin"), "pwd; ls -a"); !strings.Contains(out, "/home/admin\n") || !strings.Contains(out, ".bashrc") {
++		t.Fatalf("other user: %q", out)
++	}
++}
++
++func TestAuthorizationHasLimits(t *testing.T) {
++	resetFakeStore()
++	a := open("198.51.100.30", "root")
++	sessRun(a, "touch /root/kept")
++	seen := func(ip string) bool {
++		return !strings.Contains(sessRun(open(ip, "root"), "ls /root/kept"), "No such file")
++	}
++	// withdrawn, or never an authorization
++	sessRun(a, "iptables -A INPUT -s 203.0.113.31 -j ACCEPT; iptables -D INPUT -s 203.0.113.31 -j ACCEPT")
++	sessRun(a, "iptables -A INPUT -s 203.0.113.32 -j DROP; iptables -A OUTPUT -s 203.0.113.33 -j ACCEPT")
++	sessRun(a, "iptables -A INPUT -s 203.0.113.0/24 -j ACCEPT; iptables -A INPUT ! -s 203.0.113.34 -j ACCEPT")
++	for _, ip := range []string{"203.0.113.31", "203.0.113.32", "203.0.113.33", "203.0.113.34", "203.0.113.35"} {
++		if seen(ip) {
++			t.Fatalf("%s was let onto the machine", ip)
++		}
++	}
++	// four addresses per machine
++	for _, n := range []string{"41", "42", "43", "44", "45"} {
++		sessRun(a, "iptables -A INPUT -s 203.0.113."+n+" -j ACCEPT")
++	}
++	if !seen("203.0.113.44") || seen("203.0.113.45") {
++		t.Fatal("the limit is not four addresses")
++	}
++	// after a day the door is shut
++	b := open("198.51.100.31", "root")
++	sessRun(b, "touch /root/kept; iptables -A INPUT -s 203.0.113.50 -j ACCEPT")
++	fakeStore.Lock()
++	for _, g := range fakeStore.grants {
++		g.at = g.at.Add(-25 * time.Hour)
++	}
++	fakeStore.Unlock()
++	if seen("203.0.113.50") {
++		t.Fatal("an authorization outlives its day")
++	}
++	// someone at work on their own machine is not moved off it by an older rule
++	sessRun(b, "iptables -A INPUT -s 203.0.113.51 -j ACCEPT")
++	fakeStore.Lock()
++	fakeStore.grants["203.0.113.51"].at = time.Now().Add(-time.Hour)
++	fakeStore.Unlock()
++	own := newFakeFS("root", "203.0.113.51")
++	own.touch()
++	fakeStore.Lock()
++	fakeStore.m["SSH203.0.113.51root"] = own
++	fakeStore.Unlock()
++	if seen("203.0.113.51") {
++		t.Fatal("an older rule replaced a machine in use")
++	}
++}
++
++// Run with -race: two addresses typing on one machine while others log in.
++func TestSharedMachineUnderLoad(t *testing.T) {
++	resetFakeStore()
++	a := open("198.51.100.60", "root")
++	sessRun(a, "iptables -A INPUT -s 203.0.113.60 -j ACCEPT")
++	done := make(chan bool)
++	for i, ip := range []string{"198.51.100.60", "203.0.113.60", "203.0.113.61"} {
++		go func(i int, ip string) {
++			for n := 0; n < 40; n++ {
++				s := open(ip, "root")
++				sessRun(s, "cd /tmp; iptables -A INPUT -s 203.0.113.70 -j ACCEPT; iptables -D INPUT -s 203.0.113.70 -j ACCEPT; ls")
++				s.prompt("h")
++			}
++			done <- true
++		}(i, ip)
++	}
++	for i := 0; i < 3; i++ {
++		select {
++		case <-done:
++		case <-time.After(30 * time.Second):
++			t.Fatal("deadlock")
++		}
++	}
++}
++
++// resetFakeStore forgets every machine and authorization.
++func resetFakeStore() {
++	fakeStore.Lock()
++	defer fakeStore.Unlock()
++	fakeStore.m, fakeStore.grants = map[string]*fakeFS{}, map[string]*grant{}
++}
++
++// `cat > file <<EOF` is how a script gets typed onto a box: it must be there
++// afterwards, wherever the redirection stands, and nothing is echoed back.
++func TestHeredocLandsInTheFile(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.12")
++	for i, head := range []string{"cat > /tmp/f0 <<EOF", "cat <<EOF > /tmp/f1", "cat <<'EOF' >/tmp/f2", "tee /tmp/f3 <<EOF >/dev/null"} {
++		if out := fwRun(t, fs, head+"\n#!/bin/sh\nid\nEOF"); out != "" {
++			t.Fatalf("%s printed %q", head, out)
++		}
++		if out := fwRun(t, fs, "cat /tmp/f"+string(rune('0'+i))); out != "#!/bin/sh\nid\n" {
++			t.Fatalf("%s left %q", head, out)
++		}
++	}
++	fwRun(t, fs, "cat >> /tmp/f0 <<EOF\nmore\nEOF")
++	if out := fwRun(t, fs, "tail -n 1 /tmp/f0"); out != "more\n" {
++		t.Fatalf("append: %q", out)
++	}
++	if out := fwRun(t, fs, "cat <<EOF\nshown\nEOF"); out != "shown\n" {
++		t.Fatalf("no redirection: %q", out)
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/ssh.go b/internal/protocols/strategies/SSH/ssh.go
+index aad6524..2959417 100644
+--- a/internal/protocols/strategies/SSH/ssh.go
++++ b/internal/protocols/strategies/SSH/ssh.go
+@@ -41,7 +41,8 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 				host, port, _ := net.SplitHostPort(sess.RemoteAddr().String())
+ 				sessionKey := "SSH" + host + sess.User()
+ 				sessVars := newSessionVars(sess)
+-				sessVars.fs = getFakeFS(sessionKey, sess.User(), host)
++				shell := newShellSession(sessionKey, sess.User(), host) // ATLAS//ICE (session.go)
++				sessVars.fs = shell.fs
+ 
+ 				var histories []plugins.Message
+ 				if sshStrategy.Sessions.HasKey(sessionKey) {
+@@ -84,7 +85,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 
+ 				// Inline SSH command
+ 				if sess.RawCommand() != "" {
+-					commandOutput, handlerName := sessVars.fs.exec(sess.RawCommand(), answerOne)
++					commandOutput, handlerName := shell.exec(sess.RawCommand(), answerOne)
+ 					var newEntries []plugins.Message
+ 					newEntries = append(newEntries, plugins.Message{Role: plugins.USER.String(), Content: sess.RawCommand()})
+ 					newEntries = append(newEntries, plugins.Message{Role: plugins.ASSISTANT.String(), Content: commandOutput})
+@@ -122,20 +123,28 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 					Description: servConf.Description,
+ 				})
+ 
+-				sessVars.fs.mu.Lock()
+-				sessVars.fs.interactive = true // ATLAS//ICE: grow the NAS maze (fakefs_maze.go)
+-				sessVars.fs.mu.Unlock()
+-				terminal := term.NewTerminal(sess, buildPrompt(sess.User(), servConf.ServerName))
++				shell.interactive = true // ATLAS//ICE: grow the NAS maze (fakefs_maze.go)
++				terminal := term.NewTerminal(sess, "")
+ 
+ 				for {
+-					commandInput, err := terminal.ReadLine()
++					// ATLAS//ICE: the prompt follows the directory; a password
++					// typed at a question is read but not shown
++					var commandInput string
++					var err error
++					asked := shell.asking()
++					if asked {
++						commandInput, err = terminal.ReadPassword("")
++					} else {
++						terminal.SetPrompt(shell.prompt(servConf.ServerName))
++						commandInput, err = terminal.ReadLine()
++					}
+ 					if err != nil {
+ 						break
+ 					}
+-					if commandInput == "exit" || commandInput == "logout" {
++					if !asked && (commandInput == "exit" || commandInput == "logout") {
+ 						break
+ 					}
+-					commandOutput, handlerName := sessVars.fs.exec(commandInput, answerOne)
++					commandOutput, handlerName := shell.exec(commandInput, answerOne)
+ 					var newEntries []plugins.Message
+ 					newEntries = append(newEntries, plugins.Message{Role: plugins.USER.String(), Content: commandInput})
+ 					newEntries = append(newEntries, plugins.Message{Role: plugins.ASSISTANT.String(), Content: commandOutput})
+@@ -217,6 +226,10 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ // admitPersistent is shared by every SSH service of this process (ATLAS//ICE).
+ var admitPersistent = gateFromEnv()
+ 
+-func buildPrompt(user string, serverName string) string {
+-	return fmt.Sprintf("%s@%s:~$ ", user, serverName)
++func buildPrompt(user, serverName, dir string) string {
++	sign := "$"
++	if user == "root" {
++		sign = "#"
++	}
++	return fmt.Sprintf("%s@%s:%s%s ", user, serverName, dir, sign)
+ }
+diff --git a/internal/protocols/strategies/SSH/ssh_test.go b/internal/protocols/strategies/SSH/ssh_test.go
+index 009fcbe..5249b50 100644
+--- a/internal/protocols/strategies/SSH/ssh_test.go
++++ b/internal/protocols/strategies/SSH/ssh_test.go
+@@ -22,7 +22,7 @@ func TestBuildPrompt(t *testing.T) {
+ 		serverName string
+ 		expected   string
+ 	}{
+-		{"root", "ubuntu", "root@ubuntu:~$ "},
++		{"root", "ubuntu", "root@ubuntu:~# "},
+ 		{"admin", "debian", "admin@debian:~$ "},
+ 		{"", "", "@:~$ "},
+ 		{"user", "", "user@:~$ "},
+@@ -30,7 +30,7 @@ func TestBuildPrompt(t *testing.T) {
+ 	}
+ 	for _, tt := range tests {
+ 		t.Run(tt.user+"@"+tt.serverName, func(t *testing.T) {
+-			assert.Equal(t, tt.expected, buildPrompt(tt.user, tt.serverName))
++			assert.Equal(t, tt.expected, buildPrompt(tt.user, tt.serverName, "~"))
+ 		})
+ 	}
+ }
+diff --git a/internal/protocols/strategies/SSH/terminal_test.go b/internal/protocols/strategies/SSH/terminal_test.go
+new file mode 100644
+index 0000000..e03be8c
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/terminal_test.go
+@@ -0,0 +1,106 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++package SSH
++
++import (
++	"net"
++	"strings"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/beelzebub-labs/beelzebub/v3/internal/parser"
++	"github.com/beelzebub-labs/beelzebub/v3/internal/tracer"
++	gossh "golang.org/x/crypto/ssh"
++)
++
++type screen struct {
++	sync.Mutex
++	b strings.Builder
++}
++
++func (s *screen) Write(p []byte) (int, error) { s.Lock(); defer s.Unlock(); return s.b.Write(p) }
++func (s *screen) String() string              { s.Lock(); defer s.Unlock(); return s.b.String() }
++
++type lockedTracer struct {
++	sync.Mutex
++	cmds []string
++}
++
++func (m *lockedTracer) TraceEvent(e tracer.Event) {
++	m.Lock()
++	defer m.Unlock()
++	if e.Command != "" {
++		m.cmds = append(m.cmds, e.Command)
++	}
++}
++
++// A whole visit over a real SSH connection on this computer: what the visitor
++// sees is what a terminal on a real box shows.
++func TestTerminalLooksLikeAShell(t *testing.T) {
++	l, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	addr := l.Addr().String()
++	l.Close()
++	mt := &lockedTracer{}
++	st := &SSHStrategy{}
++	if err := st.Init(parser.BeelzebubServiceConfiguration{Address: addr, ServerName: "backup-office", DeadlineTimeoutSeconds: 30, PasswordRegex: "^test$"}, mt); err != nil {
++		t.Fatal(err)
++	}
++	var c *gossh.Client
++	for i := 0; i < 100; i++ {
++		if c, err = gossh.Dial("tcp", addr, &gossh.ClientConfig{User: "root", Auth: []gossh.AuthMethod{gossh.Password("test")}, HostKeyCallback: gossh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second}); err == nil {
++			break
++		}
++		time.Sleep(30 * time.Millisecond)
++	}
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer c.Close()
++	s, err := c.NewSession()
++	if err != nil {
++		t.Fatal(err)
++	}
++	out := &screen{}
++	s.Stdout = out
++	in, _ := s.StdinPipe()
++	if err := s.RequestPty("xterm", 40, 200, gossh.TerminalModes{}); err != nil {
++		t.Fatal(err)
++	}
++	if err := s.Shell(); err != nil {
++		t.Fatal(err)
++	}
++	wait := func(want string) {
++		t.Helper()
++		for i := 0; i < 200; i++ {
++			if strings.HasSuffix(out.String(), want) {
++				return
++			}
++			time.Sleep(10 * time.Millisecond)
++		}
++		t.Fatalf("no %q at the end of %q", want, out.String())
++	}
++	wait("root@backup-office:~# ")
++	for _, x := range [][2]string{
++		{"cd /tmp", "root@backup-office:/tmp# "},
++		{"iptables -I INPUT 3 -s 203.0.113.99 -j ACCEPT", "-j ACCEPT\r\nroot@backup-office:/tmp# "},
++		{"passwd nobody", "New password: "},
++		{"exit", "Retype new password: "},
++		{"hunter-two", "password unchanged\r\nroot@backup-office:/tmp# "},
++	} {
++		in.Write([]byte(x[0] + "\r"))
++		wait(x[1])
++	}
++	in.Write([]byte("exit\r"))
++	s.Wait()
++	if strings.Contains(out.String(), "hunter-two") {
++		t.Fatalf("a password is on the screen: %q", out.String())
++	}
++	mt.Lock()
++	defer mt.Unlock()
++	if !strings.Contains(strings.Join(mt.cmds, "\n"), "hunter-two") {
++		t.Fatalf("what was typed at the question is not logged: %q", mt.cmds)
++	}
++}
