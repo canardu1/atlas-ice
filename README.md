@@ -259,13 +259,13 @@ The page behaves like a console: each section draws its frame and decodes its ti
 
 **Signal deck** at the top of the dashboard opens a second page, `/atlas-ice/charts`, that shows the same data as charts:
 
-- **Signal scope:** attacks per hour over the last 7 days, with a mark where someone got inside or was banned.
-- **Temporal grid:** the same week by day and hour, to see when bots are busiest.
-- **Bait matrix:** the ten decoys with the most hits, on a log scale.
-- **Kill chain:** how many attacks reached each stage, from probe to ban.
-- **Origin vector:** the ten countries that attack the most, all time.
-- **Specimen spectrum:** the species caught, coloured by rarity.
-- **Family signal:** what ties the members of each botnet family together.
+- **Signal scope:** attacks per hour over the last 7 days as an equalizer, on a log scale so one burst does not hide the rest of the week. Bans hang below the line.
+- **Temporal grid:** the same week by day and hour, today first, to see when bots are busiest. A reticle marks the current hour.
+- **Bait matrix:** the twelve decoys with the most hits, on a log scale, with the hits that mattered in red.
+- **Kill chain:** how many events each gate caught (tarpit, decoy, ban), with real events of the week running into them.
+- **Origin vector:** the ten countries that attack the most, all time, and their share.
+- **Specimen spectrum:** the species caught, on a log scale, coloured by rarity.
+- **Family signal:** the size of each botnet family and what ties its members together.
 
 It refreshes every 15 seconds and wears the color theme you picked on the dashboard. With the public page on, an anonymized version is at `/atlas-ice/public/charts`.
 

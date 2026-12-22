@@ -77,6 +77,8 @@ section.wrap,footer.wrap{padding-block:16px}
 @media(max-width:900px){.g4,.g5,.g6,.g7,.g8{grid-column:span 12}}
 /* a fixed height: width:100% alone scales a canvas by its aspect ratio */
 canvas.chart{display:block;width:100%;height:var(--h,240px)}
+/* as tall as the panel beside it */
+.fill{display:flex;flex-direction:column}.fill canvas.chart{flex:1 0 var(--h);min-height:0}
 .read{position:absolute;font:12px "JetBrains Mono",monospace;color:var(--ink);background:color-mix(in srgb,var(--tile) 93%,#0000);border:1px solid var(--accent);padding:5px 9px;pointer-events:none;opacity:0;transition:opacity .15s;white-space:pre;z-index:5}
 .cwrap{position:relative}
 
@@ -103,12 +105,18 @@ canvas.chart{display:block;width:100%;height:var(--h,240px)}
 
 .legend{display:flex;gap:var(--space-12);flex-wrap:wrap;font:12px "JetBrains Mono",monospace;color:var(--dim);margin-top:8px}
 .legend i{display:inline-block;width:10px;height:10px;margin-right:5px;vertical-align:-1px;box-shadow:0 0 8px currentColor}
-.fam{display:grid;grid-template-columns:180px 1fr;gap:var(--space-8);align-items:center;padding:7px 0;border-top:1px solid #ffffff08}
-.fam:first-of-type{border-top:0}
-.fam .fname{font:700 14px "Chakra Petch",sans-serif}
-.fam .fmeta{font:12px "JetBrains Mono",monospace;color:var(--dim)}
-.segs{display:flex;height:14px;background:#ffffff08}
-.segs i{display:block;height:100%;opacity:.85;box-shadow:0 0 8px currentColor}
+.fam{padding:9px 0 10px 12px;border-left:2px solid var(--c);margin-bottom:8px;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 11%,#0000),#0000 60%)}
+.fhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.fname{font-size:15px}
+.fmeta{font:12px "JetBrains Mono",monospace;color:var(--dim)}
+.crew{display:flex;align-items:center;margin:6px 0}
+.crew i{width:15px;height:17px;flex:none;background:var(--c);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.crew i+i{margin-left:9px;position:relative}
+.crew{background:linear-gradient(var(--c),var(--c)) 0 50%/100% 1px no-repeat;width:max-content;max-width:100%}
+.crew span{font:600 12px "JetBrains Mono",monospace;color:var(--c);background:var(--panel);padding-left:8px}
+.links{display:flex;flex-wrap:wrap;gap:6px}
+.links span{font:12px/20px "JetBrains Mono",monospace;color:var(--ink);padding:0 8px;border:1px solid color-mix(in srgb,var(--c) 55%,#0000)}
+.links b{color:var(--c)}
 .note{color:var(--dim);font-size:14px}
 .empty{color:var(--dim);font:13px "JetBrains Mono",monospace;padding:18px 0}
 .scanline{position:relative;overflow:hidden}
@@ -141,45 +149,48 @@ canvas.chart{display:block;width:100%;height:var(--h,240px)}
 </section>
 
 <section class="wrap"><div class="box cwrap scanline">
-  <div class="sub"><h2>Signal <em>scope</em></h2><span class="small">Attacks per hour, last 7 days. Red pips: banned. Violet pips: they got inside.</span></div>
-  <canvas class="chart" id="wave" style="--h:300px" aria-label="Attacks per hour over the last 7 days"></canvas>
+  <div class="sub"><h2>Signal <em>scope</em></h2><span class="small">Attacks per hour, last 7 days, log scale. Bans hang below the line.</span></div>
+  <canvas class="chart" role="img" id="wave" style="--h:300px" aria-label="Attacks per hour over the last 7 days"></canvas>
   <div class="read" id="waveRead"></div>
-  <div class="legend"><span><i style="color:var(--accent);background:var(--accent)"></i>attacks</span><span><i style="color:var(--red);background:var(--red)"></i>banned</span><span><i style="color:var(--violet);background:var(--violet)"></i>got inside</span></div>
+  <div class="legend"><span><i style="color:var(--accent);background:var(--accent)"></i>attacks</span><span><i style="color:var(--red);background:var(--red)"></i>banned</span></div>
 </div></section>
 
 <section class="wrap"><div class="grid">
   <div class="box g7 cwrap">
-    <div class="sub"><h2>Temporal <em>grid</em></h2><span class="small">Hour of day × day. The bright cell is now.</span></div>
-    <canvas class="chart" id="heat" style="--h:240px" aria-label="Attack heatmap by hour and day"></canvas>
+    <div class="sub"><h2>Temporal <em>grid</em></h2><span class="small">Hour of day, last 7 days, log scale. The reticle is now.</span></div>
+    <canvas class="chart" role="img" id="heat" style="--h:300px" aria-label="Attack heatmap by hour and day"></canvas>
     <div class="read" id="heatRead"></div>
   </div>
   <div class="box g5 cwrap">
-    <div class="sub"><h2>Bait <em>matrix</em></h2><span class="small">Interactions per decoy, log scale.</span></div>
-    <canvas class="chart" id="radar" style="--h:240px" aria-label="Decoy hits radar chart"></canvas>
+    <div class="sub"><h2>Bait <em>matrix</em></h2><span class="small">Hits per decoy, log scale. Red: the ones that mattered.</span></div>
+    <canvas class="chart" role="img" id="radar" style="--h:300px" aria-label="Hits per decoy"></canvas>
     <div class="read" id="radarRead"></div>
   </div>
 </div></section>
 
 <section class="wrap"><div class="grid">
   <div class="box g5 cwrap">
-    <div class="sub"><h2>Kill <em>chain</em></h2><span class="small">Probe → inside → dealt with.</span></div>
-    <canvas class="chart" id="funnel" style="--h:230px" aria-label="Attack funnel in three stages"></canvas>
+    <div class="sub"><h2>Kill <em>chain</em></h2><span class="small">Every event, at the gate that caught it. The packets replay the last 7 days.</span></div>
+    <canvas class="chart" role="img" id="funnel" style="--h:270px" aria-label="The gate that caught each attack"></canvas>
+    <div class="read" id="funnelRead"></div>
   </div>
   <div class="box g7 cwrap">
-    <div class="sub"><h2>Origin <em>vector</em></h2><span class="small">Top attacking countries, all time.</span></div>
-    <canvas class="chart" id="ctry" style="--h:230px" aria-label="Top attacking countries"></canvas>
+    <div class="sub"><h2>Origin <em>vector</em></h2><span class="small">Top attacking countries, all time, with their share.</span></div>
+    <canvas class="chart" role="img" id="ctry" style="--h:270px" aria-label="Top attacking countries"></canvas>
+    <div class="read" id="ctryRead"></div>
   </div>
 </div></section>
 
 <section class="wrap"><div class="grid">
-  <div class="box g7 cwrap">
-    <div class="sub"><h2>Specimen <em>spectrum</em></h2><span class="small">Botnet species caught, colored by rarity.</span></div>
-    <canvas class="chart" id="spec" style="--h:260px" aria-label="Species counts by rarity"></canvas>
+  <div class="box g7 cwrap fill">
+    <div class="sub"><h2>Specimen <em>spectrum</em></h2><span class="small">Species caught, log scale, colored by rarity.</span></div>
+    <canvas class="chart" role="img" id="spec" style="--h:380px" aria-label="Species counts by rarity"></canvas>
+    <div class="read" id="specRead"></div>
+    <div class="legend" id="specLeg"></div>
   </div>
   <div class="box g5">
-    <div class="sub"><h2>Family <em>signal</em></h2><span class="small">What ties each crew together.</span></div>
+    <div class="sub"><h2>Family <em>signal</em></h2><span class="small">One hex per address, and what gave the crew away.</span></div>
     <div id="fam"></div>
-    <div class="legend" id="famLeg"></div>
   </div>
 </div></section>
 
@@ -217,10 +228,11 @@ const scramble=(el,ms=400)=>{
   };
   el._scr=requestAnimationFrame(step);
 };
+let S=null,TL=null;
 let REV_NEXT=0;
 const reveal=el=>{
   const now=performance.now(),at=Math.max(now,REV_NEXT);REV_NEXT=at+120;
-  setTimeout(()=>{el.classList.add('in');el.querySelectorAll('h2').forEach(scramble)},at-now);
+  setTimeout(()=>{el.classList.add('in');el.querySelectorAll('h2').forEach(scramble);if(S)redraw()},at-now);
 };
 const SEEN='IntersectionObserver' in window?new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){SEEN.unobserve(e.target);reveal(e.target)}}),{rootMargin:'0px 0px -8%'}):null;
 document.querySelectorAll('body>section.wrap').forEach((el,i)=>{
@@ -233,7 +245,7 @@ document.querySelectorAll('body>section.wrap').forEach((el,i)=>{
 // above the screen, so scrolling back never finds it blank
 if(!STILL){let pend=false;
 addEventListener('scroll',()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;
-  document.querySelectorAll('.rv:not(.in)').forEach(el=>{const r=el.getBoundingClientRect();if(r.height&&r.bottom<0){if(SEEN)SEEN.unobserve(el);el.classList.add('in')}})})},{passive:true});}
+  document.querySelectorAll('.rv:not(.in)').forEach(el=>{const r=el.getBoundingClientRect();if(r.height&&r.bottom<0){if(SEEN)SEEN.unobserve(el);el.classList.add('in');if(S)redraw()}})})},{passive:true});}
 
 /* ---------- canvas helpers ---------- */
 const fit=cv=>{
@@ -245,9 +257,12 @@ const fit=cv=>{
 /* animate a draw: fn(x,w,h,p) is called with p 0→1 */
 const animate=(cv,fn)=>{
   const go=p=>{const{x,w,h}=fit(cv);x.clearRect(0,0,w,h);fn(x,w,h,p)};
-  if(STILL){go(1);return}
-  const t0=performance.now(),ms=650,step=t=>{const p=Math.min(1,(t-t0)/ms);go(p*p*(3-2*p));if(p<1)cv._raf=requestAnimationFrame(step)};
-  cancelAnimationFrame(cv._raf);cv._raf=requestAnimationFrame(step);
+  if(cv._busy)return; // still playing: it reads the new data as it goes
+  if(STILL||cv._shown){go(1);return}
+  if(cv.closest('.rv:not(.in)')){go(0);return} // reveal() plays it when it comes on screen
+  cv._shown=cv._busy=true;
+  const t0=performance.now(),ms=650,step=t=>{const p=Math.min(1,(t-t0)/ms);go(p*p*(3-2*p));if(p<1)requestAnimationFrame(step);else cv._busy=false};
+  requestAnimationFrame(step);
 };
 const tip=(read,cv,html,px,py)=>{
   if(!html){read.textContent='';read.style.opacity=0;return}
@@ -263,7 +278,7 @@ const DOW=['sun','mon','tue','wed','thu','fri','sat'];
 let LIVE=true,PUBLIC=location.hash==='#public';
 const api=p=>(PUBLIC?'public/api/':'api/')+p;
 const fetchJ=async p=>{const r=await fetch(api(p),{cache:'no-store'});if(!r.ok)throw 0;return r.json()};
-let S=null,TL=null;
+
 
 /* ---------- charts ---------- */
 /* bucket timelapse events into per-hour series of the last 168 h */
@@ -276,188 +291,266 @@ const hourly=()=>{
   return{b,b2,b3,now};
 };
 
-const drawWave=()=>animate($('wave'),(x,w,h,p)=>{
-  const{b,b2,b3}=hourly(),N=168,pad={l:34,r:8,t:10,b:20};
-  const iw=w-pad.l-pad.r,ih=h-pad.t-pad.b,mx=Math.max(4,...b);
-  // phosphor grid
-  x.strokeStyle=CY+'14';x.lineWidth=1;x.beginPath();
-  for(let i=0;i<=4;i++){const y=pad.t+ih*i/4;x.moveTo(pad.l,y+.5);x.lineTo(w-pad.r,y+.5)}
-  x.stroke();
-  x.fillStyle=DIM;x.font='12px '+MONO;x.textAlign='right';
-  for(let i=0;i<=4;i++){const y=pad.t+ih*i/4;x.fillText(String(Math.round(mx*(1-i/4))),pad.l-5,y+3)}
-  x.textAlign='center';
-  for(let d=0;d<7;d++){const px=pad.l+iw*(d*24+12)/N;x.fillText(d===6?'now':'-'+(6-d)+'d',px,h-6)}
-  const px=i=>pad.l+iw*i/(N-1),py=v=>pad.t+ih*(1-v/mx);
-  const n=Math.max(2,Math.floor(N*p));
-  // area
-  x.beginPath();x.moveTo(px(0),pad.t+ih);
-  for(let i=0;i<n;i++)x.lineTo(px(i),py(b[i]));
-  x.lineTo(px(n-1),pad.t+ih);x.closePath();
-  const g=x.createLinearGradient(0,pad.t,0,pad.t+ih);g.addColorStop(0,CY+'33');g.addColorStop(1,CY+'00');
-  x.fillStyle=g;x.fill();
-  // trace
-  x.beginPath();x.moveTo(px(0),py(b[0]));
-  for(let i=0;i<n;i++)x.lineTo(px(i),py(b[i]));
-  x.strokeStyle=CY;x.lineWidth=1.6;x.shadowColor=CY;x.shadowBlur=8;x.stroke();x.shadowBlur=0;
-  // event pips
+/* every chart is drawn with the same lamp cell: a dark track, lit up to its value */
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const lg=(v,mx)=>v>0?Math.log10(1+v)/Math.log10(1+Math.max(1,mx)):0;
+const glow=(x,c,b)=>{x.shadowColor=c;x.shadowBlur=b};
+// a row (dir 'h') or column (dir 'v', from the bottom up) of n cells, k of them lit; the last one lit is the hot head
+const cells=(x,X,Y,W,H,n,k,c,dir)=>{
+  const v=dir==='v',s=(v?H:W)/n,g=Math.min(2,s*.3);
   for(let i=0;i<n;i++){
-    if(b3[i]){x.fillStyle=RD;x.fillRect(px(i)-1.5,pad.t+ih-7,3,7)}
-    if(b2[i]){x.fillStyle=PU;x.fillRect(px(i)-1,pad.t+ih-11,2,4)}
-  }
-  // live edge marker
-  const lx=px(n-1),ly=py(b[n-1]);
-  x.fillStyle=CY;x.shadowColor=CY;x.shadowBlur=10;
-  x.beginPath();x.arc(lx,ly,2.5,0,7);x.fill();x.shadowBlur=0;
-  $('wave')._pts={b,px,py,mx};
-});
-$('wave').addEventListener('mousemove',e=>{
-  const P=$('wave')._pts;if(!P)return;
-  const r=$('wave').getBoundingClientRect(),mx=e.clientX-r.left;
-  let bi=0,bd=1e9;for(let i=0;i<168;i++){const d=Math.abs(P.px(i)-mx);if(d<bd){bd=d;bi=i}}
-  const ag=167-bi,d=ag/24;
-  const lab=d<1?(ag*60|0)+'m ago':d<2?'1d ago':Math.round(d)+'d ago';
-  tip($('waveRead'),$('wave'),`<b style="color:${CY}">${num(P.b[bi])}</b> attacks · ${lab}`,P.px(bi),P.py(P.b[bi]));
-});
-$('wave').addEventListener('mouseleave',()=>tip($('waveRead'),$('wave'),null));
-
-const drawHeat=()=>animate($('heat'),(x,w,h,p)=>{
-  const pad={l:30,r:4,t:6,b:18},iw=w-pad.l-pad.r,ih=h-pad.t-pad.b;
-  const cells=Array.from({length:7},()=>new Array(24).fill(0));
-  for(const e of TL.events){const d=new Date(e[0]*1000);cells[d.getDay()][d.getHours()]++}
-  const mx=Math.max(1,...cells.flat());
-  const cw=iw/24,ch=ih/7,now=new Date(),cd=now.getDay(),chh=now.getHours();
-  for(let d=0;d<7;d++)for(let hh=0;hh<24;hh++){
-    const v=cells[d][hh]/mx,alive=Math.min(1,p*1.4-v*.4);
-    if(v>0){
-      const a=(0.06+v*.94)*Math.max(0,alive);
-      x.globalAlpha=d===cd&&hh===chh?1:a;x.fillStyle=d===cd&&hh===chh?INK:CY;
-    }else{x.globalAlpha=1;x.fillStyle=TRACK}
-    x.fillRect(pad.l+hh*cw+.7,pad.t+d*ch+.7,cw-1.4,ch-1.4);
+    const on=i<k,head=on&&i===k-1;
+    x.fillStyle=head?INK:on?c:TRACK;x.globalAlpha=head?1:on?.5+.5*(i+1)/k:.55;
+    if(head)glow(x,c,10);
+    if(v)x.fillRect(X,Y+H-(i+1)*s+g/2,W,s-g);else x.fillRect(X+i*s+g/2,Y,s-g,H);
+    x.shadowBlur=0;
   }
   x.globalAlpha=1;
-  if(p===1||STILL){x.strokeStyle=INK;x.lineWidth=1.4;x.strokeRect(pad.l+chh*cw+.7,pad.t+cd*ch+.7,cw-1.4,ch-1.4)}
-  x.fillStyle=DIM;x.font='12px '+MONO;x.textAlign='center';
-  for(let hh=0;hh<24;hh+=3)x.fillText(String(hh).padStart(2,'0'),pad.l+(hh+.5)*cw,h-5);
-  x.textAlign='right';for(let d=0;d<7;d++)x.fillText(DOW[d],pad.l-5,pad.t+d*ch+ch/2+3);
-  $('heat')._cells={cells,cw,ch,pad,mx};
-});
-$('heat').addEventListener('mousemove',e=>{
-  const P=$('heat')._cells;if(!P)return;
-  const r=$('heat').getBoundingClientRect(),mx=e.clientX-r.left-P.pad.l,my=e.clientY-r.top-P.pad.t;
-  const hh=Math.floor(mx/P.cw),d=Math.floor(my/P.ch);
-  if(d<0||d>6||hh<0||hh>23){tip($('heatRead'),$('heat'),null);return}
-  tip($('heatRead'),$('heat'),`<b style="color:${CY}">${num(P.cells[d][hh])}</b> attacks · ${DOW[d]} ${String(hh).padStart(2,'0')}:00`,mx+P.pad.l,my+P.pad.t);
-});
-$('heat').addEventListener('mouseleave',()=>tip($('heatRead'),$('heat'),null));
-
-/* decoys → radar spokes (top 10 by hits, log radius) */
-const decoySpokes=()=>{
-  const ds=Object.entries(S.decoys||{}).filter(([k,v])=>v&&typeof v==='object'&&v.hits>0)
-    .map(([k,v])=>({k,hits:v.hits,big:v.big||0})).sort((a,b)=>b.hits-a.hits).slice(0,10);
-  return ds;
 };
-const drawRadar=()=>animate($('radar'),(x,w,h,p)=>{
-  const ds=decoySpokes(),cx=w/2,cy=h/2+4,R=Math.min(w,h)/2-34,n=ds.length;
-  if(!n){x.fillStyle=DIM;x.font='12px '+MONO;x.fillText('no decoy data yet',cx,cy);return}
-  const mx=Math.max(...ds.map(d=>d.hits)),log=v=>Math.log10(1+v)/Math.log10(1+mx);
-  x.strokeStyle=CY+'22';x.lineWidth=1;
-  for(let r=1;r<=3;r++){x.beginPath();x.arc(cx,cy,R*r/3,0,7);x.stroke()}
-  const pt=(i,f)=>{const a=-Math.PI/2+i*2*Math.PI/n;return[cx+Math.cos(a)*R*f,cy+Math.sin(a)*R*f]};
-  x.beginPath();
-  ds.forEach((d,i)=>{const[X,Y]=pt(i,Math.max(.12,log(d.hits))*p);i?x.lineTo(X,Y):x.moveTo(X,Y)});
-  x.closePath();x.fillStyle=CY+'26';x.fill();x.strokeStyle=CY;x.lineWidth=1.4;x.shadowColor=CY;x.shadowBlur=8;x.stroke();x.shadowBlur=0;
-  ds.forEach((d,i)=>{
-    const a=-Math.PI/2+i*2*Math.PI/n,[sx,sy]=[cx+Math.cos(a)*R,cy+Math.sin(a)*R];
-    x.strokeStyle=LINE;x.beginPath();x.moveTo(cx,cy);x.lineTo(sx,sy);x.stroke();
-    const[X,Y]=pt(i,Math.max(.12,log(d.hits))*p);
-    x.fillStyle=CY;x.beginPath();x.arc(X,Y,2.4,0,7);x.fill();
-    const lx=cx+Math.cos(a)*(R+8),ly=cy+Math.sin(a)*(R+8);
-    x.fillStyle=DIM;x.font='12px '+MONO;x.textAlign=Math.abs(Math.cos(a))<.3?'center':Math.cos(a)>0?'left':'right';
-    x.fillText(d.k,lx-4,ly+4);
+const lit=(f,n,p)=>f>0?Math.max(1,Math.round(f*n*p)):0;
+const cutBox=(x,X,Y,W,H,c)=>{x.beginPath();x.moveTo(X,Y);x.lineTo(X+W,Y);x.lineTo(X+W,Y+H-c);x.lineTo(X+W-c,Y+H);x.lineTo(X,Y+H);x.closePath()};
+const nothing=(x,w,h,t)=>{x.fillStyle=DIM;x.font='12px '+MONO;x.textAlign='center';x.fillText(t,w/2,h/2)};
+// hover: the chart leaves its zones in _hit, the readout shows the one under the pointer
+const hover=(id,read)=>{
+  const cv=$(id),rd=$(read);
+  cv.addEventListener('mousemove',e=>{
+    const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+    const z=(cv._hit||[]).find(z=>mx>=z.x&&mx<z.x+z.w&&my>=z.y&&my<z.y+z.h);
+    tip(rd,cv,z?z.html:null,mx,my);
   });
-  $('radar')._spokes={ds,cx,cy,R,pt};
+  cv.addEventListener('mouseleave',()=>tip(rd,cv,null));
+};
+const say=(id,t)=>$(id).setAttribute('aria-label',t);
+const val=(n,c)=>`<b style="color:${c}">${num(n)}</b>`;
+
+/* attacks go up, bans go down. Log scale: one burst must not flatten the week */
+const drawWave=()=>animate($('wave'),(x,w,h,p)=>{
+  const{b,b2,b3,now}=hourly(),N=168,pad={l:38,r:8,t:20,b:22};
+  const iw=w-pad.l-pad.r,dn=46,up=h-pad.t-pad.b-dn-6,y0=pad.t+up,mx=Math.max(10,...b),m3=Math.max(1,...b3),cw=iw/N,g=cw>4?1.4:.5;
+  x.font='11px '+MONO;
+  for(let v=1;v<=mx;v*=10){
+    const y=Math.round(y0-up*lg(v,mx))+.5;
+    x.strokeStyle=CY+'20';x.setLineDash([2,5]);x.beginPath();x.moveTo(pad.l,y);x.lineTo(w-pad.r,y);x.stroke();x.setLineDash([]);
+    x.fillStyle=DIM;x.textAlign='right';x.fillText(v>=1000?v/1000+'k':v,pad.l-7,y+4);
+  }
+  for(let d=0;d<7;d++){
+    const X=pad.l+iw*d/7;
+    if(d){x.strokeStyle=LINE;x.beginPath();x.moveTo(X+.5,pad.t);x.lineTo(X+.5,h-pad.b);x.stroke()}
+    x.fillStyle=d===6?CY:DIM;x.textAlign='center';
+    x.fillText(d===6?(w<500?'24h':'last 24h'):'-'+(6-d)+'d',X+iw/14,h-6);
+  }
+  const step=5,hit=[],pk=b.indexOf(Math.max(...b));
+  for(let i=0;i<N;i++){
+    const q=Math.max(0,Math.min(1,p*1.6-i/N*.6)),X=pad.l+i*cw,n=lit(lg(b[i],mx),Math.floor(up/step),q),ins=b[i]?b2[i]/b[i]:0;
+    for(let k=0;k<n;k++){
+      const top=k===n-1;x.globalAlpha=top?1:.25+.6*k/n;
+      x.fillStyle=top?INK:CY;x.fillRect(X+g/2,y0-(k+1)*step+1,cw-g,step-1.6);
+    }
+    x.globalAlpha=1;
+    if(b3[i]){const H=Math.max(4,dn*lg(b3[i],m3)*q);x.fillStyle=RD;glow(x,RD,6);x.fillRect(X+g/2,y0+6,cw-g,H);x.shadowBlur=0}
+    const t=new Date((now-(N-1-i)*3600)*1000);
+    hit.push({x:X,y:0,w:cw,h,html:`${val(b[i],CY)} attacks · ${DOW[t.getDay()]} ${String(t.getHours()).padStart(2,'0')}h\n${val(b2[i],PU)} on a decoy (${Math.round(ins*100)}%)\n${val(b3[i],RD)} banned`});
+  }
+  x.fillStyle=CY;x.fillRect(pad.l,y0+2,iw*p,1.5);
+  x.fillStyle=RD;x.textAlign='right';x.fillText('ban',pad.l-7,y0+18);
+  if(p===1&&b[pk]>3*(b.reduce((a,v)=>a+v,0)/N)){ // the burst, called out
+    const X=pad.l+(pk+.5)*cw,left=X>w/2,Y=pad.t-4,t=new Date((now-(N-1-pk)*3600)*1000),s=`${w<500?'':'BURST '}${num(b[pk])} · ${DOW[t.getDay()]} ${String(t.getHours()).padStart(2,'0')}h`;
+    x.font='600 11px '+MONO;const tw=x.measureText(s).width+14,bx=left?X-tw-12:X+12;
+    x.strokeStyle=YL;x.lineWidth=1;x.beginPath();x.moveTo(X,pad.t+2);x.lineTo(X,Y);x.lineTo(left?X-12:X+12,Y);x.stroke();
+    x.fillStyle=YL;cutBox(x,bx,Y-10,tw,18,5);x.fill();x.fillStyle='#07060b';x.textAlign='left';x.fillText(s,bx+6,Y+3);
+  }
+  $('wave')._hit=hit;
+  say('wave',`Attacks per hour over the last 7 days: ${num(b.reduce((a,v)=>a+v,0))} in all, ${num(b[pk])} in the busiest hour`);
+});
+
+/* rows run back from today, so the reticle is always in the top row */
+const drawHeat=()=>animate($('heat'),(x,w,h,p)=>{
+  const pad={l:38,r:2,t:4,b:20},iw=w-pad.l-pad.r,ih=h-pad.t-pad.b,now=new Date(),cd=now.getDay(),chh=now.getHours();
+  const c=Array.from({length:7},()=>new Array(24).fill(0));
+  for(const e of TL.events){const d=new Date(e[0]*1000);c[d.getDay()][d.getHours()]++}
+  const mx=Math.max(1,...c.flat()),lo=Math.min(mx,...c.flat().filter(v=>v)),cw=iw/24,ch=ih/7,hit=[];
+  const L=v=>mx===lo?1:(Math.log(v)-Math.log(lo))/(Math.log(mx)-Math.log(lo));
+  for(let r=0;r<7;r++){
+    const d=(cd-r+7)%7,Y=pad.t+r*ch;
+    for(let hh=0;hh<24;hh++){
+      const v=c[d][hh],X=pad.l+hh*cw,q=Math.max(0,Math.min(1,p*2-(hh/24+r/7)*.5));
+      cutBox(x,X+1,Y+1,cw-2,ch-2,Math.min(5,cw*.3));
+      x.fillStyle=TRACK;x.globalAlpha=.55;x.fill();
+      if(v){const f=L(v);
+        x.globalAlpha=(.08+.92*f**1.8)*q;x.fillStyle=f>.96?INK:CY;if(f>.96)glow(x,CY,12);x.fill();x.shadowBlur=0}
+      x.globalAlpha=1;
+      hit.push({x:X,y:Y,w:cw,h:ch,html:`${val(v,CY)} attacks · ${DOW[d]} ${String(hh).padStart(2,'0')}:00`});
+    }
+    x.fillStyle=r?DIM:YL;x.font=(r?'':'600 ')+'11px '+MONO;x.textAlign='right';x.fillText(DOW[d],pad.l-8,Y+ch/2+4);
+  }
+  x.font='11px '+MONO;x.textAlign='center';
+  for(let hh=0;hh<24;hh+=3){x.fillStyle=DIM;x.fillText(String(hh).padStart(2,'0'),pad.l+(hh+.5)*cw,h-5)}
+  // target reticle on the current hour
+  const X=pad.l+chh*cw-1,Y=pad.t-1,W=cw+2,H=ch+2,s=Math.min(7,cw*.35);
+  x.strokeStyle=YL;x.lineWidth=2;glow(x,YL,8);x.beginPath();
+  for(const[a,b,i,j]of[[X,Y,1,1],[X+W,Y,-1,1],[X,Y+H,1,-1],[X+W,Y+H,-1,-1]]){x.moveTo(a+i*s,b);x.lineTo(a,b);x.lineTo(a,b+j*s)}
+  x.stroke();x.shadowBlur=0;
+  $('heat')._hit=hit;
+});
+
+/* one wedge per decoy: rings lit on a log scale, the red ones are the hits that mattered */
+const decoySpokes=()=>Object.entries(S.decoys||{}).filter(([k,v])=>v&&typeof v==='object'&&v.hits>0)
+  .map(([k,v])=>({k,hits:v.hits,big:v.big||0})).sort((a,b)=>b.hits-a.hits).slice(0,12);
+const drawRadar=()=>animate($('radar'),(x,w,h,p)=>{
+  const ds=decoySpokes(),cx=w/2,cy=h/2,n=ds.length;
+  if(!n){nothing(x,w,h,'no decoy data yet');return}
+  const R=Math.min(w/2-58,h/2-22),r0=R*.2,K=11,rs=(R-r0)/K,mx=ds[0].hits,A=2*Math.PI/n;
+  ds.forEach((d,i)=>{
+    const a0=-Math.PI/2+(i-.5)*A+.03,a1=a0+A-.06,am=-Math.PI/2+i*A,q=Math.max(0,Math.min(1,p*1.6-i/n*.6));
+    const on=lit(lg(d.hits,mx),K,q),red=d.big?Math.max(1,Math.round(lg(d.big,mx)*K*q)):0;
+    for(let k=0;k<K;k++){
+      const r=r0+k*rs,o=k<on;
+      x.beginPath();x.arc(cx,cy,r+rs-1.5,a0,a1);x.arc(cx,cy,r,a1,a0,true);x.closePath();
+      x.fillStyle=k<red?RD:o?CY:TRACK;x.globalAlpha=o?.4+.6*(k+1)/on:.5;
+      if(o&&k===on-1){x.globalAlpha=1;glow(x,k<red?RD:CY,9)}
+      x.fill();x.shadowBlur=0;
+    }
+    x.globalAlpha=1;
+    const c=Math.cos(am),lx=cx+c*(R+8),ly=cy+Math.sin(am)*(R+9);
+    x.font='600 11px '+MONO;x.fillStyle=INK;x.textAlign=Math.abs(c)<.2?'center':c>0?'left':'right';
+    x.fillText(d.k,lx,ly+4);
+  });
+  x.strokeStyle=CY;x.lineWidth=1;x.beginPath();x.arc(cx,cy,r0-6,0,7);x.stroke();
+  x.beginPath();x.moveTo(cx-5,cy);x.lineTo(cx+5,cy);x.moveTo(cx,cy-5);x.lineTo(cx,cy+5);x.stroke();
+  $('radar')._pie={ds,cx,cy,R,A};
+  say('radar','Hits per decoy: '+ds.map(d=>`${d.k} ${num(d.hits)}`).join(', '));
 });
 $('radar').addEventListener('mousemove',e=>{
-  const P=$('radar')._spokes;if(!P||!P.ds.length)return;
+  const P=$('radar')._pie;if(!P)return;
   const r=$('radar').getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
-  let bi=-1,bd=1e9;P.ds.forEach((d,i)=>{const a=-Math.PI/2+i*2*Math.PI/P.ds.length,lx=P.cx+Math.cos(a)*(P.R+8),ly=P.cy+Math.sin(a)*(P.R+8);const dd=(lx-mx)**2+(ly-my)**2;if(dd<bd){bd=dd;bi=i}});
-  if(bd>900){tip($('radarRead'),$('radar'),null);return}
-  const d=P.ds[bi];tip($('radarRead'),$('radar'),`<b style="color:${CY}">${num(d.hits)}</b> hits · ${num(d.big)} big<br>${d.k}`,mx,my);
+  if(Math.hypot(mx-P.cx,my-P.cy)>P.R+40){tip($('radarRead'),$('radar'),null);return}
+  const i=Math.round((Math.atan2(my-P.cy,mx-P.cx)+Math.PI/2+2*Math.PI)/P.A)%P.ds.length,d=P.ds[i];
+  tip($('radarRead'),$('radar'),`${esc(d.k)}\n${val(d.hits,CY)} hits\n${val(d.big,RD)} that mattered`,mx,my);
 });
 $('radar').addEventListener('mouseleave',()=>tip($('radarRead'),$('radar'),null));
 
-const drawFunnel=()=>animate($('funnel'),(x,w,h,p)=>{
-  const st=[+(S.stages?.[0]||0),+(S.stages?.[1]||0),+(S.stages?.[2]||0)];
-  const names=['probe','inside','dealt'],cols=[YL,PU,RD],mx=Math.max(1,st[0]);
-  const bh=(h-40)/3;
-  for(let i=0;i<3;i++){
-    const y=8+i*(bh+8),f=Math.max(.04,st[i]/mx)*p;
-    const wTop=(w-80)*Math.min(1,(i?st[i-1]/mx:1)),wNow=(w-80)*f;
-    x.beginPath();
-    const xL=70+(wTop-wNow)/2,xR=xL+wNow;
-    x.moveTo(xL,y);x.lineTo(xR,y);x.lineTo(xR-6,y+bh);x.lineTo(xL+6,y+bh);x.closePath();
-    x.fillStyle=cols[i]+'2e';x.fill();x.strokeStyle=cols[i];x.lineWidth=1.4;x.shadowColor=cols[i];x.shadowBlur=7;x.stroke();x.shadowBlur=0;
-    x.fillStyle=cols[i];x.font='600 11px '+MONO;x.textAlign='right';x.fillText(names[i],xL-10,y+bh/2+4);
-    x.fillStyle=INK;x.font='700 15px "Chakra Petch",sans-serif';x.textAlign='center';
-    x.fillText(num(st[i]),(xL+xR)/2,y+bh/2+5);
-    if(i&&st[i-1]){x.fillStyle=DIM;x.font='12px '+MONO;x.textAlign='left';
-      x.fillText((st[i]/st[i-1]*100).toFixed(0)+'%',xR+10,y+bh/2+4)}
+/* Kill chain: three gates in a row. Each event is counted once, at the gate that caught
+   it, so this is no funnel: the middle gate can hold more than the first. The packets are
+   real events of the week, picked at random, each one running to its own gate. */
+const GATES=[{t:'TARPIT',s:'stuck in tar',c:YL},{t:'DECOY',s:'took the bait',c:PU},{t:'BAN',s:'locked out',c:RD}];
+const CH={pk:[],next:0};
+const gateGeo=(w,h)=>{const top=50,bot=h-42,m=12,gw=(w-m*2)/3;return{top,bot,mid:(top+bot)/2,at:i=>m+gw*(i+1)-Math.min(34,gw*.3),gw,m}};
+const drawFunnel=(p=1,t=0)=>{
+  const{x,w,h}=fit($('funnel')),G=gateGeo(w,h),st=[0,1,2].map(i=>+(S.stages?.[i]||0)),tot=st.reduce((a,v)=>a+v,0),mx=Math.max(1,...st);
+  x.clearRect(0,0,w,h);
+  // the conduit: three lanes of wire, dimmer past each gate
+  for(let l=-3;l<=3;l++){
+    const y=G.mid+l*((G.bot-G.top)/2-10)/3;
+    x.strokeStyle=l?CY+'30':CY+'66';x.setLineDash(l?[2,7]:[6,6]);x.lineDashOffset=l?0:-t/40;
+    x.beginPath();x.moveTo(0,y);x.lineTo(w,y);x.stroke();
   }
-});
+  x.setLineDash([]);
+  for(const k of CH.pk){ // packets, with their trail
+    const X=k.x,Y=G.mid+k.l*((G.bot-G.top)/2-14);
+    if(k.dead){const a=1-k.dead;x.globalAlpha=a;x.fillStyle=k.c;glow(x,k.c,10);
+      for(let i=0;i<5;i++){const an=k.l*9+i*1.3;x.fillRect(X-4-Math.abs(Math.cos(an))*22*k.dead,Y+Math.sin(an)*18*k.dead,2.5,2.5)}
+    }else{const g=x.createLinearGradient(X-26,0,X,0);g.addColorStop(0,k.c+'00');g.addColorStop(1,k.c);
+      x.fillStyle=g;x.fillRect(X-26,Y-1,26,2);x.fillStyle=INK;glow(x,k.c,10);x.fillRect(X-2,Y-2,5,4)}
+    x.shadowBlur=0;x.globalAlpha=1;
+  }
+  const hit=[];
+  GATES.forEach((g,i)=>{
+    const X=G.at(i),H=G.bot-G.top,W=Math.min(44,G.gw*.3),n=Math.floor(H/7),k=lit(lg(st[i],mx),n,p),hotT=Math.max(0,1-(t-(g.hot||-1e9))/260);
+    // the wall: slanted, lit from the floor up
+    for(let c=0;c<n;c++){
+      const Y=G.bot-(c+1)*H/n,sk=(Y-G.bot)*-.18,on=c<k;
+      x.fillStyle=on?g.c:TRACK;x.globalAlpha=on?.45+.55*c/n:1;
+      if(on&&c===k-1){x.globalAlpha=1;glow(x,g.c,12)}
+      x.beginPath();x.moveTo(X+sk-W/2,Y+1.2);x.lineTo(X+sk+W/2,Y+1.2);x.lineTo(X+sk+W/2-1,Y+H/n-1);x.lineTo(X+sk-W/2-1,Y+H/n-1);x.closePath();x.fill();x.shadowBlur=0;
+    }
+    x.globalAlpha=1;
+    if(hotT){x.strokeStyle=g.c;x.globalAlpha=hotT;x.lineWidth=2;glow(x,g.c,16);const s=H*.18;
+      x.beginPath();x.moveTo(X-W/2-5,G.bot);x.lineTo(X-W/2-5+s,G.top);x.stroke();x.shadowBlur=0;x.globalAlpha=1;x.lineWidth=1}
+    const L=G.m+G.gw*i;
+    x.textAlign='left';x.fillStyle=g.c;x.font='600 11px '+MONO;x.fillText(`0${i+1} ${g.t}`,L,12);
+    x.fillStyle=INK;x.font=`700 ${w<400?21:27}px "Chakra Petch",sans-serif`;glow(x,g.c,4);x.fillText(num(Math.round(st[i]*p)),L,38);x.shadowBlur=0;
+    const sh=tot?st[i]/tot*100:0;
+    x.font='11px '+MONO;x.fillStyle=g.c;x.fillText((sh&&sh<10?sh.toFixed(1):sh.toFixed(0))+'%',L,h-22);
+    x.fillStyle=DIM;x.fillText(g.s,L,h-7);
+    hit.push({x:L,y:0,w:G.gw,h,html:`${val(st[i],g.c)} caught here\n${sh.toFixed(1)}% of ${num(tot)} events`});
+  });
+  $('funnel')._hit=hit;
+  say('funnel',`${num(tot)} attack events by the gate that caught them: tarpit ${num(st[0])}, decoy ${num(st[1])}, ban ${num(st[2])}`);
+};
+/* runs only while the panel is on screen and the tab in front */
+const chain=(()=>{
+  let on=false,raf=0,t0=0,last=0;
+  const frame=t=>{
+    raf=0;if(!on||document.hidden||!S)return;
+    if(!t0)t0=t;const dt=Math.min(60,t-(last||t));last=t;
+    const cv=$('funnel'),G=gateGeo(cv.clientWidth,cv.clientHeight),ev=TL?.events||[];
+    if(ev.length&&t>CH.next&&CH.pk.length<32){
+      const e=ev[Math.random()*ev.length|0],i=Math.min(2,Math.max(0,e[3]-1));
+      CH.pk.push({x:-8,l:Math.random()*2-1,i,c:GATES[i].c,v:.11+Math.random()*.09,dead:0});CH.next=t+90+Math.random()*190;
+    }
+    for(const k of CH.pk){
+      const sk=((G.bot-G.top)/2-k.l*((G.bot-G.top)/2-14))*.18,stop=G.at(k.i)+sk-Math.min(44,G.gw*.3)/2-3;
+      if(k.dead)k.dead=Math.min(1,k.dead+dt/420);
+      else if((k.x+=k.v*dt)>=stop){k.x=stop;k.dead=.01;GATES[k.i].hot=t}
+    }
+    CH.pk=CH.pk.filter(k=>k.dead<1);
+    drawFunnel(Math.min(1,(t-t0)/900),t);
+    raf=requestAnimationFrame(frame);
+  };
+  const wake=()=>{last=0;if(on&&!raf&&!document.hidden)raf=requestAnimationFrame(frame)};
+  if(!STILL&&'IntersectionObserver' in window)new IntersectionObserver(es=>{on=es[es.length-1].isIntersecting;wake()}).observe($('funnel'));
+  document.addEventListener('visibilitychange',wake);
+  return()=>{if(on&&!STILL)wake();else drawFunnel()};
+})();
 
 const drawCtry=()=>animate($('ctry'),(x,w,h,p)=>{
-  const cs=Object.entries(S.countries||{}).map(([cc,c])=>({cc,n:c.n,name:c.name||cc})).sort((a,b)=>b.n-a.n).slice(0,10);
-  if(!cs.length){x.fillStyle=DIM;x.font='12px '+MONO;x.fillText('no attacks yet',60,40);return}
-  const GUT=104,mx=cs[0].n,rh=(h-16)/cs.length;
-  x.font='12px '+MONO;
+  const all=Object.entries(S.countries||{}).map(([cc,c])=>({cc,n:c.n,name:c.name||cc})).sort((a,b)=>b.n-a.n),cs=all.slice(0,10);
+  if(!cs.length){nothing(x,w,h,'no attacks yet');return}
+  const tot=all.reduce((a,c)=>a+c.n,0),sm=w<440,GUT=sm?36:150,END=sm?92:106,mx=cs[0].n,rh=h/cs.length,W=w-GUT-END,n=Math.floor(W/7),hit=[];
   cs.forEach((c,i)=>{
-    const y=8+i*rh,bw=(w-GUT-60)*(c.n/mx)*p;
-    x.fillStyle=DIM;x.textAlign='right';x.fillText(c.name,GUT-10,y+rh/2+4);
-    x.fillStyle=TRACK;x.fillRect(GUT,y+rh*.18,w-GUT-60,rh*.64);
-    x.fillStyle=CY;x.shadowColor=CY;x.shadowBlur=6;x.fillRect(GUT,y+rh*.18,bw,rh*.64);x.shadowBlur=0;
-    const g=x.createLinearGradient(GUT,0,GUT+w-GUT-60,0);g.addColorStop(0,CY+'00');g.addColorStop(1,CY+'55');
-    x.fillStyle=g;x.fillRect(GUT,y+rh*.18,bw,rh*.64);
-    x.fillStyle=INK;x.textAlign='left';x.fillText(num(c.n),GUT+2+bw+6,y+rh/2+4);
+    const Y=i*rh,H=Math.min(15,rh*.62),y=Y+(rh-H)/2,q=Math.max(0,Math.min(1,p*1.5-i*.05)),col=i?CY:YL;
+    x.fillStyle=col;x.globalAlpha=i?.16:1;cutBox(x,0,y-1,28,H+2,5);x.fill();x.globalAlpha=1;
+    x.font='600 11px '+MONO;x.textAlign='center';x.fillStyle=i?CY:'#07060b';x.fillText(c.cc,13,y+H/2+4);
+    if(!sm){x.textAlign='left';x.fillStyle=INK;x.font='12px '+MONO;x.fillText(c.name.length>15?c.name.slice(0,14)+'…':c.name,37,y+H/2+4)}
+    cells(x,GUT,y,W,H,n,lit(c.n/mx,n,q),col,'h');
+    x.textAlign='right';x.font='600 12px '+MONO;x.fillStyle=INK;x.fillText(num(c.n),w-42,y+H/2+4);
+    x.font='11px '+MONO;x.fillStyle=DIM;x.fillText((c.n/tot*100).toFixed(c.n/tot<.0995?1:0)+'%',w,y+H/2+4);
+    hit.push({x:0,y:Y,w,h:rh,html:`${esc(c.name)}\n${val(c.n,col)} attacks · ${(c.n/tot*100).toFixed(1)}%`});
   });
+  $('ctry')._hit=hit;
+  say('ctry','Attacks by country: '+cs.map(c=>`${c.name} ${num(c.n)}`).join(', '));
 });
 
-const RARITY={legendary:AMBER,epic:PU,rare:BLUE,uncommon:GRN,common:DIM};
+/* an equalizer: one column per species, log scale, coloured by rarity */
+const RARITY={legendary:AMBER,epic:PU,rare:BLUE,uncommon:GRN,common:'#9aa3b8'};
 const drawSpec=()=>animate($('spec'),(x,w,h,p)=>{
   const sp=(S.bestiary?.species||[]).filter(s=>s.count>0).sort((a,b)=>b.count-a.count).slice(0,12);
-  if(!sp.length){x.fillStyle=DIM;x.font='12px '+MONO;x.fillText('no specimens yet',60,40);return}
-  const mx=sp[0].count,rh=(h-16)/sp.length;
-  x.font='12px '+MONO;
+  $('specLeg').innerHTML=Object.keys(RARITY).filter(r=>sp.some(s=>s.rarity===r)).map(r=>`<span><i style="color:${RARITY[r]};background:${RARITY[r]}"></i>${r}</span>`).join('');
+  if(!sp.length){nothing(x,w,h,'no specimens yet');return}
+  const mx=sp[0].count,cw=w/sp.length,top=22,H=h-top-4,n=Math.floor(H/8),hit=[],bw=Math.max(7,cw-26);
   sp.forEach((s,i)=>{
-    const y=8+i*rh,c=RARITY[s.rarity]||CY,bw=(w-190)*(s.count/mx)*p;
-    x.fillStyle=DIM;x.textAlign='right';x.fillText(s.name,138,y+rh/2+4);
-    x.fillStyle=TRACK;x.fillRect(148,y+rh*.22,w-190,rh*.56);
-    x.fillStyle=c;x.shadowColor=c;x.shadowBlur=6;x.fillRect(148,y+rh*.22,bw,rh*.56);x.shadowBlur=0;
-    x.fillStyle=INK;x.textAlign='left';x.fillText(num(s.count),150+bw+6,y+rh/2+4);
+    const X=i*cw,c=RARITY[s.rarity]||CY,q=Math.max(0,Math.min(1,p*1.5-i*.04));
+    cells(x,X+17,top,bw,H,n,lit(lg(s.count,mx),n,q),c,'v');
+    x.save();x.translate(X+13,h-5);x.rotate(-Math.PI/2);x.font='600 11px '+MONO;x.textAlign='left';x.fillStyle=INK;x.fillText(s.name.toUpperCase(),0,0);x.restore();
+    x.font=`600 ${cw<34?10:12}px `+MONO;x.textAlign='center';x.fillStyle=c;x.fillText(cw<34&&s.count>999?(s.count/1000).toFixed(1)+'k':num(s.count),X+17+bw/2,12);
+    hit.push({x:X,y:0,w:cw,h,html:`${esc(s.name)}\n${val(s.count,c)} caught · ${esc(s.rarity)}`});
   });
+  $('spec')._hit=hit;
+  say('spec','Species caught: '+sp.map(s=>`${s.name} ${num(s.count)}, ${s.rarity}`).join('; '));
 });
+[['wave','waveRead'],['heat','heatRead'],['funnel','funnelRead'],['ctry','ctryRead'],['spec','specRead']].forEach(a=>hover(...a));
 
+/* a crew is a chain of hexes, one per address; under it, what gave them away */
 const TRAIT_C={host:YL,pw:RD,script:CY,image:PU,key:GRN,sshkey:GRN,setpw:AMBER,marker:BLUE,user:CY,mac:CY,dns:CY};
 const drawFam=()=>{
-  const box=$('fam');box.innerHTML='';
   const fs=(S.families||[]).slice(0,6);
-  if(!fs.length){box.innerHTML='<div class="empty">no families linked yet</div>';$('famLeg').innerHTML='';return}
-  const kinds=new Set();
-  fs.forEach(f=>{
-    const row=document.createElement('div');row.className='fam';
-    const left=document.createElement('div');
-    left.innerHTML=`<div class="fname">${f.name}</div><div class="fmeta">${f.size} ips · ${f.countries} cc</div>`;
-    const segs=document.createElement('div');segs.className='segs';
-    const tot=(f.traits||[]).reduce((a,t)=>a+(t.n||0),0)||1;
-    (f.traits||[]).slice(0,6).forEach(t=>{
-      const i=document.createElement('i');kinds.add(t.kind);
-      i.style.width=Math.max(6,t.n/tot*100)+'%';
-      i.style.background=TRAIT_C[t.kind]||DIM;i.style.color=TRAIT_C[t.kind]||DIM;
-      i.title=`${t.label||t.kind} ×${t.n}`;
-      segs.appendChild(i);
-    });
-    row.append(left,segs);box.appendChild(row);
-  });
-  $('famLeg').innerHTML=[...kinds].map(k=>`<span><i style="color:${TRAIT_C[k]||DIM};background:${TRAIT_C[k]||DIM}"></i>${k}</span>`).join('');
+  if(!fs.length){$('fam').innerHTML='<div class="empty">no families linked yet</div>';return}
+  $('fam').innerHTML=fs.map(f=>{
+    const by={};(f.traits||[]).forEach(t=>{const k=by[t.kind]=by[t.kind]||{n:0,label:t.label||t.kind,max:0};k.n++;k.max=Math.max(k.max,t.n||0)});
+    const ks=Object.entries(by).sort((a,b)=>b[1].max-a[1].max),c=TRAIT_C[ks[0]?.[0]]||DIM,N=Math.min(f.size,14);
+    return`<div class="fam" style="--c:${c}"><div class="fhead"><b class="fname">${esc(f.name)}</b><span class="fmeta">${num(f.size)} IPs · ${num(f.countries)} ${f.countries===1?'country':'countries'}</span></div>
+      <div class="crew" aria-hidden="true">${'<i></i>'.repeat(N)}${f.size>N?`<span>+${f.size-N}</span>`:''}</div>
+      <div class="links">${ks.slice(0,3).map(([k,t])=>`<span style="--c:${TRAIT_C[k]||DIM}" title="shared by up to ${t.max} of ${f.size} addresses">${esc(t.label)}${t.n>1?` <b>×${t.n}</b>`:''}</span>`).join('')}</div></div>`}).join('');
 };
 
 /* ---------- counters: dials to the next milestone, as on the main deck ---------- */
@@ -483,7 +576,11 @@ const drawKpis=()=>{
   ngl($('kAtk'),(TL?.events||[]).length);
 };
 
-const redraw=()=>{drawWave();drawHeat();drawRadar();drawFunnel();drawCtry();drawSpec();drawFam();drawKpis()};
+const redraw=()=>{drawFam();drawWave();drawHeat();drawRadar();chain();drawCtry();drawSpec();drawKpis()};
+
+let RSZ=0;addEventListener('resize',()=>{clearTimeout(RSZ);RSZ=setTimeout(()=>{if(S)redraw()},120)});
+// canvas text needs the web fonts: draw again when they arrive
+document.fonts?.ready.then(()=>{if(S)redraw()});
 
 /* ---------- live ---------- */
 const load=async()=>{
