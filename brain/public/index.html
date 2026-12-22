@@ -220,12 +220,13 @@ details.fold>.box,details.fold>.row{margin-top:10px}
     <div class="stbar"><p class="kind">The trap in three stages</p><div id="stages"></div></div>
   </div>
 </section>
-<section class="wrap" id="famBox" hidden style="padding-bottom:16px">
+<details class="wrap fold" id="famBox" hidden data-fold="fams">
+  <summary>Botnet families <em id="famCount"></em></summary>
   <div class="box">
-    <div class="sub"><h2>Botnet <em>families</em></h2><span class="small">Different addresses, same dropper, same passwords, same script: one crew.</span></div>
+    <p class="small" style="margin-top:0">Different addresses, same dropper, same passwords, same script: one crew.</p>
     <div class="fams" id="fams"></div>
   </div>
-</section>
+</details>
 <section class="wrap" id="bestBox" hidden style="padding-bottom:16px">
   <div class="box">
     <div class="sub"><h2>Bestiary <em id="bestCount"></em></h2><span class="small">Every attacker becomes a card. Catch them all.</span></div>
@@ -1613,6 +1614,7 @@ $('repDl').onclick=()=>{if(!repCur)return;const a=document.createElement('a');
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 const drawFamilies=()=>{
   if(!FAM)return;$('famBox').hidden=false;
+  $('famCount').textContent=FAM.length?`${FAM.length>=12?'top 12':it(FAM.length)} ${FAM.length===1?'crew':'crews'} · ${it(FAM.reduce((n,f)=>n+f.size,0))} attackers`:'none yet';
   famUnwatch();
   $('fams').innerHTML=FAM.length?FAM.map(f=>`<article class="fam" data-name="${esc(f.name)}">
     <div class="top"><b>${esc(f.name)}</b><span class="tag">${it(f.size)} attackers</span></div>
