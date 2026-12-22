@@ -259,17 +259,37 @@ The page behaves like a console: each section draws its frame and decodes its ti
 
 **Signal deck** at the top of the dashboard opens a second page, `/atlas-ice/charts`, that shows the same data as charts:
 
-- **Signal scope:** attacks per hour over the last 7 days as an equalizer, on a log scale so one burst does not hide the rest of the week. Bans hang below the line.
-- **Temporal grid:** the same week by day and hour, today first, to see when bots are busiest. A reticle marks the current hour.
-- **Bait matrix:** the twelve decoys with the most hits, on a log scale, with the hits that mattered in red.
-- **Kill chain:** how many events each gate caught (tarpit, decoy, ban), with real events of the week running into them.
-- **Origin vector:** the ten countries that attack the most, all time, and their share.
-- **Specimen spectrum:** the species caught, on a log scale, coloured by rarity.
-- **Family signal:** the size of each botnet family and what ties its members together.
+![The signal deck: attacks per hour, the weekly heatmap, decoys, stages, countries, species and families as charts](docs/images/signal-deck.png)
+
+**Signal scope:** attacks per hour over the last 7 days as an equalizer, on a log scale so one burst does not hide the rest of the week. Bans hang below the line.
+
+![Signal scope: an equalizer of attacks per hour, with a burst labelled and the bans hanging below the line](docs/images/signal-scope.png)
+
+**Kill chain:** how many events each gate caught (tarpit, decoy, ban), with real events of the week running into them.
+
+![Kill chain: packets running along the wires into three glowing gates](docs/images/signal-kill-chain.gif)
+
+**Temporal grid:** the same week by day and hour, today first, to see when bots are busiest. A reticle marks the current hour.
+
+![Temporal grid: a heatmap of seven days by twenty-four hours, with a yellow reticle on the current hour](docs/images/signal-temporal-grid.png)
+
+**Bait matrix:** the twelve decoys with the most hits, on a log scale, with the hits that mattered in red.
+
+![Bait matrix: a dial with one wedge per decoy](docs/images/signal-bait-matrix.png)
+
+**Origin vector:** the ten countries that attack the most, all time, and their share.
+
+![Origin vector: a bar of lamps for each country, with its count and share](docs/images/signal-origin-vector.png)
+
+**Specimen spectrum:** the species caught, on a log scale, coloured by rarity.
+
+![Specimen spectrum: a column of lamps for each species, coloured by rarity](docs/images/signal-specimen-spectrum.png)
+
+**Family signal:** the size of each botnet family and what ties its members together.
+
+![Family signal: one hex per address and the traits each crew shares](docs/images/signal-family-signal.png)
 
 It refreshes every 15 seconds and wears the color theme you picked on the dashboard. With the public page on, an anonymized version is at `/atlas-ice/public/charts`.
-
-![The signal deck: attacks per hour, the weekly heatmap, decoys, stages, countries, species and families as charts](docs/images/signal-deck.png)
 
 ## Gamification
 

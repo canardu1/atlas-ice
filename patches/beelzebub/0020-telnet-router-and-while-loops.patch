@@ -3771,10 +3771,10 @@ index 0000000..33da228
 +}
 diff --git a/internal/protocols/strategies/TELNET/router_test.go b/internal/protocols/strategies/TELNET/router_test.go
 new file mode 100644
-index 0000000..6e38bc5
+index 0000000..a67a0f0
 --- /dev/null
 +++ b/internal/protocols/strategies/TELNET/router_test.go
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,231 @@
 +package TELNET
 +
 +import (
@@ -3988,17 +3988,19 @@ index 0000000..6e38bc5
 +			t.Errorf("%s printed %q", l, o)
 +		}
 +	}
-+	for l, want := range map[string]string{
-+		`case "$C" in *" lm "*|*"address sizes"*)A=x86_64;;esac; [ -z "$A" ] && A=arm7; echo ARCH=$A`:                                          "ARCH=mips\n",
-+		`A=mips; [ "$(dd if=/bin/busybox bs=1 skip=5 count=1 2>/dev/null | od -An -tu1 | tr -d " ")" = "1" ] && A=mipsl; echo $A`:              "mipsl\n",
-+		`cat /proc/cpuinfo 2>/dev/null | head -5 | wc -l; uname -a 2>/dev/null | cut -c1-12; hostname 2>/dev/null; cat /etc/issue 2>/dev/null`: "5\nLinux router\nrouter\nWelcome to router\n",
-+		`echo WTESTDIR > /dev/shm/.wt; cat /dev/shm/.wt; echo WTESTDIR > /var/tmp/.wt; cat /var/tmp/.wt`:                                       "WTESTDIR\nWTESTDIR\n",
-+		`cat /proc`:                                 "cat: read error: Is a directory\n",
-+		`ls /proc/1/status 2>/dev/null`:             "/proc/1/status\n",
-+		`cat /tmp/.botid`:                           "cat: can't open '/tmp/.botid': No such file or directory\n",
-+		"&k`g&k|zpkfq)ES[M":                         "-sh: syntax error: unterminated quoted string\n",
-+		`cat /etc/motd 2>/dev/null; cat /etc/issue`: "Welcome to router\n",
++	// In order: the lines share one shell, and the second changes $A.
++	for _, c := range [][2]string{
++		{`case "$C" in *" lm "*|*"address sizes"*)A=x86_64;;esac; [ -z "$A" ] && A=arm7; echo ARCH=$A`, "ARCH=mips\n"},
++		{`A=mips; [ "$(dd if=/bin/busybox bs=1 skip=5 count=1 2>/dev/null | od -An -tu1 | tr -d " ")" = "1" ] && A=mipsl; echo $A`, "mipsl\n"},
++		{`cat /proc/cpuinfo 2>/dev/null | head -5 | wc -l; uname -a 2>/dev/null | cut -c1-12; hostname 2>/dev/null; cat /etc/issue 2>/dev/null`, "5\nLinux router\nrouter\nWelcome to router\n"},
++		{`echo WTESTDIR > /dev/shm/.wt; cat /dev/shm/.wt; echo WTESTDIR > /var/tmp/.wt; cat /var/tmp/.wt`, "WTESTDIR\nWTESTDIR\n"},
++		{`cat /proc`, "cat: read error: Is a directory\n"},
++		{`ls /proc/1/status 2>/dev/null`, "/proc/1/status\n"},
++		{`cat /tmp/.botid`, "cat: can't open '/tmp/.botid': No such file or directory\n"},
++		{"&k`g&k|zpkfq)ES[M", "-sh: syntax error: unterminated quoted string\n"},
++		{`cat /etc/motd 2>/dev/null; cat /etc/issue`, "Welcome to router\n"},
 +	} {
++		l, want := c[0], c[1]
 +		if got := r.run(l); got != want {
 +			t.Errorf("%s:\n got %q\nwant %q", l, got, want)
 +		}
