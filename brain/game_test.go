@@ -41,8 +41,8 @@ func TestOneUnlockPerLevel(t *testing.T) {
 }
 
 func TestAchievementsUnique(t *testing.T) {
-	if len(achievements) != 50 {
-		t.Fatalf("%d achievements, want 50", len(achievements))
+	if len(achievements) != 54 {
+		t.Fatalf("%d achievements, want 54", len(achievements))
 	}
 	ids := map[string]achDef{}
 	for _, a := range achievements {

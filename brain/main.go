@@ -283,6 +283,11 @@ type brain struct {
 	acctSeen      map[string]int64 // shell-accounts entries already folded in
 	urlhausDay    string
 	urlhausN      int
+	lab           labState             // what was never seen before (lab.go), in lab.json
+	labOpen       map[string]*labVisit // visits still going on, by trap|ip
+	labToks       map[string]map[string]bool
+	labDirty      bool
+	labBroken     bool // lab.json could not be read and was set aside
 	wk            *Week
 	prevWk        *Week
 	seen          Seen
@@ -309,6 +314,7 @@ func newBrain(cfg config) *brain {
 	readJSON(filepath.Join(cfg.DataDir, "geo.json"), &b.geo)
 	b.tlLoad()
 	b.weekLoad()
+	b.lab.init()
 	if b.S.Countries == nil {
 		b.S.Countries = map[string]*Country{}
 	}
@@ -822,6 +828,7 @@ func (b *brain) onShell(line string) {
 			b.markHuman(s, "interactive SSH client ("+cut(e.Client, 40)+")")
 		}
 		if e.Command != "" {
+			b.labSee(time.Now(), s.proto, ip, e.Command)
 			b.event(2, ip, "direct command: "+cut(e.Command, 90))
 			b.directCommand(ip, e.Command, e.CommandOutput, strings.ToLower(e.Protocol), e.Metadata["reached"] != "")
 			b.bestCommand(ip, e.Command, false)
@@ -845,6 +852,7 @@ func (b *brain) onShell(line string) {
 			s = &session{ip: ip, start: time.Now(), proto: strings.ToLower(e.Protocol)}
 			b.sessions[e.ID] = s
 		}
+		b.labSee(time.Now(), strings.ToLower(e.Protocol), ip, e.Command)
 		c := Cmd{Cmd: cut(e.Command, 200), Host: shellHost(e.Metadata["host"])}
 		s.nas, s.at = s.nas || e.Metadata["reached"] != "", shellHost(e.Metadata["at"])
 		c.Out, c.Trunc = b.keepOut(e.CommandOutput, &s.outLen)
@@ -1292,6 +1300,7 @@ func main() {
 		b.mu.Lock()
 		b.liveTick(time.Now())
 		b.sweepSessions(time.Now())
+		b.labTick(time.Now())
 		b.mu.Unlock()
 	})
 
