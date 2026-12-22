@@ -35,6 +35,14 @@ func TestLabPageDecodesOnTheServer(t *testing.T) {
 	}
 }
 
+func TestLabPageHasTheTraceBoard(t *testing.T) {
+	for _, x := range []string{"api/lab/trace", "not proof of who they are", "in the logs still on disk"} {
+		if !strings.Contains(string(labHTML), x) {
+			t.Errorf("lab.html: no %q", x)
+		}
+	}
+}
+
 // The lab is private: its link starts hidden and only a private page shows it.
 func TestLabLinkIsHiddenOnPublicPages(t *testing.T) {
 	for name, page := range map[string][]byte{"index": indexHTML, "charts": chartsHTML} {
