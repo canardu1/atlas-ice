@@ -301,6 +301,8 @@ It refreshes every 15 seconds and wears the color theme you picked on the dashbo
 2. **Autopsy.** The script comes split into steps. You say what each one does, with [MITRE ATT&CK](https://attack.mitre.org) techniques, then decide: a new strain, a variant of one you know (with the lines that changed), or noise. Only then does the page show what the built-in rules make of it.
 3. **Strain catalog.** A strain keeps its name, your notes and a color bar, one color per step. When it comes back, the lab recognises it, on any trap and from any address, and tells you.
 
+**New to this?** The *Next* line tells you what to do now, and each technique is explained in one sentence when you pick it. **Practice case** opens two invented attacks to solve from start to finish: no XP, nothing saved.
+
 **Decode.** A step that looks encoded gets a **Decode** button. Pick a tool (Base64, Hex, URL, Gzip or a one-byte XOR) and one layer comes off; pick again if there is more underneath. The conversion is real, but it cannot open real encryption. Nothing is ever run, and passwords are masked in the text that comes out.
 
 **Trace.** Two attacks on two different traps can come from the same hands. Pick two finds or strains on the board, read their scripts side by side and click the fragment that gives them away: a folder, a host, a made-up name. The lab then reads the logs still on disk, encoded scripts included, and answers:

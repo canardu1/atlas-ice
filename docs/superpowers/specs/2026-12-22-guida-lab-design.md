@@ -1,6 +1,6 @@
 # Guida del Laboratorio — design
 
-Data: 2026-12-22 · Stato: **da approvare** · Base: ramo `feat/trace` (Decode e Trace) · Anteprima: `2026-12-22-guida-lab-anteprima.html` (dati inventati)
+Data: 2026-12-22 · Stato: **approvato il 2026-12-22** · Base: ramo `feat/trace` (Decode e Trace) · Anteprima: `2026-12-22-guida-lab-anteprima.html` (dati inventati)
 
 ## Perché
 
