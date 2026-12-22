@@ -176,6 +176,7 @@ type Cmd struct {
 	Cmd   string `json:"cmd"`
 	Out   string `json:"out"`
 	Trunc bool   `json:"trunc,omitempty"` // part of the output was dropped to save memory
+	Host  string `json:"host,omitempty"`  // user@host when typed on the second fake server
 }
 
 type State struct {
@@ -223,6 +224,8 @@ type session struct {
 	aiop     bool
 	proto    string
 	humanWhy []string
+	nas      bool   // got onto the second fake server (secondhost.go)
+	at       string // user@host while there
 }
 
 type pending struct {
@@ -722,12 +725,13 @@ type directCount struct {
 	cmds   []Cmd // shown live until the IP goes quiet (live.go)
 	outLen int   // bytes of command output kept, capped by SessionOutMax
 	client string
+	nas    bool // one of them ran on the second fake server
 }
 
 // directCommand counts a command sent without a shell (ssh host 'cmd'): scanners send
 // each one on its own connection, so the per-session count never reaches the ban
 // threshold. Counted per IP; forgotten after an hour of quiet. Call with b.mu held.
-func (b *brain) directCommand(ip, cmd, out, proto string) {
+func (b *brain) directCommand(ip, cmd, out, proto string, nas bool) {
 	b.wk.cmd(cmd)
 	if b.direct == nil {
 		b.direct = map[string]*directCount{}
@@ -753,7 +757,8 @@ func (b *brain) directCommand(ip, cmd, out, proto string) {
 	d.cmds = append(lastN(d.cmds, liveCmds-1), c)
 	d.n++
 	d.last = now
-	if d.n == b.cfg.BanAfterCmds {
+	d.nas = d.nas || nas
+	if d.n == b.banAfter(ip) {
 		go b.banTrap(ip, fmt.Sprintf("%d direct commands to the fake shell", d.n), proto)
 	}
 }
@@ -763,6 +768,7 @@ func (b *brain) onShell(line string) {
 		Event struct {
 			Protocol, SourceIp, Status, ID, User, Password, Command, CommandOutput, Client string
 			RemoteAddr, DateTime                                                           string
+			Metadata                                                                       map[string]string
 		} `json:"event"`
 	}
 	if json.Unmarshal([]byte(line), &j) != nil {
@@ -817,8 +823,9 @@ func (b *brain) onShell(line string) {
 		}
 		if e.Command != "" {
 			b.event(2, ip, "direct command: "+cut(e.Command, 90))
-			b.directCommand(ip, e.Command, e.CommandOutput, strings.ToLower(e.Protocol))
+			b.directCommand(ip, e.Command, e.CommandOutput, strings.ToLower(e.Protocol), e.Metadata["reached"] != "")
 			b.bestCommand(ip, e.Command, false)
+			b.shellFacts(ip, e.Metadata)
 			b.sampleHosts(e.Command)
 			b.oneOffDone(s.proto, e.Command, e.RemoteAddr, e.DateTime)
 			if e.Client != "" {
@@ -838,7 +845,8 @@ func (b *brain) onShell(line string) {
 			s = &session{ip: ip, start: time.Now(), proto: strings.ToLower(e.Protocol)}
 			b.sessions[e.ID] = s
 		}
-		c := Cmd{Cmd: cut(e.Command, 200)}
+		c := Cmd{Cmd: cut(e.Command, 200), Host: shellHost(e.Metadata["host"])}
+		s.nas, s.at = s.nas || e.Metadata["reached"] != "", shellHost(e.Metadata["at"])
 		c.Out, c.Trunc = b.keepOut(e.CommandOutput, &s.outLen)
 		s.cmds = append(s.cmds, c)
 		b.decoy(strings.ToLower(e.Protocol), false, 0, ip, "")
@@ -847,6 +855,7 @@ func (b *brain) onShell(line string) {
 		b.wk.cmd(e.Command)
 		b.sampleHosts(e.Command)
 		b.bestCommand(ip, e.Command, reInjection.MatchString(e.Command) && strings.TrimSpace(e.CommandOutput) == "command not found")
+		b.shellFacts(ip, e.Metadata)
 		b.checkAIOperator(s, e.Command)
 		b.checkBoss(s)
 		if s.boss {
@@ -855,10 +864,12 @@ func (b *brain) onShell(line string) {
 		prompt := "$ "
 		if e.Protocol == "TELNET" {
 			prompt = "router# "
+		} else if c.Host != "" {
+			prompt = c.Host + "$ "
 		}
 		b.event(2, ip, prompt+cut(e.Command, 90))
 		b.sendLive()
-		if len(s.cmds) >= b.cfg.BanAfterCmds {
+		if len(s.cmds) >= b.banAfter(ip) {
 			go b.banTrap(ip, fmt.Sprintf("%d commands in the fake shell", len(s.cmds)), strings.ToLower(e.Protocol))
 		}
 	case "End":

@@ -49,6 +49,9 @@ type Profile struct {
 	Markers      []string `json:"markers,omitempty"`      // __TOKEN__ banners it echoed
 	Payloads     []string `json:"payloads,omitempty"`     // files it dropped or ran
 	Downloaders  []string `json:"downloaders,omitempty"`  // curl/wget renamed to dodge rules (cd1, wd1)
+	SecondHost   bool     `json:"secondHost,omitempty"`   // got onto the second fake server
+	FwAllowed    []string `json:"fwAllowed,omitempty"`    // addresses it let in through the fake firewall
+	FwLocked     bool     `json:"fwLocked,omitempty"`     // closed that firewall to everyone else
 	HPCheckAt    int      `json:"hpCheckAt,omitempty"`    // commands typed when it first looked for a honeypot
 	URLs         []string `json:"urls,omitempty"`         // full download URLs it tried
 	Emails       []string `json:"emails,omitempty"`       // contact emails it left behind

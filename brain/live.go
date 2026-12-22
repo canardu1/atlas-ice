@@ -30,6 +30,7 @@ type LiveSession struct {
 	Human    bool     `json:"human,omitempty"`    // looks like a person, not a bot
 	HumanWhy []string `json:"humanWhy,omitempty"` // why we think so
 	Ban      *banStat `json:"ban,omitempty"`
+	At       string   `json:"at,omitempty"` // user@host while on the second fake server
 }
 
 // outMax is the most bytes of one command's output kept for the live view, the
@@ -151,7 +152,7 @@ func (b *brain) liveView() []LiveSession {
 			Start: s.start.UTC().Format(time.RFC3339), Last: last.UTC().Format(time.RFC3339), Cmds: lastN(s.cmds, liveCmds),
 			Intents: intentsOfCmds(s.cmds), Proto: s.proto,
 			Idle: now.Sub(last) > liveIdleMark, Human: s.boss || len(s.humanWhy) > 0, HumanWhy: s.humanWhy,
-			Ban: b.liveBan(s.ip)}
+			Ban: b.liveBan(s.ip), At: s.at}
 		if len(s.cmds) > len(ls.Cmds) {
 			ls.Total = len(s.cmds)
 		}

@@ -43,6 +43,8 @@ type Game struct {
 	Stalls      int               `json:"stalls"`      // payload downloads the shells made crawl (v1.18)
 	MazeCmds    int               `json:"mazeCmds"`    // commands typed inside the backup NAS that never ends
 	LongShell   float64           `json:"longShell"`   // longest fake shell session, seconds
+	SecondHosts int               `json:"secondHosts"` // attackers who got onto the second fake server
+	Lockouts    int               `json:"lockouts"`    // attackers who closed the fake firewall to the others
 	Unlocked    map[string]string `json:"unlocked"`    // achievement id -> date
 
 	TodayDay string         `json:"todayDay"`
@@ -183,6 +185,10 @@ var achievements = []achDef{
 	{"lost_archive", "Lost in the archive", "10 commands typed inside the backup NAS that never ends", 10, func(g *Game) float64 { return float64(g.MazeCmds) }, false},
 	{"patience", "Patience of a saint", "One fake shell session lasted 10 minutes", 1, func(g *Game) float64 { return flag(g.LongShell >= 600) }, false},
 	{"buffering", "Buffering...", "100 payload downloads that crawled", 100, func(g *Game) float64 { return float64(g.Stalls) }, false},
+
+	// the second server and the firewall that remembers (v1.23)
+	{"second_floor", "Second floor", "An attacker moved on from the first fake server to the second", 1, func(g *Game) float64 { return float64(g.SecondHosts) }, false},
+	{"locked_out", "Locked out", "An attacker closed the fake firewall to everyone else", 1, func(g *Game) float64 { return float64(g.Lockouts) }, false},
 
 	// secrets: "???" until they happen
 	{"ghost_shell", "Ghost in the shell", "One attacker typed 100 commands", 100, func(g *Game) float64 { return float64(g.MaxCmdsIP) }, true},
@@ -437,7 +443,7 @@ func (b *brain) gameCommand(cmd, out string) {
 	if reFetchCmd.MatchString(cmd) {
 		g.Stalls++
 	}
-	if strings.Contains(cmd, "backups/nas") || reMazeOut.MatchString(out) {
+	if strings.Contains(cmd, "backups/nas") || strings.Contains(cmd, "backup/archive") || reMazeOut.MatchString(out) {
 		g.MazeCmds++
 	}
 	b.weekly("cmds", 1)
