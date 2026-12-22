@@ -149,15 +149,9 @@ func (p *Profile) trackCmd(cmd string) {
 		}
 		p.Hosts = addUnique(p.Hosts, h, 12)
 	}
-	for _, u := range reURLFull.FindAllString(cmd, -1) {
-		u = strings.TrimRight(u, ".,;)]}")
-		if pu, err := url.Parse(u); err == nil {
-			if ip := net.ParseIP(pu.Hostname()); pu.Hostname() == "localhost" || ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified()) {
-				continue
-			}
-			if !slices.Contains(p.URLs, u) {
-				p.URLs = addUnique(p.URLs, cut(u, 200), 20)
-			}
+	for _, u := range publicURLs(full) {
+		if !slices.Contains(p.URLs, u) {
+			p.URLs = addUnique(p.URLs, u, 20)
 		}
 	}
 	for _, e := range reEmail.FindAllString(cmd, 4) {
@@ -646,7 +640,7 @@ func (b *brain) dossier(ip string) map[string]any {
 		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": maskSetPWLines(cmds), "transcript": b.transcript(ip),
 		"hosts": p.Hosts, "images": p.Images, "keys": p.Keys, "payloads": p.Payloads, "downloaders": p.Downloaders, "samples": b.samplesOf(p.IP),
 		"setpw": p.SetPW, "markers": p.Markers, "fwAllowed": p.FwAllowed,
-		"urls": p.URLs, "emails": p.Emails,
+		"urls": p.URLs, "urlInfo": b.urlViews(p), "urlhausKey": b.cfg.URLhausKey != "", "emails": p.Emails,
 		"galah": p.GalahPaths, "gopot": p.GoPotPaths, "gopotHeld": p.GoPotHeld,
 		"client": p.Client, "tags": tags, "timeline": tl, "banned": b.banned[ip] || b.pushed[ip],
 		"reported": p.Reported, "abuseScore": p.AbuseScore, "node": b.cfg.NodeName,
@@ -933,21 +927,39 @@ func (b *brain) intelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http
 		}
 		json.NewEncoder(w).Encode(map[string]any{"ok": true, "score": score})
 	}))
-	mux.HandleFunc("/api/urlhaus", auth(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.Header.Get("X-Atlas") != "1" {
-			http.Error(w, "use POST from the dashboard", http.StatusMethodNotAllowed)
-			return
-		}
-		var q struct{ IP string }
-		json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q)
-		sent, err := b.reportURLhaus(strings.TrimSpace(q.IP))
-		w.Header().Set("content-type", "application/json")
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			json.NewEncoder(w).Encode(map[string]any{"error": err.Error()})
-			return
-		}
-		json.NewEncoder(w).Encode(map[string]any{"ok": true, "sent": sent})
+	urlhaus := func(do func(r *http.Request, ip string, urls []string) (map[string]any, error)) http.HandlerFunc {
+		return auth(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost || r.Header.Get("X-Atlas") != "1" {
+				http.Error(w, "use POST from the dashboard", http.StatusMethodNotAllowed)
+				return
+			}
+			var q struct {
+				IP   string
+				URLs []string
+			}
+			json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&q)
+			q.IP = strings.TrimSpace(q.IP)
+			out, err := do(r, q.IP, q.URLs)
+			if out == nil {
+				out = map[string]any{}
+			}
+			b.mu.Lock()
+			out["urlInfo"] = b.urlViews(b.findProfile(q.IP))
+			b.mu.Unlock()
+			w.Header().Set("content-type", "application/json")
+			if err != nil {
+				out["error"] = err.Error()
+				w.WriteHeader(http.StatusBadRequest)
+			}
+			json.NewEncoder(w).Encode(out)
+		})
+	}
+	mux.HandleFunc("/api/urlhaus", urlhaus(func(_ *http.Request, ip string, urls []string) (map[string]any, error) {
+		sent, said, err := b.reportURLhaus(ip, urls)
+		return map[string]any{"sent": sent, "said": said}, err
+	}))
+	mux.HandleFunc("/api/urlhaus/check", urlhaus(func(r *http.Request, ip string, _ []string) (map[string]any, error) {
+		return nil, b.checkURLhaus(r.Context(), ip)
 	}))
 	b.banRoutes(mux, auth)
 }

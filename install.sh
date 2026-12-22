@@ -306,9 +306,9 @@ fi
 ABUSEIPDB_DAILY="$(getv ABUSEIPDB_DAILY "$CONF")"; ABUSEIPDB_DAILY="${ABUSEIPDB_DAILY:-200}"
 
 # ----- URLhaus (optional): share the malware URLs attackers try to download
-# only on a click in the dossier; the Auth-Key is optional (anonymous without)
+# only on a click in the dossier; without the Auth-Key nothing is asked or sent
 D_UHK="${URLHAUS_KEY:-$(getv URLHAUS_KEY "$SECRETS")}"
-ask_secret URLHAUS_KEY "URLhaus Auth-Key, free at auth.abuse.ch (empty = anonymous submissions)" "$D_UHK"
+ask_secret URLHAUS_KEY "URLhaus Auth-Key, free at auth.abuse.ch (empty = no URL checks or reports)" "$D_UHK"
 URLHAUS_DAILY="$(getv URLHAUS_DAILY "$CONF")"; URLHAUS_DAILY="${URLHAUS_DAILY:-100}"
 
 if [ "$PLESK" -eq 1 ]; then

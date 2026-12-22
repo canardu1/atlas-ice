@@ -33,7 +33,8 @@ var (
 	reLabHexEsc = regexp.MustCompile(`(?i)\\x([0-9a-f]{2})`)
 	reLabURLEsc = regexp.MustCompile(`%([0-9a-fA-F]{2})`)
 	reLabB64ish = regexp.MustCompile(`[A-Za-z0-9+/]{24,}`)
-	reLabCoded  = regexp.MustCompile(`(?i)(?:\\x[0-9a-f]{2}){6}|(?:%[0-9a-f]{2}){4}|\b[0-9a-f]{32,}\b`)
+	reLabCoded  = regexp.MustCompile(`(?i)(?:\\x[0-9a-f]{2}){6}|(?:%[0-9a-f]{2}){4}`)
+	reLabCue    = regexp.MustCompile(`(?i)\bbase(?:64|32)\s+(?:-d|--decode)|\bxxd\s+-r|\bopenssl\s+(?:enc|base64)\b`)
 )
 
 func labLongest(re *regexp.Regexp, in []byte) []byte {
@@ -142,14 +143,21 @@ func labReadable(b []byte) bool {
 	return good*100 >= all*95
 }
 
-// labEncoded says a text looks like it hides another one.
+// labEncoded says a text hides another one. Looking odd is not enough: keys,
+// checksums, random names and long paths do too, and there is nothing in them.
 func labEncoded(s string) bool {
 	if reLabCoded.MatchString(s) {
 		return true
 	}
-	for _, m := range reLabB64ish.FindAllString(s, -1) {
-		if strings.ContainsAny(m, "abcdefghijklmnopqrstuvwxyz") && strings.ContainsAny(m, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") {
-			return true
+	runs := reLabB64ish.FindAllString(s, 64)
+	if len(runs) > 0 && reLabCue.MatchString(s) {
+		return true
+	}
+	for _, run := range runs {
+		for _, how := range []string{"hex", "base64"} {
+			if b, err := labPeel([]byte(run), how); err == nil && (labReadable(b) || bytes.HasPrefix(b, []byte{0x1f, 0x8b})) {
+				return true
+			}
 		}
 	}
 	return false

@@ -463,7 +463,11 @@ To report every banned attacker automatically, answer `true` to the installer's 
 
 The brain collects indicators of compromise per attacker: full download URLs, planted SSH keys (as `SHA256:` fingerprints), dropped and launched file paths, and contact emails — all shown in the dossier and included in the copy-as-text report.
 
-- **URLhaus**: the dossier's *Report URLs to URLhaus* button submits that attacker's download URLs to [URLhaus](https://urlhaus.abuse.ch) (abuse.ch), only on a click, never automatically: each URL once, at most `URLHAUS_DAILY` a day. `URLHAUS_KEY` (optional, free at auth.abuse.ch, asked by the installer, kept in the secrets file) signs the submissions; without it they are anonymous. Nothing ever connects to the malware URLs themselves.
+- **Download URLs**: found on every trap, also when the command hides them under Base64, Hex, URL encoding or Gzip (marked *decoded*). Each one has a label and the reason for it:
+  - *Known malware*: URLhaus lists it.
+  - *Suspicious*: the script downloads it and runs it, or it is a file on a bare IP address.
+  - *Unclear*: look at it yourself. Not listed does not mean safe.
+- **URLhaus**: **Check with URLhaus** asks [abuse.ch](https://urlhaus.abuse.ch) what it knows; **Report selected** sends the URLs you tick, each one once, at most `URLHAUS_DAILY` a day. Both work only on a click and need `URLHAUS_KEY` (free at auth.abuse.ch, asked by the installer, kept in the secrets file). Your account name is hidden on their public pages. URLhaus accepts only addresses that still serve malware, and may close the account of who keeps sending others. Nothing ever connects to the malware URLs themselves, so that part is your call.
 - **Abuse contact**: the brain looks up who owns each attacker's network — RDAP (through rdap.org), with the Abusix DNS zone as a fallback when RDAP names no mailbox — in the background, one query every 4 s at most, cached for 7 days **per network** so one lookup covers every address of the same provider. The dossier's **Report** section shows the provider, its country, whether it is hosting/cloud or a home/mobile access network and its abuse mailbox, and **Prepare report to provider** opens your mail app with a neutral, factual report (UTC times, what the address did, a short excerpt, defanged URLs, nothing about your server): you read it and send it yourself. **Copy the report text** does the same for a web form.
 - **Weekly report by provider**: the weekly report adds *Abuse contacts by provider*, the week's attackers grouped by network owner with how many addresses each had and the email to write to: one report per provider instead of one per IP.
 
@@ -595,7 +599,7 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `ABUSEIPDB_KEY` | none | AbuseIPDB API key, in `secrets.env`: turns on the report button |
 | `REPORT_TOKEN` | none | read-only token for the weekly reports, in `secrets.env`; create it with `sudo atlas-ice report-token` |
 | `ABUSEIPDB_AUTO` / `ABUSEIPDB_DAILY` | `false` / `200` | report every banned attacker automatically, at most this many a day |
-| `URLHAUS_KEY` / `URLHAUS_DAILY` | empty / `100` | optional URLhaus Auth-Key (secrets file); at most this many URLs submitted a day from the dossier button |
+| `URLHAUS_KEY` / `URLHAUS_DAILY` | empty / `100` | URLhaus Auth-Key (secrets file), needed to check and report URLs from a dossier; at most this many URLs sent a day |
 | `QUICKSAND` | `true` | slower tarpit for returning bots |
 | `SHELL_ADMIT_AFTER` | `3` | the fake shell lets in, whatever the password, the n-th attempt of the same IP or the n-th time the same password is tried from any IP (botnets spread one list over many IPs); `0`: only the passwords in its list. The fake SMTP, POP3 and IMAP logins follow the same count (`0`: they never let in) |
 | `SHELL_PASSWORD_REALISM` | `true` | after an attacker changes a user's password, that password opens the shell and its older ones are refused; the addresses that changed it get nothing else in. Other bots keep the `SHELL_ADMIT_AFTER` rules. `false`: changed passwords never decide a login. Trade-off: on, a crew sees its takeover stick and comes back with its own password (best for linking); off, it may notice its old password still works |
