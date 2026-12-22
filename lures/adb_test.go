@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"encoding/binary"
-	"hash/crc32"
 	"io"
 	"net"
 	"strings"
@@ -18,7 +17,11 @@ func adbCliSend(t *testing.T, c net.Conn, cmd, arg0, arg1 uint32, data string) {
 	binary.LittleEndian.PutUint32(h[4:], arg0)
 	binary.LittleEndian.PutUint32(h[8:], arg1)
 	binary.LittleEndian.PutUint32(h[12:], uint32(len(data)))
-	binary.LittleEndian.PutUint32(h[16:], crc32.ChecksumIEEE([]byte(data)))
+	sum := uint32(0) // adb's "data_crc32" is the sum of the bytes, not a CRC
+	for i := range len(data) {
+		sum += uint32(data[i])
+	}
+	binary.LittleEndian.PutUint32(h[16:], sum)
 	binary.LittleEndian.PutUint32(h[20:], cmd^0xffffffff)
 	c.SetWriteDeadline(time.Now().Add(3 * time.Second))
 	if _, err := c.Write(h[:]); err != nil {
@@ -122,5 +125,39 @@ func TestADBSyncPush(t *testing.T) {
 	out := logs()
 	if !strings.Contains(out, `"action":"push"`) || !strings.Contains(out, "/data/local/tmp/miner") {
 		t.Fatalf("SEND not logged:\n%s", out)
+	}
+}
+
+// Clients of protocol 0x01000001 send no checksum at all.
+func TestADBAcceptsAClientWithoutChecksum(t *testing.T) {
+	logs := captureLog(t)
+	cli, srv := net.Pipe()
+	defer cli.Close()
+	go adbConn(srv)
+	cli.SetDeadline(time.Now().Add(5 * time.Second))
+	data := "host::features=shell_v2,cmd"
+	var h [24]byte
+	for i, v := range []uint32{adbCnxn, 0x01000001, adbMaxPay, uint32(len(data)), 0, adbCnxn ^ 0xffffffff} {
+		binary.LittleEndian.PutUint32(h[i*4:], v)
+	}
+	cli.Write(h[:])
+	io.WriteString(cli, data)
+	if m := adbCliRecv(t, bufio.NewReader(cli)); m.cmd != adbCnxn {
+		t.Fatalf("CNXN reply: %#x", m.cmd)
+	}
+	if out := logs(); !strings.Contains(out, `"action":"connect"`) {
+		t.Fatalf("not logged:\n%s", out)
+	}
+}
+
+// A shell_v2 client reads framed output: id 1 is stdout, id 3 the exit code.
+func TestADBShellV2OutputIsFramed(t *testing.T) {
+	cli, r := adbSession(t)
+	defer cli.Close()
+	adbCliSend(t, cli, adbOpen, 9, 0, "shell,v2,raw:whoami\x00")
+	adbCliRecv(t, r)
+	m := adbCliRecv(t, r)
+	if want := "\x01\x06\x00\x00\x00shell\n\x03\x01\x00\x00\x00\x00"; m.cmd != adbWrte || m.data != want {
+		t.Fatalf("got %#x %q, want %q", m.cmd, m.data, want)
 	}
 }

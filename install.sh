@@ -441,12 +441,11 @@ else
 fi
 rm -f "$ETC/beelzebub/services/"*.yaml
 sed -E "s|^address: .*|address: \":$SHELL_PORT\"|" "$ACTIVE" > "$ETC/beelzebub/services/ssh.yaml"
-# Older telnet.yaml files give bots a honeypot tell: a literal "$1" (before v1.7.2) or busybox
-# replies without the applet name (v1.7.2). Replace such a copy, and keep it alongside.
+# Up to v1.23 telnet.yaml was a list of fixed replies that gave the decoy away (a literal "$1", no ps,
+# "sh: not found" to every chain). Replace such a copy with the router's, and keep it alongside.
 TY="$ETC/beelzebub/telnet.yaml"
-if [ -f "$TY" ] && { grep -q 'handler: "sh: \$1: not found"' "$TY" \
-     || { grep -q 'handler: "applet not found"' "$TY" && ! grep -q 'MIRAI: applet not found' "$TY"; }; }; then
-  cp -a "$TY" "$TY.pre-v1.7.3"
+if [ -f "$TY" ] && grep -q 'ATLAS//ICE fake IoT device on Telnet' "$TY" && ! grep -q AtlasRouter "$TY"; then
+  cp -a "$TY" "$TY.pre-router"
   install -m 640 -g "$SVC_USER" "$SRC/config/beelzebub/telnet.yaml" "$TY"
 fi
 for f in telnet mcp; do

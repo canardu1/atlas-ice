@@ -7,11 +7,11 @@ package main
 
 import (
 	"bufio"
-	"encoding/base64"
 	"fmt"
 	"io"
 	"log"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,6 +59,14 @@ func serveLines(addr string, conn func(net.Conn)) {
 	}
 }
 
+func smtpAuth(c net.Conn, ok bool) {
+	if ok {
+		mailLine(c, "235 2.7.0 Authentication successful")
+	} else {
+		mailLine(c, "535 5.7.8 Error: authentication failed")
+	}
+}
+
 func smtpConn(c net.Conn) {
 	defer c.Close()
 	c.SetReadDeadline(time.Now().Add(10 * time.Minute))
@@ -101,11 +109,7 @@ func smtpConn(c net.Conn) {
 				if err != nil {
 					return
 				}
-				user, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(u))
-				pass, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(pw))
-				n := mailTries.inc(ip)
-				L.put("smtp", ip, "login", fmt.Sprintf("%s / %s (try %d)", string(user), string(pass), n))
-				mailLine(c, "235 2.7.0 Authentication successful")
+				smtpAuth(c, mailLogin("smtp", ip, unb64(u), unb64(pw)))
 			case "PLAIN":
 				b64 := rest
 				if b64 == "" {
@@ -116,15 +120,8 @@ func smtpConn(c net.Conn) {
 					}
 					b64 = strings.TrimSpace(l)
 				}
-				blob, _ := base64.StdEncoding.DecodeString(b64)
-				parts := strings.Split(string(blob), "\x00")
-				if len(parts) == 3 {
-					n := mailTries.inc(ip)
-					L.put("smtp", ip, "login", fmt.Sprintf("%s / %s (try %d)", parts[1], parts[2], n))
-					mailLine(c, "235 2.7.0 Authentication successful")
-				} else {
-					mailLine(c, "535 5.7.8 Error: authentication failed")
-				}
+				user, pass, ok := saslPlain(b64)
+				smtpAuth(c, ok && mailLogin("smtp", ip, user, pass))
 			default:
 				mailLine(c, "504 5.5.4 Unrecognized authentication type")
 			}
@@ -260,27 +257,37 @@ func pop3Conn(c net.Conn) {
 	c.SetReadDeadline(time.Now().Add(10 * time.Minute))
 	ip, _, _ := net.SplitHostPort(c.RemoteAddr().String())
 	L.put("pop3", ip, "connect", "")
-	r := bufio.NewReader(c)
+	hc := &headConn{Conn: c}
+	r := bufio.NewReader(hc)
+	firstLogged := false
 	mailLine(c, "+OK "+MachineFQDN+" POP3 server ready")
 	authed := false
 	user := "?"
 	for {
 		line, err := r.ReadString('\n')
+		if !firstLogged {
+			firstLogged = true
+			logFirst("pop3", ip, hc)
+		}
 		if err != nil {
 			return
 		}
 		line = strings.TrimRight(line, "\r\n")
 		verb, arg, _ := strings.Cut(line, " ")
-		switch strings.ToUpper(verb) {
+		verb = strings.ToUpper(verb)
+		if !authed && slices.Contains([]string{"STAT", "LIST", "UIDL", "RETR", "TOP", "DELE", "RSET", "NOOP"}, verb) {
+			mailLine(c, "-ERR Unknown command.")
+			continue
+		}
+		switch verb {
 		case "USER":
 			user = arg
 			mailLine(c, "+OK")
 		case "PASS":
-			if arg == "" {
-				arg = "(empty)"
+			if !mailLogin("pop3", ip, user, arg) {
+				mailLine(c, "-ERR [AUTH] Authentication failed.")
+				continue
 			}
-			n := mailTries.inc(ip)
-			L.put("pop3", ip, "login", fmt.Sprintf("%s / %s (try %d)", user, arg, n))
 			mailLine(c, "+OK Logged in.")
 			authed = true
 		case "CAPA":
@@ -292,10 +299,6 @@ func pop3Conn(c net.Conn) {
 		case "STAT":
 			mailLine(c, "+OK 2 4021")
 		case "LIST":
-			if !authed {
-				mailLine(c, "-ERR Unknown command")
-				continue
-			}
 			mailLine(c, "+OK 2 messages:")
 			mailLine(c, "1 1876")
 			mailLine(c, "2 2145")
@@ -307,7 +310,8 @@ func pop3Conn(c net.Conn) {
 			}
 			mailLine(c, ".")
 		case "RETR", "TOP":
-			n, _ := strconv.Atoi(arg)
+			num, _, _ := strings.Cut(arg, " ") // TOP adds a number of lines
+			n, _ := strconv.Atoi(num)
 			if n < 1 || n > len(cannedMail) {
 				mailLine(c, "-ERR No such message")
 				continue
@@ -338,11 +342,30 @@ func imapConn(c net.Conn) {
 	c.SetReadDeadline(time.Now().Add(10 * time.Minute))
 	ip, _, _ := net.SplitHostPort(c.RemoteAddr().String())
 	L.put("imap", ip, "connect", "")
-	r := bufio.NewReader(c)
+	hc := &headConn{Conn: c}
+	r := bufio.NewReader(hc)
+	firstLogged := false
 	mailLine(c, "* OK [CAPABILITY IMAP4rev1 LITERAL+ SASL-IR LOGIN-REFERRALS ID ENABLE IDLE AUTH=PLAIN AUTH=LOGIN] "+MachineFQDN+" Dovecot ready.")
-	selected := false
+	selected, authed := false, false
+	loggedIn := func(tag string, ok bool) {
+		if ok {
+			authed = true
+			mailLine(c, tag+" OK [CAPABILITY IMAP4rev1 LITERAL+ SASL-IR LOGIN-REFERRALS ID ENABLE IDLE SORT SORT=DISPLAY THREAD=REFERENCES THREAD=REFS] Logged in")
+		} else {
+			mailLine(c, tag+" NO [AUTHENTICATIONFAILED] Authentication failed.")
+		}
+	}
+	ask := func(prompt string) (string, error) {
+		mailLine(c, "+ "+prompt)
+		l, err := r.ReadString('\n')
+		return strings.TrimSpace(l), err
+	}
 	for {
 		line, err := r.ReadString('\n')
+		if !firstLogged {
+			firstLogged = true
+			logFirst("imap", ip, hc)
+		}
 		if err != nil {
 			return
 		}
@@ -352,7 +375,12 @@ func imapConn(c net.Conn) {
 		if tag == "" {
 			continue
 		}
-		switch strings.ToUpper(verb) {
+		verb = strings.ToUpper(verb)
+		if !authed && slices.Contains([]string{"SELECT", "EXAMINE", "LIST", "LSUB", "STATUS", "FETCH", "UID", "STORE", "COPY", "MOVE", "APPEND", "IDLE"}, verb) {
+			mailLine(c, tag+" BAD Error in IMAP command "+verb+": Unknown command.")
+			continue
+		}
+		switch verb {
 		case "CAPABILITY":
 			mailLine(c, "* CAPABILITY IMAP4rev1 LITERAL+ SASL-IR LOGIN-REFERRALS ID ENABLE IDLE AUTH=PLAIN AUTH=LOGIN")
 			mailLine(c, tag+" OK Capability completed.")
@@ -364,9 +392,34 @@ func imapConn(c net.Conn) {
 				user, pass = arg[:i], strings.Trim(arg[i+1:], `"`)
 			}
 			user = strings.Trim(user, `"`)
-			n := mailTries.inc(ip)
-			L.put("imap", ip, "login", fmt.Sprintf("%s / %s (try %d)", user, pass, n))
-			mailLine(c, tag+" OK [CAPABILITY IMAP4rev1 LITERAL+ SASL-IR LOGIN-REFERRALS ID ENABLE IDLE SORT SORT=DISPLAY THREAD=REFERENCES THREAD=REFS] Logged in")
+			loggedIn(tag, mailLogin("imap", ip, user, pass))
+		case "AUTHENTICATE":
+			mech, first, _ := strings.Cut(arg, " ")
+			user, pass, ok := "", "", false
+			switch strings.ToUpper(mech) {
+			case "PLAIN":
+				if first == "" {
+					if first, err = ask(""); err != nil {
+						return
+					}
+				}
+				user, pass, ok = saslPlain(first)
+			case "LOGIN":
+				if first == "" {
+					if first, err = ask("VXNlcm5hbWU6"); err != nil {
+						return
+					}
+				}
+				pw, err := ask("UGFzc3dvcmQ6")
+				if err != nil {
+					return
+				}
+				user, pass, ok = unb64(first), unb64(pw), true
+			default:
+				mailLine(c, tag+" NO Unsupported authentication mechanism.")
+				continue
+			}
+			loggedIn(tag, ok && mailLogin("imap", ip, user, pass))
 		case "SELECT", "EXAMINE":
 			selected = true
 			mailLine(c, "* FLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft)")

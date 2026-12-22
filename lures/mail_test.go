@@ -62,6 +62,7 @@ func session(t *testing.T, conn func(net.Conn), script [][2]string) []string {
 }
 
 func TestSMTPDialogue(t *testing.T) {
+	mailDoorFor(t, "1")
 	logs := captureLog(t)
 	got := session(t, smtpConn, [][2]string{
 		{"EHLO bot.example", "250-" + MachineFQDN},
@@ -91,6 +92,7 @@ func TestSMTPDialogue(t *testing.T) {
 }
 
 func TestSMTPLocalIsNotRelay(t *testing.T) {
+	mailDoorFor(t, "1")
 	logs := captureLog(t)
 	session(t, smtpConn, [][2]string{
 		// AUTH LOGIN with the b64 user inline: no username prompt
@@ -130,6 +132,7 @@ func TestSMTPNeverRelays(t *testing.T) {
 }
 
 func TestPOP3Dialogue(t *testing.T) {
+	mailDoorFor(t, "1")
 	logs := captureLog(t)
 	session(t, pop3Conn, [][2]string{
 		{"CAPA", "+OK|."},
@@ -148,6 +151,7 @@ func TestPOP3Dialogue(t *testing.T) {
 }
 
 func TestIMAPDialogue(t *testing.T) {
+	mailDoorFor(t, "1")
 	logs := captureLog(t)
 	session(t, imapConn, [][2]string{
 		{`a LOGIN "backup" "hunter2"`, "a OK"},

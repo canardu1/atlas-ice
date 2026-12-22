@@ -92,6 +92,15 @@ func pulsarKind(p string) string {
 	return kind
 }
 
+// pulsarLures is the whole port: the web bait first, then the Pulsar API.
+func pulsarLures(on map[string]bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !webBait(on, w, r) {
+			pulsar(w, r)
+		}
+	})
+}
+
 func pulsar(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	p := r.URL.Path

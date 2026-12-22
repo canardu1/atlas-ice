@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func getJSON(t *testing.T, h http.HandlerFunc, path string, out any) string {
@@ -55,7 +56,9 @@ func TestElasticsearchIsTheProfileMachine(t *testing.T) {
 }
 
 func TestOllamaIsTheProfileMachine(t *testing.T) {
-	// GPUs idle in nvidia-smi: nothing loaded in VRAM either
+	// a half hour with the GPUs idle in nvidia-smi: nothing loaded in VRAM either
+	ollamaNow = func() time.Time { return time.Unix(gpuIdleAt, 0) }
+	defer func() { ollamaNow = time.Now }()
 	var ps struct{ Models []any }
 	getJSON(t, ollama, "/api/ps", &ps)
 	if len(ps.Models) != 0 {

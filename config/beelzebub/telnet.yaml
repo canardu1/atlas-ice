@@ -9,40 +9,8 @@ serverName: "router"
 passwordRegex: "^(admin|root|1234|12345|123456|password|default|user|support|guest|vizxv|xc3511|888888|7ujMko0admin|hi3518|realtek)$"
 deadlineTimeoutSeconds: 600
 commands:
-  - regex: "^(enable|system|shell|sh|linuxshell)$"
-    handler: ""
-  # Beelzebub replies are fixed text: "$1" is not replaced by the match, so no reply may contain it.
-  # Bots check that the shell answers with "echo <word>": our Beelzebub patch 0015 echoes any word
-  # (also in chains like "echo OK; uname -m"). This rule only gets the echo lines it cannot follow.
-  - regex: "^echo( .*)?$"
-    handler: ""
-  # Mirai and its branches run "/bin/busybox <WORD>" and expect "<WORD>: applet not found".
-  # The replies cannot repeat the word they got, so the common ones are listed one by one.
-  - regex: "^/bin/busybox MIRAI$"
-    handler: "MIRAI: applet not found"
-  - regex: "^/bin/busybox ECCHI$"
-    handler: "ECCHI: applet not found"
-  - regex: "^/bin/busybox MASUTA$"
-    handler: "MASUTA: applet not found"
-  - regex: "^/bin/busybox SATORI$"
-    handler: "SATORI: applet not found"
-  - regex: "^/bin/busybox SORA$"
-    handler: "SORA: applet not found"
-  - regex: "^/bin/busybox OWARI$"
-    handler: "OWARI: applet not found"
-  - regex: "^/bin/busybox JOSHO$"
-    handler: "JOSHO: applet not found"
-  - regex: "^/bin/busybox LZRD$"
-    handler: "LZRD: applet not found"
-  - regex: "^/bin/busybox( \\S+)?$"
-    handler: "applet not found"
-  - regex: "^(cat /proc/cpuinfo|uname -m)$"
-    handler: "mips"
-  - regex: "^cat /proc/mounts$"
-    handler: "rootfs / rootfs rw 0 0\n/dev/root / squashfs ro 0 0\ntmpfs /tmp tmpfs rw 0 0\ntmpfs /var tmpfs rw 0 0"
-  - regex: "^(ls|ls /tmp|ls /var)$"
-    handler: "bin  dev  etc  lib  proc  sbin  tmp  usr  var"
-  - regex: "^(wget|tftp|curl) .*$"
-    handler: "Connecting to 0.0.0.0 ... connection timed out"
+  # The whole session is one BusyBox router (our Beelzebub patch 0020): its files, processes and
+  # applets agree with each other, and what a visitor writes to /tmp is there for the next command.
+  # Rules with fixed replies would answer only when this one is taken out.
   - regex: "^(.+)$"
-    handler: "sh: not found"
+    plugin: "AtlasRouter"

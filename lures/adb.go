@@ -9,7 +9,6 @@ import (
 	"bufio"
 	"encoding/binary"
 	"fmt"
-	"hash/crc32"
 	"io"
 	"net"
 	"strings"
@@ -30,7 +29,7 @@ const (
 
 // The device's identity: a cheap Chinese TV box, the usual open-ADB prey.
 var adbBanner = "device::ro.product.name=once;ro.product.model=Hi3798MV200;ro.product.device=Hi3798MV200;" +
-	"features=shell_v2,cmd,stat_v2,ls_v2,fixed_push_mkdir,apex,abb,fixed_push,symlink_v2"
+	"features=cmd,shell_v2"
 
 func serveADB(addr string) { serveLines(addr, adbConn) }
 
@@ -40,13 +39,24 @@ type adbMsg struct {
 	data       string
 }
 
+// adbSum is the protocol's "data_crc32", which despite the name is the sum of
+// the bytes. Clients since 0x01000001 may leave it at zero, so what they send
+// is not checked: a CRC here refused every real client.
+func adbSum(data string) uint32 {
+	n := uint32(0)
+	for i := range len(data) {
+		n += uint32(data[i])
+	}
+	return n
+}
+
 func adbSend(w io.Writer, cmd, arg0, arg1 uint32, data string) error {
 	var h [24]byte
 	binary.LittleEndian.PutUint32(h[0:], cmd)
 	binary.LittleEndian.PutUint32(h[4:], arg0)
 	binary.LittleEndian.PutUint32(h[8:], arg1)
 	binary.LittleEndian.PutUint32(h[12:], uint32(len(data)))
-	binary.LittleEndian.PutUint32(h[16:], crc32.ChecksumIEEE([]byte(data)))
+	binary.LittleEndian.PutUint32(h[16:], adbSum(data))
 	binary.LittleEndian.PutUint32(h[20:], cmd^0xffffffff)
 	if _, err := w.Write(h[:]); err != nil {
 		return err
@@ -79,11 +89,24 @@ func adbRecv(r *bufio.Reader) (*adbMsg, error) {
 	if _, err := io.ReadFull(r, data); err != nil {
 		return nil, err
 	}
-	if crc32.ChecksumIEEE(data) != binary.LittleEndian.Uint32(h[16:]) {
-		return nil, fmt.Errorf("bad checksum")
-	}
 	m.data = string(data)
 	return m, nil
+}
+
+// adbOut is a command's output as service expects it: shell,v2 wants packets,
+// id 1 for stdout and id 3 for the exit code, each with its length.
+func adbOut(service, cmd string) string {
+	out := adbShellOut(cmd)
+	if out == "" {
+		out = "\n"
+	}
+	if !strings.HasPrefix(service, "shell,v2") {
+		return out
+	}
+	pkt := func(id byte, s string) string {
+		return string(binary.LittleEndian.AppendUint32([]byte{id}, uint32(len(s)))) + s
+	}
+	return pkt(1, out) + pkt(3, "\x00")
 }
 
 // adbShellOut fakes the few probes a human tries; bots never check the answer.
@@ -113,10 +136,12 @@ func adbConn(c net.Conn) {
 	c.SetReadDeadline(time.Now().Add(10 * time.Minute))
 	c.SetWriteDeadline(time.Now().Add(30 * time.Second))
 	ip, _, _ := net.SplitHostPort(c.RemoteAddr().String())
-	r := bufio.NewReader(c)
+	hc := &headConn{Conn: c}
+	r := bufio.NewReader(hc)
 
 	first, err := adbRecv(r)
 	if err != nil || first.cmd != adbCnxn {
+		logFirst("adb", ip, hc)
 		return
 	}
 	L.put("adb", ip, "connect", strings.TrimRight(first.data, "\x00"))
@@ -150,10 +175,7 @@ func adbConn(c net.Conn) {
 			}
 			if cmd != "" {
 				L.put("adb", ip, "exec", cmd)
-				out := adbShellOut(cmd)
-				if out == "" {
-					out = "\n"
-				}
+				out := adbOut(service, cmd)
 				if adbSend(c, adbWrte, 1, localID, out) != nil ||
 					adbSend(c, adbClse, 1, localID, "") != nil {
 					return
@@ -173,10 +195,7 @@ func adbConn(c net.Conn) {
 				}
 				if s := strings.TrimSpace(d); s != "" {
 					L.put("adb", ip, "exec", s)
-					out = adbShellOut(s)
-					if out == "" {
-						out = "\n"
-					}
+					out = adbOut(service, s)
 					sentOut = true
 				}
 			case strings.HasPrefix(service, "sync:"):
