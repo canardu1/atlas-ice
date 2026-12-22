@@ -183,6 +183,7 @@ type Cmd struct {
 }
 
 type State struct {
+	URLInfo      map[string]*urlNote     `json:"urlInfo,omitempty"` // what is known of each download URL
 	Seconds      float64                 `json:"seconds"`
 	Bans         int                     `json:"bans"`
 	AI           int                     `json:"ai"`
@@ -282,10 +283,8 @@ type brain struct {
 	wallDirty     bool
 	families      []*Family
 	familiesJSON  string
-	urlhausDone   map[string]bool
-	acctSeen      map[string]int64 // shell-accounts entries already folded in
-	urlhausDay    string
-	urlhausN      int
+	urlhausBusy   map[string]bool      // being sent right now
+	acctSeen      map[string]int64     // shell-accounts entries already folded in
 	lab           labState             // what was never seen before (lab.go), in lab.json
 	labOpen       map[string]*labVisit // visits still going on, by trap|ip
 	labToks       map[string]map[string]bool
@@ -837,6 +836,7 @@ func (b *brain) onShell(line string) {
 			b.event(2, ip, "direct command: "+cut(e.Command, 90))
 			b.directCommand(ip, e.Command, e.CommandOutput, strings.ToLower(e.Protocol), e.Metadata["reached"] != "")
 			b.bestCommand(ip, e.Command, false)
+			b.seeURLs(s.proto, ip, e.Command)
 			b.shellFacts(ip, e.Metadata)
 			b.sampleHosts(e.Command)
 			b.oneOffDone(s.proto, e.Command, e.RemoteAddr, e.DateTime)
@@ -868,6 +868,7 @@ func (b *brain) onShell(line string) {
 		b.wk.cmd(e.Command)
 		b.sampleHosts(e.Command)
 		b.bestCommand(ip, e.Command, reInjection.MatchString(e.Command) && strings.TrimSpace(e.CommandOutput) == "command not found")
+		b.seeURLs(strings.ToLower(e.Protocol), ip, e.Command)
 		b.shellFacts(ip, e.Metadata)
 		b.checkAIOperator(s, e.Command)
 		b.checkBoss(s)
@@ -1259,6 +1260,7 @@ func main() {
 
 	b.refreshAllow()
 	every(5*time.Minute, b.refreshAllow)
+	go b.oldURLs()
 
 	b.labBackfill(cfg.BeelzebubLog, cfg.LuresLog)
 

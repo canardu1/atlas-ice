@@ -1,118 +1,471 @@
 package main
 
-// Shares the malware-download URLs attackers try to fetch from the fake shell
-// with URLhaus (abuse.ch), one anonymous submission per URL, opt-in with
-// only when the operator clicks "Report to URLhaus" in a dossier.
+// The URLs attackers download from: found in what they type on any trap, also
+// under encoding, told apart by what is known about them, and shared with
+// URLhaus (abuse.ch) only when the operator picks them in a dossier. Nothing
+// here ever connects to those URLs.
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"path"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
 
 var urlhausClient = &http.Client{Timeout: 15 * time.Second}
 
-// shareable tells whether a URL is a real malware download worth reporting:
-// http(s) with a host and a file to fetch. "ip" is the attacker that tried it,
-// kept for the feed.
+const (
+	urlInfoMax = 2000 // URLs remembered, the latest
+	urlMax     = 400  // characters: a longer one is left out, never cut
+)
+
+// urlNote is what is known about one URL, whoever used it.
+type urlNote struct {
+	Seen    string `json:"seen"`
+	Hidden  bool   `json:"hidden,omitempty"`  // found under encoding
+	Run     bool   `json:"run,omitempty"`     // a script runs what it downloads
+	Checked string `json:"checked,omitempty"` // when URLhaus last answered
+	Listed  string `json:"listed,omitempty"`  // online, offline or unknown, when URLhaus lists it
+	Malware string `json:"malware,omitempty"` // its name for it
+	Sent    string `json:"sent,omitempty"`
+}
+
+// urlView is one URL as the dossier shows it.
+type urlView struct {
+	URL     string `json:"url"`
+	Label   string `json:"label"` // malware, suspicious or unclear
+	Why     string `json:"why"`
+	Hidden  bool   `json:"hidden"`
+	Sent    string `json:"sent,omitempty"`
+	CanSend bool   `json:"canSend"`
+}
+
+// shareable tells whether a URL is a real download worth reporting: http(s),
+// a public host and a file to fetch.
 func shareable(u string) bool {
 	pu, err := url.Parse(u)
 	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Hostname() == "" {
+		return false
+	}
+	if net.ParseIP(pu.Hostname()) != nil {
+		if a, ok := publicAddr(pu.Hostname()); !ok || cgnat.Contains(a) {
+			return false
+		}
+	} else if !strings.Contains(pu.Hostname(), ".") {
 		return false
 	}
 	base := pu.Path[strings.LastIndex(pu.Path, "/")+1:]
 	return base != "" && len(base) < 120
 }
 
-// reportURLhaus submits, on a click in the dossier, the download URLs of ip
-// that were never shared: never automatically. With URLHAUS_KEY the posts
-// carry the Auth-Key, otherwise they are anonymous. It returns the URLs
-// URLhaus accepted.
-func (b *brain) reportURLhaus(ip string) ([]string, error) {
-	b.mu.Lock()
-	p := b.findProfile(ip)
-	if p == nil {
-		b.mu.Unlock()
-		return nil, errors.New("no such attacker")
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// publicURLs finds the http(s) URLs of a text, without those that point home.
+func publicURLs(text string) []string {
+	var out []string
+	for _, u := range reURLFull.FindAllString(text, 40) {
+		u = strings.TrimRight(u, ".,;)]}`")
+		pu, err := url.Parse(u)
+		if err != nil || len(u) > urlMax || pu.Hostname() == "" || pu.Hostname() == "localhost" {
+			continue
+		}
+		if ip := net.ParseIP(pu.Hostname()); ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified()) {
+			continue
+		}
+		if !slices.Contains(out, u) {
+			out = append(out, u)
+		}
 	}
-	day := time.Now().UTC().Format("2006-01-02")
-	if b.urlhausDay != day {
-		b.urlhausDay, b.urlhausN = day, 0
+	return out
+}
+
+const reShell = `(?:sudo\s+)?(?:\S*/)?(?:(?:ba|da|a|z)?sh|python[\d.]*|perl)\b`
+
+var (
+	reURLSplit  = regexp.MustCompile(`[;\n]|&&|\|\|`)
+	reURLPiped  = regexp.MustCompile(`^[^|]*\|\s*` + reShell)
+	reURLSubst  = regexp.MustCompile(`(?:sh|eval|source)\s+(?:-c\s+)?["']?(?:\$\(|<\(|` + "`" + `)`)
+	reURLOut    = regexp.MustCompile(`(?:\s-\w*[oO]\s*|>\s*)([^\s;|&>]+)`)
+	reURLRunner = regexp.MustCompile(`(?:^|[\s(])(?:chmod\s+\S+|nohup|source|` + reShell + `)\s`)
+	reURLTwice  = regexp.MustCompile(`\|\s*(?:ba)?sh\s*\|\s*(?:ba)?sh\b`)
+)
+
+// urlRuns tells whether a script runs what it downloads from u.
+func urlRuns(text, u string) bool {
+	names := []string{}
+	if pu, err := url.Parse(u); err == nil {
+		names = append(names, path.Base(pu.Path))
+	}
+	parts := reURLSplit.Split(text, -1)
+	for _, s := range parts {
+		before, after, ok := strings.Cut(s, u)
+		if !ok {
+			continue
+		}
+		if reURLPiped.MatchString(after) || reURLSubst.MatchString(before) {
+			return true
+		}
+		for _, m := range reURLOut.FindAllStringSubmatch(s, 4) {
+			names = append(names, path.Base(strings.Trim(m[1], `"')`)))
+		}
+	}
+	for _, s := range parts {
+		if !strings.Contains(s, "://") && slices.ContainsFunc(names, func(n string) bool { return runsFile(s, n) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// runsFile tells whether one command starts the file called name.
+func runsFile(cmd, name string) bool {
+	if len(name) < 2 || name == "null" {
+		if len(name) != 1 || strings.ContainsAny(name, "./-") {
+			return false
+		}
+	}
+	for i, w := range strings.Fields(cmd) {
+		w = strings.Trim(w, `"'()&`)
+		if path.Base(w) == name && (i == 0 && strings.Contains(w, "/") || reURLRunner.MatchString(cmd)) {
+			return true
+		}
+	}
+	return false
+}
+
+// urlsUnder finds the URLs of a text and of what is encoded in it.
+func urlsUnder(text string) map[string]urlNote {
+	out := map[string]urlNote{}
+	for _, u := range publicURLs(text) {
+		out[u] = urlNote{Run: urlRuns(text, u)}
+	}
+	if len(text) <= labPeelMax && labEncoded(text) {
+		under := strings.TrimPrefix(labPeelAuto(text), text)
+		for _, u := range publicURLs(under) {
+			if _, plain := out[u]; !plain {
+				// piped to a shell twice: the second one runs what was downloaded
+				out[u] = urlNote{Hidden: true, Run: urlRuns(under, u) || reURLTwice.MatchString(text)}
+			}
+		}
+	}
+	return out
+}
+
+// seeURLs keeps the URLs of what ip typed on a trap. Caller holds b.mu.
+func (b *brain) seeURLs(trap, ip, text string) {
+	if ip == "" || b.allowed(ip) || trap == "smtp" || trap == "pop3" || trap == "imap" { // mail is full of links nobody downloads
+		return
+	}
+	found := urlsUnder(text)
+	if len(found) > 0 {
+		b.profile(ip)
+	}
+	b.keepURLs(ip, text, found)
+}
+
+func (b *brain) keepURLs(ip, text string, found map[string]urlNote) {
+	p := b.S.Profiles[ip]
+	if p == nil {
+		return
+	}
+	if b.S.URLInfo == nil {
+		b.S.URLInfo = map[string]*urlNote{}
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	for u, n := range found {
+		if p.URLs = addUnique(p.URLs, u, 20); !slices.Contains(p.URLs, u) {
+			continue
+		}
+		k := b.S.URLInfo[u]
+		if k == nil {
+			for len(b.S.URLInfo) >= urlInfoMax {
+				old := ""
+				for x, y := range b.S.URLInfo {
+					if old == "" || y.Seen < b.S.URLInfo[old].Seen {
+						old = x
+					}
+				}
+				delete(b.S.URLInfo, old)
+			}
+			k = &urlNote{Hidden: n.Hidden}
+			b.S.URLInfo[u] = k
+		}
+		k.Seen, k.Run = now, k.Run || n.Run
+	}
+	for _, u := range p.URLs { // downloaded before, started now
+		if k := b.S.URLInfo[u]; k != nil && !k.Run && !strings.Contains(text, "://") {
+			if pu, err := url.Parse(u); err == nil && slices.ContainsFunc(reURLSplit.Split(text, -1), func(s string) bool { return runsFile(s, path.Base(pu.Path)) }) {
+				k.Run = true
+			}
+		}
+	}
+}
+
+// oldURLs goes once through the logs still on disk, for what was missed when it
+// came in. Only attackers still remembered get anything.
+func (b *brain) oldURLs() {
+	type seen struct {
+		ip, text string
+		found    map[string]urlNote
+	}
+	var all []seen
+	labEachLog(b.cfg.BeelzebubLog, b.cfg.LuresLog, func(_ time.Time, trap, ip, text string) {
+		if trap == "smtp" || trap == "pop3" || trap == "imap" || len(all) >= 5000 {
+			return
+		}
+		if f := urlsUnder(text); len(f) > 0 {
+			all = append(all, seen{ip, text, f})
+		}
+	})
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, s := range all {
+		if !b.allowed(s.ip) {
+			b.keepURLs(s.ip, s.text, s.found)
+		}
+	}
+	b.bestiaryDirty = true
+}
+
+// Sites that host good and bad files alike: running one of theirs proves little.
+var urlKnownSites = []string{"github.com", "githubusercontent.com", "gitlab.com", "debian.org", "ubuntu.com", "centos.org", "alpinelinux.org",
+	"docker.com", "npmjs.org", "pypi.org", "pythonhosted.org", "golang.org", "go.dev", "google.com", "googleapis.com", "microsoft.com", "apache.org", "ipinfo.io", "ifconfig.me"}
+
+// urlViews says what is known about each URL of an attacker. Caller holds b.mu.
+func (b *brain) urlViews(p *Profile) []urlView {
+	out := []urlView{}
+	if p == nil {
+		return out
+	}
+	for _, u := range p.URLs {
+		n := urlNote{}
+		if k := b.S.URLInfo[u]; k != nil {
+			n = *k
+		}
+		host := ""
+		if pu, err := url.Parse(u); err == nil {
+			host = strings.ToLower(pu.Hostname())
+		}
+		v := urlView{URL: u, Hidden: n.Hidden, Sent: n.Sent, Label: "unclear"}
+		site := slices.ContainsFunc(urlKnownSites, func(s string) bool { return host == s || strings.HasSuffix(host, "."+s) })
+		switch {
+		case n.Listed != "":
+			v.Label, v.Why = "malware", "URLhaus lists it"
+			if n.Malware != "" {
+				v.Why += " as " + n.Malware
+			}
+			v.Why += map[string]string{"online": ", still active", "offline": ", no longer active"}[n.Listed] + "."
+		case site:
+			v.Why = "A well-known site, with good and bad files: look at it first."
+		case n.Run:
+			v.Label, v.Why = "suspicious", "The script downloads it and runs it."
+		case net.ParseIP(host) != nil:
+			v.Label, v.Why = "suspicious", "A file on a bare IP address, with no name."
+		default:
+			v.Why = "Nothing here says what it is."
+		}
+		if n.Listed == "" {
+			if n.Checked == "" {
+				v.Why += " Not checked with URLhaus: not checked is not clean."
+			} else {
+				v.Why += " URLhaus does not list it, which does not prove it is safe."
+			}
+		}
+		v.CanSend = shareable(u) && n.Listed == "" && n.Sent == ""
+		out = append(out, v)
+	}
+	return out
+}
+
+// checkURLhaus asks URLhaus, on a click, what it knows of an attacker's URLs.
+// The question goes to abuse.ch, never to the host of the URL.
+func (b *brain) checkURLhaus(ctx context.Context, ip string) error {
+	b.mu.Lock()
+	key, p := b.cfg.URLhausKey, b.findProfile(ip)
+	var todo []string
+	if p != nil {
+		for _, u := range p.URLs {
+			if shareable(u) {
+				todo = append(todo, u)
+			}
+		}
+	}
+	b.mu.Unlock()
+	if key == "" {
+		return errors.New("set the URLhaus Auth-Key in the settings first")
+	}
+	if len(todo) == 0 {
+		return errors.New("no public download URL to check")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	failed := 0
+	var last error
+	for _, u := range todo {
+		listed, malware, err := lookURLhaus(ctx, u, key)
+		if err != nil {
+			failed, last = failed+1, err
+			continue
+		}
+		b.mu.Lock()
+		if b.S.URLInfo == nil {
+			b.S.URLInfo = map[string]*urlNote{}
+		}
+		n := b.S.URLInfo[u]
+		if n == nil {
+			n = &urlNote{Seen: time.Now().UTC().Format(time.RFC3339)}
+			b.S.URLInfo[u] = n
+		}
+		n.Checked, n.Listed, n.Malware = time.Now().UTC().Format(time.RFC3339), listed, malware
+		b.mu.Unlock()
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d not checked: %w", failed, len(todo), last)
+	}
+	return nil
+}
+
+func lookURLhaus(ctx context.Context, u, key string) (listed, malware string, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, env("URLHAUS_API", "https://urlhaus-api.abuse.ch/v1/")+"url/", strings.NewReader(url.Values{"url": {u}}.Encode()))
+	if err != nil {
+		return "", "", err
+	}
+	req.Header.Set("content-type", "application/x-www-form-urlencoded")
+	req.Header.Set("Auth-Key", key)
+	resp, err := urlhausClient.Do(req)
+	if err != nil {
+		return "", "", errors.New("URLhaus did not answer")
+	}
+	defer resp.Body.Close()
+	var j struct {
+		Query    string `json:"query_status"`
+		Status   string `json:"url_status"`
+		Payloads []struct {
+			Signature string `json:"signature"`
+		} `json:"payloads"`
+	}
+	bad := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&j)
+	switch {
+	case resp.StatusCode == 200 && j.Query == "no_results":
+		return "", "", nil
+	case resp.StatusCode != 200 || bad != nil || j.Query != "ok":
+		return "", "", fmt.Errorf("URLhaus answered %d %s", resp.StatusCode, cut(j.Query, 60))
+	}
+	if j.Status != "online" && j.Status != "offline" {
+		j.Status = "unknown"
+	}
+	for _, x := range j.Payloads {
+		if x.Signature != "" {
+			malware = cut(x.Signature, 40)
+			break
+		}
+	}
+	return j.Status, malware, nil
+}
+
+// reportURLhaus submits the URLs picked in a dossier: never automatically, each
+// one once. It returns them with what URLhaus said, which its documentation
+// does not describe.
+func (b *brain) reportURLhaus(ip string, urls []string) ([]string, string, error) {
+	b.mu.Lock()
+	key, today, count := b.cfg.URLhausKey, time.Now().UTC().Format("2006-01-02"), 0
+	for _, n := range b.S.URLInfo {
+		if strings.HasPrefix(n.Sent, today) {
+			count++
+		}
 	}
 	daily := b.cfg.URLhausDaily
 	if daily <= 0 {
 		daily = 100
 	}
-	if b.urlhausDone == nil {
-		b.urlhausDone = map[string]bool{}
-	}
 	var todo []string
-	for _, u := range p.URLs {
-		if shareable(u) && !b.urlhausDone[u] && b.urlhausN+len(todo) < daily && len(todo) < 20 {
-			todo = append(todo, u)
+	for _, v := range b.urlViews(b.findProfile(ip)) {
+		if v.CanSend && slices.Contains(urls, v.URL) && !b.urlhausBusy[v.URL] {
+			todo = append(todo, v.URL)
 		}
 	}
-	key := b.cfg.URLhausKey
-	b.mu.Unlock()
-	if len(todo) == 0 {
-		return nil, errors.New("nothing new to submit (or the daily cap is reached)")
+	var err error
+	switch {
+	case key == "":
+		err = errors.New("set the URLhaus Auth-Key in the settings first")
+	case len(todo) == 0:
+		err = errors.New("pick at least one URL that was not sent yet")
+	case count+len(b.urlhausBusy)+len(todo) > daily:
+		err = fmt.Errorf("the daily limit of %d is reached", daily)
 	}
-
-	var sent []string
-	var lastErr error
+	if err != nil {
+		b.mu.Unlock()
+		return nil, "", err
+	}
+	if b.urlhausBusy == nil {
+		b.urlhausBusy = map[string]bool{}
+	}
 	for _, u := range todo {
-		if err := postURLhaus(u, key); err != nil {
-			lastErr = err
-			continue
-		}
-		sent = append(sent, u)
-	}
-	b.mu.Lock()
-	for _, u := range sent {
-		b.urlhausDone[u] = true
-	}
-	b.urlhausN += len(sent)
-	if len(sent) > 0 {
-		b.eventK(3, ip, fmt.Sprintf("reported %d dropper URL(s) to URLhaus", len(sent)), "report")
+		b.urlhausBusy[u] = true
 	}
 	b.mu.Unlock()
-	if len(sent) == 0 {
-		return nil, lastErr
+
+	said, err := postURLhaus(todo, key)
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, u := range todo {
+		delete(b.urlhausBusy, u)
 	}
-	return sent, nil
+	if err != nil {
+		return nil, "", err
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	if b.S.URLInfo == nil {
+		b.S.URLInfo = map[string]*urlNote{}
+	}
+	for _, u := range todo {
+		if b.S.URLInfo[u] == nil {
+			b.S.URLInfo[u] = &urlNote{Seen: now}
+		}
+		b.S.URLInfo[u].Sent = now
+	}
+	b.eventK(3, ip, fmt.Sprintf("sent %d download URL(s) to URLhaus", len(todo)), "report")
+	return todo, said, nil
 }
 
-// postURLhaus submits one URL; "duplicate" counts as done.
-func postURLhaus(u, key string) error {
-	form := url.Values{"url": {u}, "threat": {"malware_download"}}
-	if key == "" {
-		form.Set("anon", "1")
+func postURLhaus(urls []string, key string) (string, error) {
+	type one struct {
+		URL    string `json:"url"`
+		Threat string `json:"threat"`
 	}
-	req, err := http.NewRequest(http.MethodPost, env("URLHAUS_URL", "https://urlhaus-api.abuse.ch/v1/submit/"), strings.NewReader(form.Encode()))
+	list := []one{}
+	for _, u := range urls {
+		list = append(list, one{u, "malware_download"})
+	}
+	// anonymous hides the account's name from the public page of the URL
+	body, _ := json.Marshal(map[string]any{"anonymous": "1", "submission": list})
+	req, err := http.NewRequest(http.MethodPost, env("URLHAUS_URL", "https://urlhaus.abuse.ch/api/"), bytes.NewReader(body))
 	if err != nil {
-		return err
+		return "", err
 	}
-	req.Header.Set("content-type", "application/x-www-form-urlencoded")
-	if key != "" {
-		req.Header.Set("Auth-Key", key)
-	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Auth-Key", key)
 	resp, err := urlhausClient.Do(req)
 	if err != nil {
-		return err
+		return "", errors.New("URLhaus did not answer")
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<10))
-	var j struct {
-		Status string `json:"query_status"`
+	said, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+	text := cut(strings.Join(strings.Fields(string(said)), " "), 200)
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("URLhaus answered %d %s", resp.StatusCode, text)
 	}
-	json.Unmarshal(body, &j)
-	if resp.StatusCode != 200 || (j.Status != "ok" && j.Status != "duplicate") {
-		return fmt.Errorf("URLhaus answered %d %s", resp.StatusCode, cut(j.Status, 60))
-	}
-	return nil
+	return text, nil
 }

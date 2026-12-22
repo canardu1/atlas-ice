@@ -510,6 +510,7 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .fam .tr code{display:block;font:12px "JetBrains Mono",monospace;color:var(--code);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fam .tr span:last-child{color:var(--dim);font:12px "JetBrains Mono",monospace}
 .tchips{display:flex;flex-wrap:wrap;gap:var(--space-8)}
+.urlrow{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line);cursor:pointer}.urlrow input{width:18px;height:18px;min-height:0;margin:2px 0 0;flex:none;accent-color:var(--accent)}.urlrow>span{min-width:0}.urlrow code{display:block;overflow-wrap:anywhere;margin-bottom:4px}.urlrow small{display:block;margin-top:4px;font-size:13px;color:var(--dim)}
 .tchip{font:12px "JetBrains Mono",monospace;--r:initial;padding:2px 8px;border:1px solid var(--r,var(--line-control));color:var(--ink);background:var(--panel);margin:0;min-height:0;clip-path:none}
 button.tchip{cursor:pointer}
 button.tchip:hover,button.tchip:focus-visible{background:var(--track)}
@@ -752,7 +753,7 @@ option{background:var(--tile);color:var(--ink)}
     <label for="s_ABUSEIPDB_DAILY">At most this many a day</label><input type="number" min="1" max="1000" id="s_ABUSEIPDB_DAILY" data-k="ABUSEIPDB_DAILY"></div>
   </fieldset>
   <fieldset><legend>URLhaus</legend>
-    <p class="help" style="margin-top:0">The dossier's <b>Report URLs to URLhaus</b> button shares an attacker's malware download URLs with <a href="https://urlhaus.abuse.ch" target="_blank" rel="noopener noreferrer">URLhaus</a> (abuse.ch), only when you click it. With an Auth-Key (free at auth.abuse.ch) the submissions carry your account; without one they are anonymous.</p>
+    <p class="help" style="margin-top:0">In a dossier you can check an attacker's download URLs, and report the ones you pick, with <a href="https://urlhaus.abuse.ch" target="_blank" rel="noopener noreferrer">URLhaus</a> (abuse.ch), only when you click. It needs an Auth-Key, free at auth.abuse.ch; your account name is not shown on their public pages.</p>
     <div class="row2"><label for="s_URLHAUS_KEY">Auth-Key</label><div data-sec="URLHAUS_KEY"></div>
     <label for="s_URLHAUS_DAILY">At most this many a day</label><input type="number" min="1" max="1000" id="s_URLHAUS_DAILY" data-k="URLHAUS_DAILY"></div>
   </fieldset>
@@ -1736,7 +1737,7 @@ const drawDossier=d=>{
       ${(d.markers||[]).length?`<h4 style="margin-top:10px">Script markers</h4><div class="tchips">${d.markers.map(k=>`<span class="tchip">${esc(k)}</span>`).join('')}</div>`:''}
       ${(d.payloads||[]).length?`<h4 style="margin-top:10px">Files dropped or run</h4><div class="tchips">${d.payloads.map(f=>`<span class="tchip">${esc(f)}</span>`).join('')}</div>`:''}
       ${(d.samples||[]).length?`<h4 style="margin-top:10px">Payloads it wrote, kept as samples</h4><div class="tchips">${d.samples.map(x=>`<span class="tchip" title="SHA-256 ${esc(x.sha256)}">${esc(x.path)} · ${x.size>=1024?(x.size/1024).toFixed(1)+' KB':x.size+' B'} · ${esc(x.sha256.slice(0,12))}…</span>`).join('')}</div>`:''}
-      ${(d.urls||[]).length?`<h4 style="margin-top:10px">URLs it tried to download</h4><div class="tchips">${d.urls.map(u=>`<span class="tchip">${esc(u)}</span>`).join('')}</div>`:''}
+      ${(d.urls||[]).length?`<h4 style="margin-top:10px">URLs it tried to download</h4><div class="tchips">${d.urls.map(u=>`<span class="tchip" style="overflow-wrap:anywhere">${esc(u)}${(d.urlInfo||[]).some(x=>x.url===u&&x.hidden)?' · decoded':''}</span>`).join('')}</div>`:''}
       ${(d.emails||[]).length?`<h4 style="margin-top:10px">Emails it left</h4><div class="tchips">${d.emails.map(e=>`<span class="tchip">${esc(e)}</span>`).join('')}</div>`:''}
       ${(d.galah||[]).length?`<h4 style="margin-top:10px">Asked the LLM honeypot</h4><div class="tchips">${d.galah.map(e=>`<span class="tchip">${esc(e)}</span>`).join('')}</div>`:''}
       ${(d.gopot||[]).length?`<h4 style="margin-top:10px">go-pot tarpit${d.gopotHeld?` · held ${dur(d.gopotHeld)} on the longest`:''}</h4><div class="tchips">${d.gopot.map(e=>`<span class="tchip">${esc(e)}</span>`).join('')}</div>`:''}
@@ -1748,8 +1749,11 @@ const drawDossier=d=>{
       <p class="cm">${esc(ab.comment||'')}</p>
       <div class="dacts"><button type="button" class="pri" id="dosRep" ${!ab.enabled||d.reported&&Date.now()-Date.parse(d.reported)<16*60000?'disabled':''}>${d.reported?'Report again':'Report to AbuseIPDB'}</button>
       <button type="button" class="dng" id="dosRepBan" ${!ab.enabled||d.ban&&d.ban.active?'disabled':''}>Report + ban</button></div>
-      ${(d.urls||[]).length?`<h5 class="rhead">URLhaus</h5><p class="cm">${d.urls.length} malware URL(s) this address tried to download. Sent only when you click.</p>
-      <div class="dacts"><button type="button" id="dosUrlhaus">Report URLs to URLhaus</button></div>`:''}
+      ${(d.urls||[]).length?`<h5 class="rhead">URLhaus</h5><p class="cm">Send only what looks like malware and is still online: this page never opens these addresses, so it cannot tell if a file is still there.</p>
+      <div id="dosUrls">${urlRows(d)}</div>
+      ${d.urlhausKey?'':'<p class="cm">Set the URLhaus Auth-Key in the settings to check and send.</p>'}
+      <div class="dacts"><button type="button" id="dosUrlCheck" ${d.urlhausKey?'':'disabled'}>Check with URLhaus</button>
+      <button type="button" id="dosUrlhaus" disabled>Report selected</button></div><p class="cm" id="dosUrlMsg" role="status"></p>`:''}
       <h5 class="rhead">Network provider</h5>
       <p class="cm">${ab.org||ab.net?`${esc(ab.org||ab.net)}${ab.org&&ab.net&&ab.net!==ab.org?` (${esc(ab.net)})`:''}${ab.country?` · ${esc(ab.country)}`:''}${ab.kind?` · ${ab.kind==='hosting'?'hosting / cloud':'home or mobile access network'}`:''}`:'Owner not known yet.'}
       ${ab.contact?`<br>Abuse mailbox: <b>${esc(ab.contact)}</b>`:''}</p>
@@ -1866,7 +1870,21 @@ $('logLink').addEventListener('click',e=>{e.preventDefault();history.replaceStat
 // goes to CrowdSec and drops the attacker's open sessions on this server.
 const dosPost=async(url,body)=>{
   const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json','X-Atlas':'1'},body:JSON.stringify(body)});
-  const j=await r.json();if(!r.ok)throw new Error(j.error||'failed')};
+  const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error||'failed'),{data:j});return j};
+// the download URLs of a dossier: what is known of each, and which ones to send
+const URLTAG={malware:['Known malware','--red'],suspicious:['Suspicious','--yellow'],unclear:['Unclear','--dim']};
+const urlRows=d=>(d.urlInfo||[]).map(x=>{const[t,c]=URLTAG[x.label]||URLTAG.unclear;
+  return`<label class="urlrow"><input type="checkbox" value="${esc(x.url)}" ${x.canSend&&d.urlhausKey?'':'disabled'}><span><code>${esc(x.url)}</code>
+    <span class="tchip" style="--r:var(${c})">${t}</span>${x.hidden?' <span class="tchip">decoded</span>':''}${x.sent?' <span class="tchip">sent</span>':''}
+    <small>${esc(x.why)}</small></span></label>`}).join('');
+const urlPicked=()=>[...document.querySelectorAll('#dosUrls input:checked')].map(i=>i.value);
+const urlFresh=(ip,j,msg)=>{
+  if(!DOS||DOS.ip!==ip||!$('dosUrls'))return; // another dossier is open by now
+  const had=new Set(urlPicked());
+  if(j&&j.urlInfo){DOS.urlInfo=j.urlInfo;$('dosUrls').innerHTML=urlRows(DOS)}
+  for(const i of document.querySelectorAll('#dosUrls input'))i.checked=!i.disabled&&had.has(i.value);
+  $('dosUrlCheck').disabled=!DOS.urlhausKey;$('dosUrlhaus').disabled=!urlPicked().length;$('dosUrlMsg').textContent=msg};
+document.addEventListener('change',e=>{if(e.target.closest&&e.target.closest('#dosUrls'))$('dosUrlhaus').disabled=!urlPicked().length});
 const DURS={'4h':'4 hours','24h':'24 hours','168h':'7 days','8760h':'a year'};
 // ask: the theme's confirm window. Resolves true only on the confirm button;
 // Esc, Cancel and a click outside resolve false.
@@ -1929,11 +1947,18 @@ document.addEventListener('click',async e=>{
     return}
   if(e.target.id==='dosUrlhaus'&&DOS){
     const b=e.target;
-    if(!confirm(`Send the ${(DOS.urls||[]).length} download URL(s) of ${DOS.ip} to URLhaus (abuse.ch)?`))return;
-    b.disabled=true;$('dosMsg').textContent='Sending to URLhaus…';
-    if(DOS.abuse&&DOS.abuse.demo){$('dosMsg').textContent='Demo mode: nothing was sent.';return}
-    try{const j=await dosPost('api/urlhaus',{ip:DOS.ip});$('dosMsg').textContent=`URLhaus accepted ${j.sent.length} URL(s).`}
-    catch(err){$('dosMsg').textContent='Not sent: '+err.message;b.disabled=false}
+    const ip=DOS.ip,urls=urlPicked();
+    if(!urls.length)return;
+    if(!await ask('Report to URLhaus',`Send ${urls.length===1?'this address':`these ${urls.length} addresses`} to URLhaus (abuse.ch)? They become public.<br>${urls.map(u=>`<code style="overflow-wrap:anywhere">${esc(u)}</code>`).join('<br>')}`,'Send'))return;
+    b.disabled=true;$('dosUrlMsg').textContent='Sending to URLhaus…';
+    if(DOS.abuse&&DOS.abuse.demo){$('dosUrlMsg').textContent='Demo mode: nothing was sent.';return}
+    try{const j=await dosPost('api/urlhaus',{ip,urls});urlFresh(ip,j,`Sent ${j.sent.length}.${j.said?` URLhaus said: "${j.said}"`:''}`)}
+    catch(err){urlFresh(ip,err.data,'Not sent: '+err.message)}
+    return}
+  if(e.target.id==='dosUrlCheck'&&DOS){
+    const ip=DOS.ip;e.target.disabled=true;$('dosUrlMsg').textContent='Asking URLhaus…';
+    try{urlFresh(ip,await dosPost('api/urlhaus/check',{ip}),'Checked.')}
+    catch(err){urlFresh(ip,err.data,'Not finished: '+err.message)}
     return}
   if(e.target.id==='dosBan'&&DOS)return dosBanDo(false);
   if(e.target.id==='dosRepBan'&&DOS)return dosBanDo(true);
