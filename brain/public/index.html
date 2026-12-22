@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
-/* tokens: the same block in index.html and charts.html (tokens_test.go checks it) */
+/* tokens: the same block in index.html, charts.html and lab.html (tokens_test.go checks it) */
 :root{color-scheme:dark;
   --bg:#07060b;--panel:#100d18;--tile:#0b0912;--well:#030207;--track:#1c1728;
   --line:#2a2140;--line-control:#6f6496;--ink:#e9f6ff;--dim:#8a93a8;--code:#9fb3c8;
@@ -107,6 +107,7 @@ button[aria-pressed=true],button[aria-selected=true]{border-color:var(--accent);
 ╚═╝ ╚═╝    ╚═╝ ╚═════╝╚══════╝</span></pre><span class="ver" id="ver" hidden title="ATLAS//ICE version running on this server"></span></div>
   <div class="me">
     <a class="navlink" href="charts">Signal deck</a>
+    <a class="navlink" id="labLink" href="lab" hidden>Lab</a>
     <button type="button" class="set" id="setBtn" hidden aria-haspopup="dialog">Settings</button>
     <div class="status"><i class="dot"></i><span id="stat">Connecting to node…</span></div>
     <div class="streak" id="streak" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg><span></span></div>
@@ -1145,7 +1146,7 @@ Object.assign(IC,{paranoid:IC.not_today,keyring:IC.key_keeper,ai_hunters:IC.expl
   patience:IC.stolen_time,sisyphus:IC.stolen_time,second_floor:IC.explorer,locked_out:IC.lock});
 const TRAPS={tarpit:['Tarpit','var(--yellow)'],ssh:['AI shell (SSH)','var(--violet)'],telnet:['Fake router (Telnet)','var(--accent)']};
 const SRC=[['tarpit','Minutes in the tarpit','1 XP/min','var(--yellow)'],['shell','AI shell commands','5 XP','var(--violet)'],['bans','Bans','25 XP','var(--red)'],
-  ['countries','New countries','40 XP','var(--accent)'],['lures','Decoys','per bait','var(--pink)'],['streak','Streak bonus','daily','var(--dim)'],['bonus','Achievements and challenges','','var(--green)']];
+  ['countries','New countries','40 XP','var(--accent)'],['lures','Decoys','per bait','var(--pink)'],['streak','Streak bonus','daily','var(--dim)'],['lab','Lab research','20 to 60 XP','var(--blue)'],['bonus','Achievements and challenges','','var(--green)']];
 const svg=d=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${d}"/></svg>`;
 let G=null,P={theme:'neon',globe:'wire',click:false,alarm:false,glitch:false,crt:false};
 // effects and sounds unlocked after level 10 are off until switched on
@@ -1258,8 +1259,8 @@ document.addEventListener('click',e=>{
   savePrefs();drawGame();
 });
 const TQ=[];let tBusy=false;
-const TC={achievement:'var(--yellow)',level:'var(--accent)',unlock:'var(--violet)',challenge:'var(--green)',species:'var(--amber)',boss:'var(--red)',ransom:'var(--amber)',heist:'var(--red)',agent:'var(--violet)'};
-const TL={achievement:'Achievement unlocked',level:'Level up',unlock:'New unlock',challenge:'Challenge complete',species:'Bestiary',boss:'Alert',ransom:'Collection',heist:'Alert',agent:'Alert'};
+const TC={achievement:'var(--yellow)',level:'var(--accent)',unlock:'var(--violet)',challenge:'var(--green)',species:'var(--amber)',boss:'var(--red)',ransom:'var(--amber)',heist:'var(--red)',agent:'var(--violet)',lab:'var(--blue)'};
+const TL={achievement:'Achievement unlocked',level:'Level up',unlock:'New unlock',challenge:'Challenge complete',species:'Bestiary',boss:'Alert',ransom:'Collection',heist:'Alert',agent:'Alert',lab:'Lab'};
 const toast=t=>{TQ.push(t);if(!tBusy)nextToast()};
 const nextToast=()=>{
   const t=TQ.shift(),box=$('toast');if(!t){tBusy=false;box.innerHTML='';return}
@@ -2077,7 +2078,7 @@ const live=st=>{
     $('note').textContent='A real server, live. Every attack shown here hit a trap.'}
   B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];DEC=st.decoys||null;ARMED=Array.isArray(st.armed)?st.armed:null;FAM=st.families||null;LIVE=true;drawBestiary();drawWall();drawBosses();drawDecoys();drawFamilies();drawReports();
   if(!PUBLIC&&st.version){$('ver').textContent=st.version;$('ver').hidden=false} // not on the public page: no need to tell visitors
-  if(!PUBLIC){$('logLink').hidden=false;$('setBtn').hidden=false;if(location.hash==='#log')openLog()}
+  if(!PUBLIC){$('logLink').hidden=false;$('labLink').hidden=false;$('setBtn').hidden=false;if(location.hash==='#log')openLog()}
   LIVES=st.live||[];if(!S.replay||!S.replay.length){replay=[];play()}setReplay(S.replay,S.replayIp,st.replayInfo);onLive(LIVES);
   const es=new EventSource('api/events');
   es.addEventListener('ev',m=>{const d=JSON.parse(m.data);Object.assign(S,{now:d.now,seconds:d.seconds,bans:d.bans,ai:d.ai,community:d.community});onEvent(d.ev,true);logLive(d.ev)});

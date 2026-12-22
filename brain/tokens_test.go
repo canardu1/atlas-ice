@@ -8,15 +8,17 @@ import (
 
 var reTokens = regexp.MustCompile(`(?s)/\* tokens: .*?/\* end tokens \*/`)
 
-// The two pages are embedded on their own, so each carries the design tokens.
+// The pages are embedded on their own, so each carries the design tokens.
 // They must be the same block, or the pages drift apart again.
 func TestPagesShareTheSameTokens(t *testing.T) {
-	a, b := reTokens.FindString(string(indexHTML)), reTokens.FindString(string(chartsHTML))
-	if a == "" || b == "" {
-		t.Fatal("a page has no token block")
+	a := reTokens.FindString(string(indexHTML))
+	if a == "" {
+		t.Fatal("index.html has no token block")
 	}
-	if a != b {
-		t.Fatal("index.html and charts.html have different tokens: copy the block from one to the other")
+	for name, page := range map[string][]byte{"charts.html": chartsHTML, "lab.html": labHTML} {
+		if reTokens.FindString(string(page)) != a {
+			t.Errorf("%s has different tokens: copy the block from index.html", name)
+		}
 	}
 }
 
@@ -24,7 +26,7 @@ func TestPagesShareTheSameTokens(t *testing.T) {
 func TestPagesUseOnlyKnownVariables(t *testing.T) {
 	set := regexp.MustCompile(`--([\w-]+)\s*:`)
 	use := regexp.MustCompile(`var\(--([\w-]+)`)
-	for name, page := range map[string]string{"index.html": string(indexHTML), "charts.html": string(chartsHTML)} {
+	for name, page := range map[string]string{"index.html": string(indexHTML), "charts.html": string(chartsHTML), "lab.html": string(labHTML)} {
 		known := map[string]bool{"i": true} // set by the reveal script
 		for _, m := range set.FindAllStringSubmatch(page, -1) {
 			known[m[1]] = true

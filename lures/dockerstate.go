@@ -336,7 +336,7 @@ func dockStdin(ip string, c io.Reader, left chan<- struct{}) {
 		n, err := c.Read(buf)
 		if s := strings.TrimSpace(string(buf[:n])); s != "" && logged < 20 {
 			logged++
-			L.put("docker", ip, "exec", "stdin: "+cut(s, 500))
+			L.put("docker", ip, "exec", "stdin: "+cut(s, 4000))
 		}
 		if err != nil {
 			return

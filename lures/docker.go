@@ -124,7 +124,7 @@ func dockerAPI(w http.ResponseWriter, r *http.Request) {
 		if c.HostConfig.PidMode == "host" {
 			flags = append(flags, "host pid")
 		}
-		L.put("docker", ip, "create", cut(c.Image, 80)+" | "+cut(strings.TrimSpace(flat(c.Entrypoint)+" "+flat(c.Cmd)), 300)+" | "+strings.Join(flags, ", "))
+		L.put("docker", ip, "create", cut(c.Image, 80)+" | "+cut(strings.TrimSpace(flat(c.Entrypoint)+" "+flat(c.Cmd)), scriptMax)+" | "+strings.Join(flags, ", "))
 		name := strings.TrimPrefix(r.URL.Query().Get("name"), "/")
 		if old := dock.find(ip, name); name != "" && old != nil && old.Name == name {
 			js(409, map[string]any{"message": fmt.Sprintf(`Conflict. The container name "/%s" is already in use by container "%s". You have to remove (or rename) that container to be able to reuse that name.`, name, old.ID)})
@@ -149,7 +149,7 @@ func dockerAPI(w http.ResponseWriter, r *http.Request) {
 			L.put("docker", ip, "start", ref)
 		case verb == "exec":
 			json.Unmarshal([]byte(readBody(r)), &e)
-			L.put("docker", ip, "exec", cut(flat(e.Cmd), 300))
+			L.put("docker", ip, "exec", cut(flat(e.Cmd), scriptMax))
 		case r.Method == http.MethodDelete:
 			L.put("docker", ip, "delete", ref)
 		}
@@ -253,6 +253,10 @@ func jsonEsc(s string) string {
 	b, _ := json.Marshal(s)
 	return strings.Trim(string(b), `"`)
 }
+
+// scriptMax is how much of a container's command is logged; the image and the
+// flags still fit beside it in one log line (logger.put).
+const scriptMax = 12000
 
 func cut(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")

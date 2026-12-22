@@ -291,6 +291,20 @@ The page behaves like a console: each section draws its frame and decodes its ti
 
 It refreshes every 15 seconds and wears the color theme you picked on the dashboard. With the public page on, an anonymized version is at `/atlas-ice/public/charts`.
 
+## Lab
+
+**Lab** at the top of the dashboard opens `/atlas-ice/lab`, a private page to study what this server had never seen before.
+
+![The lab: new finds on the left, one of them taken apart step by step, and the catalog of named strains](docs/images/lab.png)
+
+1. **New finds.** When an attacker goes quiet for 30 minutes, the brain compares what they typed, in the fake shell and on the decoys, with everything seen before on that trap. It ignores what changes from one victim to the next (addresses, numbers, keys, passwords, made-up file names) and the commands that only look around. What is left and still unlike the rest becomes a find.
+2. **Autopsy.** The script comes split into steps. You say what each one does, with [MITRE ATT&CK](https://attack.mitre.org) techniques, then decide: a new strain, a variant of one you know (with the lines that changed), or noise. Only then does the page show what the built-in rules make of it.
+3. **Strain catalog.** A strain keeps its name, your notes and a color bar, one color per step. When it comes back, the lab recognises it, on any trap and from any address, and tells you.
+
+"New" means new to your server, not to the world: search the web before you call something unknown. The comparison uses plain rules and no AI, so it costs nothing and an attacker's text cannot talk its way past it. The lab only reads: it bans nobody, runs nothing and never appears on the public page.
+
+At most 3 finds a day come from one address and 20 in all, so a flood cannot bury the rest. The first start fills the lab from the logs still on disk. Finds, strains and notes are in `/var/lib/atlas-ice/lab.json`: include it in your backups, the notes are your own work.
+
 ## Gamification
 
 Defending a server is more fun as a game. Every bot that falls into a trap earns you XP.
@@ -302,11 +316,13 @@ Defending a server is more fun as a game. Every bot that falls into a trap earns
 | An IP gets banned | 25 |
 | An attack from a country never seen before | 40 |
 | First activity of the day | 5 per streak day, up to 50 |
+| You study a find in the lab | 20 |
+| A strain you named comes back | 60, once a day per strain |
 | An achievement | 150 |
 | A weekly challenge | 200 to 400 |
 
 - **Levels and ranks**: from *Script Kiddie Hunter* through *Packet Ghoul*, *Ghost Operator*, *ICE Architect*, *Black Ice* (15), *Daemon Warden* (20) and *Neural Sentinel* (25) to *Zero-Day Oracle* at level 30.
-- **50 achievements**, such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials), *Not today* (a prompt injection blocked by the AI shell), *Night shift* (100 attacks between 3 and 6 am), *Fooled you* (a bot looked for a honeypot, then kept typing) and *Key keeper* (an SSH key planted in the fake shell). Locked ones show how far you are; four are secret and show only `???` until they happen.
+- **54 achievements**, such as *Hourglass* (a bot stuck for over 6 hours), *Took the bait* (someone read the bait credentials), *Not today* (a prompt injection blocked by the AI shell), *Night shift* (100 attacks between 3 and 6 am), *Fooled you* (a bot looked for a honeypot, then kept typing) and *Key keeper* (an SSH key planted in the fake shell). Locked ones show how far you are; four are secret and show only `???` until they happen.
 - **Three weekly challenges**, rotating every Monday, and a daily streak.
 - **Notifications** when you unlock an achievement, finish a challenge or level up.
 

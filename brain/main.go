@@ -34,6 +34,9 @@ var indexHTML []byte
 //go:embed public/charts.html
 var chartsHTML []byte
 
+//go:embed public/lab.html
+var labHTML []byte
+
 var version = "dev"
 
 // ---------- config ----------
@@ -283,6 +286,11 @@ type brain struct {
 	acctSeen      map[string]int64 // shell-accounts entries already folded in
 	urlhausDay    string
 	urlhausN      int
+	lab           labState             // what was never seen before (lab.go), in lab.json
+	labOpen       map[string]*labVisit // visits still going on, by trap|ip
+	labToks       map[string]map[string]bool
+	labDirty      bool
+	labBroken     bool // lab.json could not be read and was set aside
 	wk            *Week
 	prevWk        *Week
 	seen          Seen
@@ -309,6 +317,7 @@ func newBrain(cfg config) *brain {
 	readJSON(filepath.Join(cfg.DataDir, "geo.json"), &b.geo)
 	b.tlLoad()
 	b.weekLoad()
+	b.labLoad()
 	if b.S.Countries == nil {
 		b.S.Countries = map[string]*Country{}
 	}
@@ -340,6 +349,7 @@ func (b *brain) save() {
 	writeJSON(filepath.Join(b.cfg.DataDir, "geo.json"), b.geo)
 	b.tlSave()
 	b.weekSave()
+	b.labSave()
 }
 
 func (b *brain) nowOpen() int {
@@ -822,6 +832,7 @@ func (b *brain) onShell(line string) {
 			b.markHuman(s, "interactive SSH client ("+cut(e.Client, 40)+")")
 		}
 		if e.Command != "" {
+			b.labSee(time.Now(), s.proto, ip, e.Command)
 			b.event(2, ip, "direct command: "+cut(e.Command, 90))
 			b.directCommand(ip, e.Command, e.CommandOutput, strings.ToLower(e.Protocol), e.Metadata["reached"] != "")
 			b.bestCommand(ip, e.Command, false)
@@ -845,6 +856,7 @@ func (b *brain) onShell(line string) {
 			s = &session{ip: ip, start: time.Now(), proto: strings.ToLower(e.Protocol)}
 			b.sessions[e.ID] = s
 		}
+		b.labSee(time.Now(), strings.ToLower(e.Protocol), ip, e.Command)
 		c := Cmd{Cmd: cut(e.Command, 200), Host: shellHost(e.Metadata["host"])}
 		s.nas, s.at = s.nas || e.Metadata["reached"] != "", shellHost(e.Metadata["at"])
 		c.Out, c.Trunc = b.keepOut(e.CommandOutput, &s.outLen)
@@ -1129,6 +1141,7 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/api/decoy", auth(b.decoyAPI))
 	b.intelRoutes(mux, auth)
 	b.weeklyRoutes(mux, auth)
+	b.labRoutes(mux, auth)
 	mux.HandleFunc("/api/events", auth(b.stream(false)))
 	publicOn := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -1152,7 +1165,7 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/public/api/state", publicOn(state(true)))
 	mux.HandleFunc("/public/api/events", publicOn(b.stream(true)))
 	pubIndex, pubCharts := servePage(indexHTML, true), servePage(chartsHTML, true)
-	privIndex, privCharts := servePage(indexHTML, false), servePage(chartsHTML, false)
+	privIndex, privCharts, privLab := servePage(indexHTML, false), servePage(chartsHTML, false), servePage(labHTML, false)
 	mux.HandleFunc("/public/", publicOn(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/public/charts" || r.URL.Path == "/public/charts.html" {
 			pubCharts(w, r)
@@ -1167,6 +1180,10 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/", auth(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/charts" || r.URL.Path == "/charts.html" {
 			privCharts(w, r)
+			return
+		}
+		if r.URL.Path == "/lab" || r.URL.Path == "/lab.html" {
+			privLab(w, r)
 			return
 		}
 		if r.URL.Path != "/" && r.URL.Path != "/index.html" {
@@ -1242,6 +1259,8 @@ func main() {
 	b.refreshAllow()
 	every(5*time.Minute, b.refreshAllow)
 
+	b.labBackfill(cfg.BeelzebubLog, cfg.LuresLog)
+
 	tTarpit := newTailer(b.newestTarpitLog, b.onTarpit)
 	tShell := newTailer(func() string { return cfg.BeelzebubLog }, b.onShell)
 	tLures := newTailer(func() string { return cfg.LuresLog }, b.onLure)
@@ -1292,6 +1311,7 @@ func main() {
 		b.mu.Lock()
 		b.liveTick(time.Now())
 		b.sweepSessions(time.Now())
+		b.labTick(time.Now())
 		b.mu.Unlock()
 	})
 

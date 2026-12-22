@@ -45,6 +45,9 @@ type Game struct {
 	LongShell   float64           `json:"longShell"`   // longest fake shell session, seconds
 	SecondHosts int               `json:"secondHosts"` // attackers who got onto the second fake server
 	Lockouts    int               `json:"lockouts"`    // attackers who closed the fake firewall to the others
+	LabStrains  int               `json:"labStrains"`  // strains named in the lab
+	LabIPs      int               `json:"labIps"`      // most addresses one strain came from
+	LabTraps    int               `json:"labTraps"`    // most traps one strain was caught on
 	Unlocked    map[string]string `json:"unlocked"`    // achievement id -> date
 
 	TodayDay string         `json:"todayDay"`
@@ -195,6 +198,10 @@ var achievements = []achDef{
 	{"eternal_sleep", "Eternal sleep", "A bot stuck in the tarpit for 72 hours", 1, func(g *Game) float64 { return flag(g.MaxTrap >= 72*3600) }, true},
 	{"sisyphus", "Sisyphus", "One fake shell session lasted an hour", 1, func(g *Game) float64 { return flag(g.LongShell >= 3600) }, true},
 	{"bestiary_master", "Bestiary master", "20 species in the bestiary", 20, func(g *Game) float64 { return float64(g.speciesFound) }, true},
+	{"lab_first", "Name it", "Named your first strain in the lab", 1, func(g *Game) float64 { return float64(g.LabStrains) }, false},
+	{"lab_ten", "Taxonomist", "10 strains in the lab's catalog", 10, func(g *Game) float64 { return float64(g.LabStrains) }, false},
+	{"lab_ten_ips", "Pattern", "A strain you named came from 10 addresses", 10, func(g *Game) float64 { return float64(g.LabIPs) }, false},
+	{"lab_two_traps", "Cross-contamination", "A strain you named turned up on two traps", 2, func(g *Game) float64 { return float64(g.LabTraps) }, false},
 }
 
 // ---------- weekly challenges ----------
