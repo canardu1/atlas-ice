@@ -56,6 +56,23 @@ func (b *brain) labBackfill(shellLog, luresLog string) {
 		trap, ip, text string
 	}
 	var all []seen
+	labEachLog(shellLog, luresLog, func(at time.Time, trap, ip, text string) { all = append(all, seen{at, trap, ip, text}) })
+	sort.SliceStable(all, func(i, j int) bool { return all[i].at.Before(all[j].at) })
+	for i, e := range all {
+		if i%50 == 0 {
+			b.labTick(e.at)
+		}
+		b.labSee(e.at, e.trap, e.ip, e.text)
+	}
+	b.labTick(time.Now().Add(labQuiet))
+	b.labDirty = true
+	_ = os.MkdirAll(b.cfg.DataDir, 0o750)
+	b.labSave()
+	log.Printf("lab: %d finds from %d logged commands", len(b.lab.Finds), len(all))
+}
+
+// labEachLog hands over everything attackers typed that is still in the logs.
+func labEachLog(shellLog, luresLog string, see func(at time.Time, trap, ip, text string)) {
 	room := int64(labReadMax)
 	each := func(path string, line func([]byte)) {
 		if path == "" {
@@ -77,7 +94,7 @@ func (b *brain) labBackfill(shellLog, luresLog string) {
 			return
 		}
 		if at, err := time.Parse(time.RFC3339, j.Event.DateTime); err == nil {
-			all = append(all, seen{at, strings.ToLower(j.Event.Protocol), clean(j.Event.SourceIp), j.Event.Command})
+			see(at, strings.ToLower(j.Event.Protocol), clean(j.Event.SourceIp), j.Event.Command)
 		}
 	})
 	each(luresLog, func(l []byte) {
@@ -86,21 +103,9 @@ func (b *brain) labBackfill(shellLog, luresLog string) {
 			return
 		}
 		if at, err := time.Parse(time.RFC3339, e.T); err == nil {
-			all = append(all, seen{at, e.Trap, clean(e.IP), labLure(e.Trap, e.Action, e.Detail)})
+			see(at, e.Trap, clean(e.IP), labLure(e.Trap, e.Action, e.Detail))
 		}
 	})
-	sort.SliceStable(all, func(i, j int) bool { return all[i].at.Before(all[j].at) })
-	for i, e := range all {
-		if i%50 == 0 {
-			b.labTick(e.at)
-		}
-		b.labSee(e.at, e.trap, e.ip, e.text)
-	}
-	b.labTick(time.Now().Add(labQuiet))
-	b.labDirty = true
-	_ = os.MkdirAll(b.cfg.DataDir, 0o750)
-	b.labSave()
-	log.Printf("lab: %d finds from %d logged commands", len(b.lab.Finds), len(all))
 }
 
 // labReadLog hands every line of a log, compressed or not, to line, and returns
