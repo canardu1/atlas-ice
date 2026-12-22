@@ -7,7 +7,7 @@ description: "ATLAS ICE static shell"
 serverVersion: "OpenSSH_8.9p1 Ubuntu-3ubuntu0.10"
 serverName: "backup-office"
 passwordRegex: "^(root|admin|123456|12345678|password|qwerty|1234|test|ubuntu|toor|admin123|backup)$"
-deadlineTimeoutSeconds: 900
+deadlineTimeoutSeconds: 3600
 commands:
   - regex: "^uname( -a)?$"
     handler: "Linux backup-office 5.15.0-91-generic #101-Ubuntu SMP x86_64 x86_64 x86_64 GNU/Linux"

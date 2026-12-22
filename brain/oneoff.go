@@ -13,8 +13,8 @@ import (
 // connection logged in, or since the command before it on the same connection.
 
 const (
-	connMax = 5000      // connections remembered at once
-	connOld = time.Hour // longer than any fake-shell connection may last
+	connMax = 5000          // connections remembered at once
+	connOld = 2 * time.Hour // longer than any fake-shell connection may last
 )
 
 // connSeen remembers when a connection logged in or finished a command, and says
