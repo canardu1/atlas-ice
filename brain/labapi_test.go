@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -27,12 +28,12 @@ func labAPIBrain(t *testing.T) (*brain, http.Handler) {
 
 func TestLabAPI(t *testing.T) {
 	b, h := labAPIBrain(t)
-	for _, p := range []string{"/api/lab", "/api/lab/verdict", "/api/lab/strain", "/api/lab/decode"} {
+	for _, p := range []string{"/api/lab", "/api/lab/verdict", "/api/lab/strain", "/api/lab/decode", "/api/lab/pair", "/api/lab/trace", "/api/lab/group"} {
 		if w := do(h, "GET", p, ""); w.Code != 401 {
 			t.Errorf("%s without a password: %d", p, w.Code)
 		}
 	}
-	for _, p := range []string{"/public/lab", "/public/lab.html", "/public/api/lab", "/public/api/lab/decode"} {
+	for _, p := range []string{"/public/lab", "/public/lab.html", "/public/api/lab", "/public/api/lab/decode", "/public/api/lab/trace", "/public/api/lab/pair", "/public/api/lab/group"} {
 		if w := do(h, "GET", p, ""); w.Code != 404 {
 			t.Errorf("%s: %d", p, w.Code)
 		}
@@ -117,5 +118,43 @@ func TestLabComparesOnce(t *testing.T) {
 	}
 	if d := b.labCompare(f, st); len(d) != 1 || d[0].Op != "same" {
 		t.Fatalf("the strain has a new form, the comparison is old: %v", d)
+	}
+}
+
+func TestLabTraceAPI(t *testing.T) {
+	b := labBoard(t, 100, 0, "", "curl c4d91a zz9999", "wget c4d91a", "tftp q")
+	b.cfg.DashUser, b.cfg.DashPass, b.cfg.Public = "admin", "pw", true
+	h := b.routes()
+	for _, p := range []string{"pair", "trace", "group", "decode"} {
+		if w := labPost(h, "/api/lab/"+p, `{}`, false); w.Code != 405 {
+			t.Errorf("%s without the header: %d", p, w.Code)
+		}
+	}
+	w := labPost(h, "/api/lab/pair", `{"a":"a","b":"b"}`, true)
+	if s := w.Body.String(); w.Code != 200 || !strings.Contains(s, `{"t":"c4d91a","frag":true}`) || strings.Contains(s, "others") || strings.Contains(s, "common") || strings.Contains(s, "198.51.100") {
+		t.Errorf("a pair gives no hint: %d %s", w.Code, s)
+	}
+	for body, code := range map[string]int{`{"a":"a","b":"a","frag":"c4d91a"}`: 400, `{"a":"a","b":"gone","frag":"c4d91a"}`: 409, `{"a":"a","b":"b","frag":"zz9999"}`: 200} {
+		if w := labPost(h, "/api/lab/trace", body, true); w.Code != code {
+			t.Errorf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	if w := labPost(h, "/api/lab/pair", `{"a":"a","b":"gone"}`, true); w.Code != 409 {
+		t.Errorf("a closed piece: %d", w.Code)
+	}
+	if w := labPost(h, "/api/lab/trace", `{"a":"a","b":"b","frag":"c4d91a"}`, true); w.Body.String() != `{"kind":"holds","others":0,"checked":100,"xp":10}` {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if w := labPost(h, "/api/lab/group", `{"id":"a","name":"Night Kiln"}`, true); w.Code != 200 {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if s := do(h, "GET", "/api/lab", basicPW).Body.String(); !strings.Contains(s, `"frag":"c4d91a"`) || !strings.Contains(s, `"ties":[]`) || !strings.Contains(s, "Night Kiln") || strings.Contains(s, "tries") {
+		t.Errorf("%s", s)
+	}
+	if raw, _ := os.ReadFile(b.labFile()); !strings.Contains(string(raw), "Night Kiln") {
+		t.Error("not saved at once")
+	}
+	if s := do(h, "GET", "/public/api/state", "").Body.String(); strings.Contains(s, "Night Kiln") || strings.Contains(s, "c4d91a") {
+		t.Error("the public page tells of a link")
 	}
 }

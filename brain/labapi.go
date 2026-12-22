@@ -39,7 +39,11 @@ func (b *brain) labView() map[string]any {
 	for _, st := range b.lab.Strains {
 		strains = append(strains, labCard(st))
 	}
-	return map[string]any{"finds": finds, "strains": strains, "techs": labTechs, "xp": b.lab.XP,
+	links := b.lab.Links
+	if links == nil {
+		links = []labLink{}
+	}
+	return map[string]any{"links": links, "ties": b.labTies(), "groups": b.labGroups(), "finds": finds, "strains": strains, "techs": labTechs, "xp": b.lab.XP,
 		"dropped": b.lab.Dropped[time.Now().UTC().Format("2006-01-02")], "broken": b.labBroken}
 }
 
@@ -69,11 +73,13 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 	}
 	type body struct {
 		ID, Verdict, Name, Note, Source string
+		A, B, Frag                      string
 		Tags, Chain                     []string
 		Step                            int
 		Preview                         bool
 	}
-	post := func(do func(q body) (any, error)) http.HandlerFunc {
+	// do is called without b.mu
+	postFree := func(do func(q body) (any, error)) http.HandlerFunc {
 		return auth(func(w http.ResponseWriter, r *http.Request) {
 			// a custom header: a page on another site cannot send it without a CORS preflight we never answer
 			if r.Method != http.MethodPost || r.Header.Get("X-Atlas") != "1" {
@@ -86,10 +92,8 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 				fail(w, http.StatusBadRequest, "that is too long, or not readable")
 				return
 			}
-			b.mu.Lock()
 			out, err := do(q)
 			j, _ := json.Marshal(out)
-			b.mu.Unlock()
 			switch {
 			case errors.Is(err, errLabGone):
 				fail(w, http.StatusConflict, err.Error())
@@ -101,6 +105,15 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 				b.labSave() // the operator's own work: not left waiting for the next save
 				b.mu.Unlock()
 			}
+		})
+	}
+	post := func(do func(q body) (any, error)) http.HandlerFunc {
+		return postFree(func(q body) (any, error) {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			out, err := do(q)
+			j, _ := json.Marshal(out) // while nothing can change it
+			return json.RawMessage(j), err
 		})
 	}
 	mux.HandleFunc("/api/lab", auth(func(w http.ResponseWriter, r *http.Request) {
@@ -119,6 +132,17 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 			out["strain"] = labCard(st)
 		}
 		return out, nil
+	}))
+	mux.HandleFunc("/api/lab/pair", post(func(q body) (any, error) {
+		p, o := b.labPieceOf(q.A), b.labPieceOf(q.B)
+		if p == nil || o == nil {
+			return nil, errLabGone
+		}
+		return map[string]any{"sides": []*labPiece{p, o}}, nil
+	}))
+	mux.HandleFunc("/api/lab/trace", postFree(func(q body) (any, error) { return b.labTrace(q.A, q.B, q.Frag) }))
+	mux.HandleFunc("/api/lab/group", post(func(q body) (any, error) {
+		return map[string]bool{"ok": true}, b.labNameGroup(q.ID, q.Name)
 	}))
 	mux.HandleFunc("/api/lab/decode", post(func(q body) (any, error) {
 		return b.labDecode(q.ID, q.Step, q.Chain, q.Preview)
