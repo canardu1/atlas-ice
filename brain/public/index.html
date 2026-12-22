@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
-/* tokens: the same block in index.html and charts.html (tokens_test.go checks it) */
+/* tokens: the same block in index.html, charts.html and lab.html (tokens_test.go checks it) */
 :root{color-scheme:dark;
   --bg:#07060b;--panel:#100d18;--tile:#0b0912;--well:#030207;--track:#1c1728;
   --line:#2a2140;--line-control:#6f6496;--ink:#e9f6ff;--dim:#8a93a8;--code:#9fb3c8;
@@ -107,6 +107,7 @@ button[aria-pressed=true],button[aria-selected=true]{border-color:var(--accent);
 ╚═╝ ╚═╝    ╚═╝ ╚═════╝╚══════╝</span></pre><span class="ver" id="ver" hidden title="ATLAS//ICE version running on this server"></span></div>
   <div class="me">
     <a class="navlink" href="charts">Signal deck</a>
+    <a class="navlink" id="labLink" href="lab" hidden>Lab</a>
     <button type="button" class="set" id="setBtn" hidden aria-haspopup="dialog">Settings</button>
     <div class="status"><i class="dot"></i><span id="stat">Connecting to node…</span></div>
     <div class="streak" id="streak" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg><span></span></div>
@@ -2077,7 +2078,7 @@ const live=st=>{
     $('note').textContent='A real server, live. Every attack shown here hit a trap.'}
   B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];DEC=st.decoys||null;ARMED=Array.isArray(st.armed)?st.armed:null;FAM=st.families||null;LIVE=true;drawBestiary();drawWall();drawBosses();drawDecoys();drawFamilies();drawReports();
   if(!PUBLIC&&st.version){$('ver').textContent=st.version;$('ver').hidden=false} // not on the public page: no need to tell visitors
-  if(!PUBLIC){$('logLink').hidden=false;$('setBtn').hidden=false;if(location.hash==='#log')openLog()}
+  if(!PUBLIC){$('logLink').hidden=false;$('labLink').hidden=false;$('setBtn').hidden=false;if(location.hash==='#log')openLog()}
   LIVES=st.live||[];if(!S.replay||!S.replay.length){replay=[];play()}setReplay(S.replay,S.replayIp,st.replayInfo);onLive(LIVES);
   const es=new EventSource('api/events');
   es.addEventListener('ev',m=>{const d=JSON.parse(m.data);Object.assign(S,{now:d.now,seconds:d.seconds,bans:d.bans,ai:d.ai,community:d.community});onEvent(d.ev,true);logLive(d.ev)});

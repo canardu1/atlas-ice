@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -33,7 +34,7 @@ func (b *brain) labView() map[string]any {
 	for _, st := range b.lab.Strains {
 		strains = append(strains, labCard(st))
 	}
-	return map[string]any{"finds": finds, "strains": strains, "techs": labTechs,
+	return map[string]any{"finds": finds, "strains": strains, "techs": labTechs, "xp": b.lab.XP,
 		"dropped": b.lab.Dropped[time.Now().UTC().Format("2006-01-02")], "broken": b.labBroken}
 }
 
@@ -81,7 +82,7 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 			case errors.Is(err, errLabGone):
 				fail(w, http.StatusConflict, err.Error())
 			case err != nil:
-				fail(w, http.StatusBadRequest, err.Error())
+				fail(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), errLabInput.Error()+": "))
 			default:
 				say(w, http.StatusOK, j)
 				b.mu.Lock()

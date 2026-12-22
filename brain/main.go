@@ -34,6 +34,9 @@ var indexHTML []byte
 //go:embed public/charts.html
 var chartsHTML []byte
 
+//go:embed public/lab.html
+var labHTML []byte
+
 var version = "dev"
 
 // ---------- config ----------
@@ -1162,7 +1165,7 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/public/api/state", publicOn(state(true)))
 	mux.HandleFunc("/public/api/events", publicOn(b.stream(true)))
 	pubIndex, pubCharts := servePage(indexHTML, true), servePage(chartsHTML, true)
-	privIndex, privCharts := servePage(indexHTML, false), servePage(chartsHTML, false)
+	privIndex, privCharts, privLab := servePage(indexHTML, false), servePage(chartsHTML, false), servePage(labHTML, false)
 	mux.HandleFunc("/public/", publicOn(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/public/charts" || r.URL.Path == "/public/charts.html" {
 			pubCharts(w, r)
@@ -1177,6 +1180,10 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/", auth(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/charts" || r.URL.Path == "/charts.html" {
 			privCharts(w, r)
+			return
+		}
+		if r.URL.Path == "/lab" || r.URL.Path == "/lab.html" {
+			privLab(w, r)
 			return
 		}
 		if r.URL.Path != "/" && r.URL.Path != "/index.html" {

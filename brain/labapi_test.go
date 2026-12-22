@@ -54,6 +54,9 @@ func TestLabAPI(t *testing.T) {
 			t.Errorf("%.40s: %d", body, w.Code)
 		}
 	}
+	if w := labPost(h, "/api/lab/verdict", strings.Replace(ok, "Tin Oracle", "", 1), true); w.Body.String() != `{"error":"give it a name"}` {
+		t.Errorf("what is missing, in plain words: %s", w.Body)
+	}
 	w = labPost(h, "/api/lab/verdict", ok, true)
 	var got struct {
 		Strain labStrain

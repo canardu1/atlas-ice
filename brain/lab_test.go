@@ -39,6 +39,9 @@ func TestLabQueueGroupsAVisit(t *testing.T) {
 	if f.Kind != "new" || f.Trap != "ssh" || f.Others != 1 || len(f.Steps) != 5 || f.Steps[4] != "crontab -r" || f.ID == "" || f.Why == "" {
 		t.Fatalf("%+v", f)
 	}
+	if !strings.HasPrefix(f.Title, "wget ") {
+		t.Errorf("the title is the step that does something, not %q", f.Title)
+	}
 }
 
 func TestLabQueueSkipsTheKnown(t *testing.T) {

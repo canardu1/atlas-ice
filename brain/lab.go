@@ -38,7 +38,7 @@ type labFind struct {
 	Trap   string   `json:"trap"`
 	IP     string   `json:"ip"`
 	T      string   `json:"t"`
-	Title  string   `json:"title"` // the first line never seen
+	Title  string   `json:"title"` // the first step of the first new command that does something
 	Why    string   `json:"why"`
 	Near   string   `json:"near,omitempty"` // the strain a variant is close to
 	Steps  []string `json:"steps"`          // passwords masked
@@ -78,6 +78,7 @@ type labState struct {
 	Known   map[string][]string `json:"known"`   // trap -> shapes seen there, oldest first
 	Dropped map[string]int      `json:"dropped"` // day -> finds over the limits
 	Days    map[string]*labDay  `json:"days"`
+	XP      int                 `json:"xp"`
 }
 
 func (l *labState) init() {
@@ -310,7 +311,8 @@ func (b *brain) labClose(key string) {
 	for i, c := range v.cmds {
 		steps := labMask(labSteps(c))
 		if f.Title == "" && slices.Contains(fresh, v.shapes[i]) && len(steps) > 0 {
-			f.Title = cut(steps[0], 80)
+			n := max(0, slices.IndexFunc(steps, func(s string) bool { return labActs(v.trap, labNorm(s)) }))
+			f.Title = cut(steps[n], 80)
 		}
 		f.Steps = append(f.Steps, steps...)
 	}

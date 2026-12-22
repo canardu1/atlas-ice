@@ -105,6 +105,7 @@ func (b *brain) labSighting(st *labStrain, trap, ip string, at time.Time) {
 	if st.XPDay < day {
 		st.XPDay, xp = day, labSightingXP
 		b.labToast(st.Name+" is back", "Caught again on "+trap+", "+plural(st.IPCount, "address", "addresses")+" so far", xp)
+		b.lab.XP += xp
 		b.addXP("lab", xp)
 	}
 	b.labScore()
@@ -221,6 +222,7 @@ func (b *brain) labVerdict(id, verdict string, tags []string, name, note, source
 		rules[i] = labRule(s)
 	}
 	if st != nil {
+		b.lab.XP += labStudyXP
 		b.addXP("lab", labStudyXP)
 		b.labScore()
 	}
