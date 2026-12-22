@@ -29,6 +29,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 var version = "dev"
@@ -910,6 +912,40 @@ func redisUnknown(args []string) string {
 	return "-ERR " + msg + "\r\n"
 }
 
+var (
+	reProtoLine = regexp.MustCompile(`^(HTTP|RTSP|SIP)/\d`)
+	reHeader    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*:`)
+)
+
+// redisProbe names the protocol an inline line speaks when it is not Redis: a
+// scanner fingerprinting the port (nmap -sV) sends HTTP, RTSP, SIP, TLS, RDP…
+// to every service. "" is a line that could be a command, known or not.
+func redisProbe(args []string) string {
+	cmd := strings.ToUpper(args[0])
+	if len(args) == 3 && (cmd == "GET" || !redisKnown[cmd] && !redisWrite[cmd]) {
+		if m := reProtoLine.FindStringSubmatch(args[2]); m != nil {
+			return m[1] + ": " + strings.Join(args, " ")
+		}
+	}
+	if redisKnown[cmd] || redisWrite[cmd] {
+		return ""
+	}
+	line := strings.Join(args, " ")
+	switch {
+	case strings.Contains(line, "mstshash="):
+		return "RDP"
+	case !utf8.ValidString(line) || strings.ContainsFunc(line, unicode.IsControl):
+		return "binary"
+	case strings.HasPrefix(line, "<"):
+		return "XML"
+	case reHeader.MatchString(args[0]):
+		return "header: " + line
+	case cmd == "HELP" && len(args) == 1:
+		return "HELP"
+	}
+	return ""
+}
+
 func bulk(s string) string { return fmt.Sprintf("$%d\r\n%s\r\n", len(s), s) }
 
 func redisConn(c net.Conn) {
@@ -922,8 +958,11 @@ func redisConn(c net.Conn) {
 	conf := map[string]string{"dir": "/var/lib/redis", "dbfilename": "dump.rdb", "requirepass": "", "protected-mode": "no",
 		"bind": "", "port": "6379", "save": "3600 1 300 100 60 10000", "appendonly": "no", "maxmemory": "0", "daemonize": "no"}
 	L.put("redis", ip, "connect", "")
+	probed := false // one probe event per connection; the rest of its text is not commands
 	for i := 0; i < 300; i++ {
 		c.SetDeadline(time.Now().Add(5 * time.Minute))
+		first, _ := br.Peek(1)
+		inline := len(first) == 1 && first[0] != '*'
 		args, err := readRESP(br)
 		if err != nil {
 			return
@@ -934,6 +973,12 @@ func redisConn(c net.Conn) {
 		cmd := strings.ToUpper(args[0])
 		line := strings.Join(args, " ")
 		reply := "+OK\r\n"
+		if inline && !probed {
+			if kind := redisProbe(args); kind != "" {
+				probed = true
+				L.put("redis", ip, "probe", kind)
+			}
+		}
 		switch cmd {
 		case "PING":
 			reply = "+PONG\r\n"
@@ -1039,7 +1084,7 @@ func redisConn(c net.Conn) {
 		default:
 			if redisWrite[cmd] {
 				L.put("redis", ip, "write", line)
-			} else {
+			} else if redisKnown[cmd] || !inline || !probed {
 				L.put("redis", ip, "cmd", line)
 			}
 			if !redisKnown[cmd] {

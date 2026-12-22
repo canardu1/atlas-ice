@@ -126,6 +126,7 @@ func TestLureReadsDoNotBan(t *testing.T) {
 		{"es", "query", "GET /customers/_search"},
 		{"redis", "connect", ""},
 		{"redis", "cmd", "KEYS *"},
+		{"redis", "probe", "HTTP: OPTIONS / HTTP/1.0"},
 		{"weblogic", "probe", "/console"},
 		{"pulsar", "probe", "/admin"},
 		{"pulsar", "list", "clusters "},

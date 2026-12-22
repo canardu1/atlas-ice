@@ -224,6 +224,11 @@ func (b *brain) onLure(line string) {
 		b.lureBan(e.Trap, ip, "ransom note")
 	case "redis/connect":
 		b.event(2, ip, "found the open Redis")
+	case "redis/probe": // a scanner's HTTP, TLS, RDP… line, not a command: reconnaissance
+		if !p.Tags["recon"] { // a scan is dozens of connections: say it once
+			b.event(2, ip, "fingerprinted the open Redis ("+cut(d, 40)+")")
+		}
+		p.Tags["recon"] = true
 	case "redis/config":
 		p.Tags["squatter"] = true
 		p.Sample = addUnique(p.Sample, "CONFIG SET "+cut(d, 90), 6)
