@@ -314,7 +314,7 @@ func newBrain(cfg config) *brain {
 	readJSON(filepath.Join(cfg.DataDir, "geo.json"), &b.geo)
 	b.tlLoad()
 	b.weekLoad()
-	b.lab.init()
+	b.labLoad()
 	if b.S.Countries == nil {
 		b.S.Countries = map[string]*Country{}
 	}
@@ -346,6 +346,7 @@ func (b *brain) save() {
 	writeJSON(filepath.Join(b.cfg.DataDir, "geo.json"), b.geo)
 	b.tlSave()
 	b.weekSave()
+	b.labSave()
 }
 
 func (b *brain) nowOpen() int {
@@ -1249,6 +1250,8 @@ func main() {
 
 	b.refreshAllow()
 	every(5*time.Minute, b.refreshAllow)
+
+	b.labBackfill(cfg.BeelzebubLog, cfg.LuresLog)
 
 	tTarpit := newTailer(b.newestTarpitLog, b.onTarpit)
 	tShell := newTailer(func() string { return cfg.BeelzebubLog }, b.onShell)
