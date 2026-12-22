@@ -70,7 +70,12 @@ var reXMLRPC = regexp.MustCompile(`(?s)<string>([^<]{0,64})</string>.*?<string>(
 // slow answers hold a connection open: cap how many at once
 var slots = make(chan struct{}, 500)
 
-var reRansom = regexp.MustCompile(`(?i)bitcoin|\bbtc\b|ransom|recover your|backup.*(?:deleted|removed)|send .*0\.\d+|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[a-z0-9]{20,60}|monero|xmr|tox id|@protonmail|@onionmail`)
+// The wallet addresses must stand alone: base64 text holds runs shaped like one.
+var reRansom = regexp.MustCompile(`(?i)bitcoin|\bbtc\b|ransom|recover your|backup.*(?:deleted|removed)|send .*0\.\d+|monero|\bxmr\b|tox id|@protonmail|@onionmail` +
+	`|(?-i:(?:^|[^A-Za-z0-9+/]|\\[nrt])(?:[13][a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[a-z0-9]{20,60})(?:$|[^A-Za-z0-9+/=]))`)
+
+// rePlanted is a cron line or an SSH key: what the Redis file-write trick plants.
+var rePlanted = regexp.MustCompile(`(?m)^\s*(?:[\d*/,-]+[ \t]+){5}\S|\b(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp\d+) AAAA`)
 
 func main() {
 	logPath := flag.String("log", env("LURES_LOG", "/var/log/atlas-ice/lures/lures.log"), "log file")
@@ -1004,7 +1009,9 @@ func redisConn(c net.Conn) {
 				if len(store) < 100 {
 					store[args[1]] = args[2]
 				}
-				if reRansom.MatchString(args[2]) {
+				if rePlanted.MatchString(args[2]) { // first: its text can look like a note's
+					L.put("redis", ip, "payload", args[2])
+				} else if reRansom.MatchString(args[2]) {
 					L.put("redis", ip, "ransom", args[2])
 				} else if strings.Contains(args[2], "* * *") || strings.Contains(args[2], "ssh-rsa") {
 					L.put("redis", ip, "payload", args[2])
