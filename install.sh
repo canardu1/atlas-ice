@@ -407,6 +407,8 @@ AIY="$ETC/beelzebub/ssh-ai.yaml"
 for y in "$AIY" "$ETC/beelzebub/ssh-static.yaml"; do
   sed -i '/# BEGIN ATLAS-ICE RECON/,/# END ATLAS-ICE RECON/d' "$y"
   sed -i "/^commands:/r $SRC/config/beelzebub/ssh-recon.yaml" "$y"
+  # before v1.23.0 a shell connection was cut after 15 minutes, whatever it was doing
+  sed -i -E 's/^(deadlineTimeoutSeconds:) 900$/\1 3600/' "$y"
 done
 if [ "$AI_PROVIDER" != none ]; then
   BZ_PROVIDER=openai; [ "$AI_PROVIDER" = ollama ] && BZ_PROVIDER=ollama
