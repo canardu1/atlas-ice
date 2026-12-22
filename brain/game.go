@@ -48,6 +48,8 @@ type Game struct {
 	LabStrains  int               `json:"labStrains"`  // strains named in the lab
 	LabIPs      int               `json:"labIps"`      // most addresses one strain came from
 	LabTraps    int               `json:"labTraps"`    // most traps one strain was caught on
+	LabLinks    int               `json:"labLinks"`    // links standing at once on the trace board
+	LabCross    int               `json:"labCross"`    // 1 once a link joined two traps
 	Unlocked    map[string]string `json:"unlocked"`    // achievement id -> date
 
 	TodayDay string         `json:"todayDay"`
@@ -202,6 +204,8 @@ var achievements = []achDef{
 	{"lab_ten", "Taxonomist", "10 strains in the lab's catalog", 10, func(g *Game) float64 { return float64(g.LabStrains) }, false},
 	{"lab_ten_ips", "Pattern", "A strain you named came from 10 addresses", 10, func(g *Game) float64 { return float64(g.LabIPs) }, false},
 	{"lab_two_traps", "Cross-contamination", "A strain you named turned up on two traps", 2, func(g *Game) float64 { return float64(g.LabTraps) }, false},
+	{"lab_first_link", "Red string", "Linked two attacks by the fragment they share", 1, func(g *Game) float64 { return float64(g.LabLinks) }, false},
+	{"lab_cross_link", "Same hands?", "Linked two attacks on different traps", 1, func(g *Game) float64 { return float64(g.LabCross) }, false},
 }
 
 // ---------- weekly challenges ----------

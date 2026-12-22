@@ -225,6 +225,9 @@ func (b *brain) labVerdict(id, verdict string, tags []string, name, note, source
 		b.lab.XP += labStudyXP
 		b.addXP("lab", labStudyXP)
 		b.labScore()
+		b.labMoved(f.ID, st.ID)
+	} else {
+		b.labMoved(f.ID, "")
 	}
 	b.labChanged()
 	return st, rules, nil
