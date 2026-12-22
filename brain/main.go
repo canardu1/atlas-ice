@@ -1138,6 +1138,7 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/api/decoy", auth(b.decoyAPI))
 	b.intelRoutes(mux, auth)
 	b.weeklyRoutes(mux, auth)
+	b.labRoutes(mux, auth)
 	mux.HandleFunc("/api/events", auth(b.stream(false)))
 	publicOn := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {

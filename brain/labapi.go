@@ -1,0 +1,113 @@
+package main
+
+// The lab's private API: the page (public/lab.html) reads and answers here.
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"time"
+)
+
+const labBodyMax = 16 << 10
+
+// labView is what the page shows. The shapes stay out, and so does what the
+// built-in rules think: that comes only with the answer to a verdict.
+func (b *brain) labView() map[string]any {
+	type find struct {
+		*labFind
+		Shapes   any       `json:"shapes,omitempty"` // hides the field of labFind
+		NearName string    `json:"nearName,omitempty"`
+		Diff     []labLine `json:"diff,omitempty"`
+	}
+	finds := []find{}
+	for _, f := range b.lab.Finds {
+		v := find{labFind: f}
+		if st := b.labStrainByID(f.Near); st != nil {
+			v.NearName, v.Diff = st.Name, labDiff(st.Steps, f.Steps)
+		}
+		finds = append(finds, v)
+	}
+	strains := []any{}
+	for _, st := range b.lab.Strains {
+		strains = append(strains, labCard(st))
+	}
+	return map[string]any{"finds": finds, "strains": strains, "techs": labTechs,
+		"dropped": b.lab.Dropped[time.Now().UTC().Format("2006-01-02")], "broken": b.labBroken}
+}
+
+func labCard(st *labStrain) any {
+	return struct {
+		*labStrain
+		Shapes any `json:"shapes,omitempty"`
+		XPDay  any `json:"xpDay,omitempty"`
+	}{labStrain: st}
+}
+
+func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
+	say := func(w http.ResponseWriter, code int, j []byte) {
+		w.Header().Set("content-type", "application/json")
+		w.Header().Set("cache-control", "no-store")
+		w.WriteHeader(code)
+		w.Write(j)
+	}
+	fail := func(w http.ResponseWriter, code int, why string) {
+		j, _ := json.Marshal(map[string]string{"error": why})
+		say(w, code, j)
+	}
+	type body struct {
+		ID, Verdict, Name, Note, Source string
+		Tags                            []string
+	}
+	post := func(do func(q body) (any, error)) http.HandlerFunc {
+		return auth(func(w http.ResponseWriter, r *http.Request) {
+			// a custom header: a page on another site cannot send it without a CORS preflight we never answer
+			if r.Method != http.MethodPost || r.Header.Get("X-Atlas") != "1" {
+				fail(w, http.StatusMethodNotAllowed, "use POST from the dashboard")
+				return
+			}
+			raw, _ := io.ReadAll(io.LimitReader(r.Body, labBodyMax+1))
+			var q body
+			if len(raw) > labBodyMax || json.Unmarshal(raw, &q) != nil {
+				fail(w, http.StatusBadRequest, "that is too long, or not readable")
+				return
+			}
+			b.mu.Lock()
+			out, err := do(q)
+			j, _ := json.Marshal(out)
+			b.mu.Unlock()
+			switch {
+			case errors.Is(err, errLabGone):
+				fail(w, http.StatusConflict, err.Error())
+			case err != nil:
+				fail(w, http.StatusBadRequest, err.Error())
+			default:
+				say(w, http.StatusOK, j)
+				b.mu.Lock()
+				b.labSave() // the operator's own work: not left waiting for the next save
+				b.mu.Unlock()
+			}
+		})
+	}
+	mux.HandleFunc("/api/lab", auth(func(w http.ResponseWriter, r *http.Request) {
+		b.mu.Lock()
+		j, _ := json.Marshal(b.labView())
+		b.mu.Unlock()
+		say(w, http.StatusOK, j)
+	}))
+	mux.HandleFunc("/api/lab/verdict", post(func(q body) (any, error) {
+		st, rules, err := b.labVerdict(q.ID, q.Verdict, q.Tags, q.Name, q.Note, q.Source)
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]any{"rules": rules}
+		if st != nil {
+			out["strain"] = labCard(st)
+		}
+		return out, nil
+	}))
+	mux.HandleFunc("/api/lab/strain", post(func(q body) (any, error) {
+		return map[string]bool{"ok": true}, b.labEdit(q.ID, q.Name, q.Note, q.Source)
+	}))
+}
