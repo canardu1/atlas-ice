@@ -100,3 +100,22 @@ func TestLabAPIDiff(t *testing.T) {
 		t.Fatalf("%q", ops)
 	}
 }
+
+// Comparing 200 long variants takes over a second with the lock held: once is enough.
+func TestLabComparesOnce(t *testing.T) {
+	b, st := labStudied(t)
+	f := &labFind{ID: "x", Kind: "variant", Near: st.ID, Trap: "ssh", IP: "198.51.100.8", T: "2026-12-22T10:00:00Z", Steps: []string{"cd /tmp"}, Shapes: []string{"cd /tmp"}}
+	b.lab.Finds = []*labFind{f}
+	first := b.labCompare(f, st)
+	if again := b.labCompare(f, st); len(first) != 4 || &again[0] != &first[0] {
+		t.Fatal("the same comparison was made twice")
+	}
+	other := &labFind{ID: "y", Kind: "variant", Near: st.ID, Trap: "ssh", IP: "198.51.100.9", T: "2026-12-22T10:00:00Z", Steps: []string{"cd /tmp"}, Shapes: []string{"cd /tmp"}}
+	b.lab.Finds = append(b.lab.Finds, other)
+	if _, _, err := b.labVerdict("y", "variant", []string{"other"}, "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if d := b.labCompare(f, st); len(d) != 1 || d[0].Op != "same" {
+		t.Fatalf("the strain has a new form, the comparison is old: %v", d)
+	}
+}

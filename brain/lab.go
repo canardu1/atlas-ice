@@ -45,6 +45,9 @@ type labFind struct {
 	Others int      `json:"others"`         // commands left out: they only look around
 	Cut    bool     `json:"cut,omitempty"`  // part of the text was dropped
 	Shapes []string `json:"shapes"`
+
+	diff   []labLine // with the strain it is close to, as it was
+	diffOf string    // strain and form the diff was made with
 }
 
 // labStrain is a tool or script the operator named.
@@ -327,7 +330,7 @@ func (b *brain) labClose(key string) {
 	case near != nil:
 		f.Kind, f.Near = "variant", near.ID
 		n := 0
-		for _, l := range labDiff(near.Steps, f.Steps) {
+		for _, l := range b.labCompare(f, near) {
 			if l.Op != "same" {
 				n++
 			}
@@ -430,6 +433,15 @@ func labDiff(old, now []string) []labLine {
 		}
 	}
 	return out
+}
+
+// labCompare is the diff of a variant with its strain, made again only when the
+// strain got a new form: with many long finds waiting it is slow.
+func (b *brain) labCompare(f *labFind, st *labStrain) []labLine {
+	if of := fmt.Sprintf("%s/%d", st.ID, st.Variants); f.diffOf != of {
+		f.diff, f.diffOf = labDiff(st.Steps, f.Steps), of
+	}
+	return f.diff
 }
 
 // labChanged marks the lab for saving and tells the open dashboards. Never the

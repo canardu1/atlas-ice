@@ -24,6 +24,7 @@ var (
 	reLabLookup = regexp.MustCompile(`(?i)\b(?:curl|wget)\b[^|;&]*\b(?:ipinfo\.io|ifconfig\.(?:me|co)|icanhazip\.com|api\.ipify\.org|ip-api\.com|checkip\.amazonaws\.com)\S*`)
 	reLabActs   = regexp.MustCompile(`(?i)\b(?:wget|curl|tftp|ftpget|lwp-download)\b|\bchmod\b|crontab|/cron|authorized_keys|\bchpasswd\b|\|\s*passwd\b|\bpasswd\s*<<|\buseradd\b|\badduser\b|\busermod\b|\bpkill\b|\bkillall\b|\bkill -|\bperl\b|\bpython[\d.]*\b|\bnohup\b|\bslaveof\b|\|\s*(?:ba|da)?sh\b|\bchroot\b|\bnsenter\b|\bscp -\w*t|\brm -\w*[rf]|\bbase\S* -d|\biptables\b|\bsystemctl\b|\brc\.local\b|@(?:hourly|daily|reboot)|\bHISTFILE\b|\bhistory -c`)
 	reLabAction = regexp.MustCompile(`^(?:ransom|module|delete|exploit|upload|heist)\b`)
+	reLabCloser = regexp.MustCompile(`^(?:done|fi|esac|\}|\))$`)
 	reLabEscape = regexp.MustCompile(`^docker create .*\((?:.*)(?:mounts|privileged|host pid)`)
 )
 
@@ -124,7 +125,12 @@ func labSteps(cmd string) []string {
 	}
 	var out []string
 	add := func(s string) {
-		if s = strings.TrimSpace(s); s != "" {
+		s = strings.TrimSpace(s)
+		switch {
+		case s == "":
+		case len(out) > 0 && reLabCloser.MatchString(s): // nothing to say about a lone "done"
+			out[len(out)-1] += "; " + s
+		default:
 			out = append(out, s)
 		}
 	}

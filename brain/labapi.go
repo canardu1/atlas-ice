@@ -26,7 +26,7 @@ func (b *brain) labView() map[string]any {
 	for _, f := range b.lab.Finds {
 		v := find{labFind: f}
 		if st := b.labStrainByID(f.Near); st != nil {
-			v.NearName, v.Diff = st.Name, labDiff(st.Steps, f.Steps)
+			v.NearName, v.Diff = st.Name, b.labCompare(f, st)
 		}
 		finds = append(finds, v)
 	}
