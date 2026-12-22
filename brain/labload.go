@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
@@ -16,7 +17,10 @@ import (
 	"time"
 )
 
-const labReadMax = 64 << 20 // log text read by the first fill
+const (
+	labReadMax = 64 << 20 // log text read at once
+	labLineMax = 4 << 20
+)
 
 func (b *brain) labFile() string { return filepath.Join(b.cfg.DataDir, "lab.json") }
 
@@ -125,10 +129,24 @@ func labReadLog(path string, room int64, line func([]byte)) int64 {
 		r = z
 	}
 	lim := &io.LimitedReader{R: r, N: room}
-	sc := bufio.NewScanner(lim)
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	for sc.Scan() {
-		line(sc.Bytes())
+	br := bufio.NewReaderSize(lim, 64<<10)
+	var buf []byte
+	for skip := false; ; {
+		part, err := br.ReadSlice('\n')
+		if skip = skip || len(buf)+len(part) > labLineMax; skip {
+			buf = buf[:0] // too long to be one of ours: the next lines still count
+		} else {
+			buf = append(buf, part...)
+		}
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if l := bytes.TrimRight(buf, "\r\n"); len(l) > 0 {
+			line(l)
+		}
+		buf, skip = buf[:0], false
+		if err != nil {
+			return lim.N
+		}
 	}
-	return lim.N
 }

@@ -3,6 +3,7 @@ package main
 // The lab's private API: the page (public/lab.html) reads and answers here.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -79,7 +80,7 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 		Preview                         bool
 	}
 	// do is called without b.mu
-	postFree := func(do func(q body) (any, error)) http.HandlerFunc {
+	postFree := func(do func(ctx context.Context, q body) (any, error)) http.HandlerFunc {
 		return auth(func(w http.ResponseWriter, r *http.Request) {
 			// a custom header: a page on another site cannot send it without a CORS preflight we never answer
 			if r.Method != http.MethodPost || r.Header.Get("X-Atlas") != "1" {
@@ -92,7 +93,7 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 				fail(w, http.StatusBadRequest, "that is too long, or not readable")
 				return
 			}
-			out, err := do(q)
+			out, err := do(r.Context(), q)
 			j, _ := json.Marshal(out)
 			switch {
 			case errors.Is(err, errLabGone):
@@ -108,7 +109,7 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 		})
 	}
 	post := func(do func(q body) (any, error)) http.HandlerFunc {
-		return postFree(func(q body) (any, error) {
+		return postFree(func(_ context.Context, q body) (any, error) {
 			b.mu.Lock()
 			defer b.mu.Unlock()
 			out, err := do(q)
@@ -140,7 +141,7 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 		}
 		return map[string]any{"sides": []*labPiece{p, o}}, nil
 	}))
-	mux.HandleFunc("/api/lab/trace", postFree(func(q body) (any, error) { return b.labTrace(q.A, q.B, q.Frag) }))
+	mux.HandleFunc("/api/lab/trace", postFree(func(ctx context.Context, q body) (any, error) { return b.labTrace(ctx, q.A, q.B, q.Frag) }))
 	mux.HandleFunc("/api/lab/group", post(func(q body) (any, error) {
 		return map[string]bool{"ok": true}, b.labNameGroup(q.ID, q.Name)
 	}))

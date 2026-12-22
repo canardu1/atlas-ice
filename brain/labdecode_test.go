@@ -116,6 +116,10 @@ func TestLabPeelAuto(t *testing.T) {
 	if out := labPeelAuto(in); !strings.HasPrefix(out, in) || !strings.Contains(out, "c4d91a") {
 		t.Errorf("%q", out)
 	}
+	two := "echo " + b64(strings.Repeat("sleep 100; ", 20)) + " | sh; echo " + b64(labPlain) + " | sh"
+	if out := labPeelAuto(two); !strings.Contains(out, "c4d91a") || !strings.Contains(out, "sleep 100") {
+		t.Errorf("only one of two: %q", out)
+	}
 	if out := labPeelAuto("uname -a"); out != "uname -a" {
 		t.Errorf("%q", out)
 	}
@@ -205,5 +209,41 @@ func TestLabDecodeFollowsTheVerdict(t *testing.T) {
 	b.lab.Finds = append(b.lab.Finds, &labFind{ID: "v", Kind: "variant", Near: st.ID, Trap: "redis", IP: "198.51.100.9", T: "2026-12-20T10:00:00Z", Steps: []string{"sh x"}, Shapes: []string{"sh x"}})
 	if _, _, err := b.labVerdict("v", "variant", []string{"run"}, "", "", ""); err != nil || len(st.Decoded) != 0 {
 		t.Errorf("after a variant: %+v, %v", st.Decoded, err)
+	}
+}
+
+// The command that takes the password may be outside the encoded text.
+func TestLabDecodeHidesWhatIsPipedToPasswd(t *testing.T) {
+	for name, step := range map[string]string{
+		"chpasswd outside": "echo " + b64("root:Summer-2031-x\nadmin:Winter-9999-y\n") + " | base64 -d | chpasswd",
+		"passwd outside":   "echo " + b64("Summer-2031-x\nSummer-2031-x\n") + " | base64 -d | sudo /usr/bin/passwd root",
+		"on two lines":     "echo " + b64("echo 'Summer-2031-x\nSummer-2031-x' | passwd root\n") + " | base64 -d | sh",
+		"not quite text":   "echo " + b64("\x00\x01\x02 echo \"root:Summer-2031-x\"|chpasswd") + " | base64 -d | sh",
+	} {
+		l, err := labLayerOf(step, []string{"base64"})
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if s := l.Text + " " + l.Hex; strings.Contains(s, "Summer-2031-x") || strings.Contains(s, "Winter-9999-y") || strings.Contains(s, "53 75 6d 6d 65 72 2d") {
+			t.Errorf("%s: %q", name, s)
+		}
+		for _, p := range labSplit(l.Text) {
+			if p.Frag && (strings.HasPrefix(p.T, "Summ") || strings.HasPrefix(p.T, "Wint")) {
+				t.Errorf("%s: %q can be clicked", name, p.T)
+			}
+		}
+	}
+	if l, _ := labLayerOf("echo "+b64(labPlain)+" | base64 -d | sh", []string{"base64"}); l.Text != labPlain {
+		t.Errorf("a script without passwords: %q", l.Text)
+	}
+}
+
+func TestLabDecodesOnce(t *testing.T) {
+	b, f := labCoded(t, labPlain)
+	b.labDecode(f.ID, 1, []string{"base64", "gzip"}, false)
+	b.labView()
+	f.Decoded[0].layer.Text = "kept"
+	if v, _ := json.Marshal(b.labView()); !strings.Contains(string(v), `"text":"kept"`) {
+		t.Error("the same text is decoded at every view")
 	}
 }

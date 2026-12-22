@@ -8,6 +8,8 @@ package main
 // hand, and says why a clue does not hold.
 
 import (
+	"context"
+	"crypto/sha256"
 	"fmt"
 	"net/netip"
 	"regexp"
@@ -35,6 +37,7 @@ var labEveryday = func() map[string]bool {
 		apt-get install update awk grep egrep cut head tail sort uniq xargs sleep nohup setsid disown timeout killall pkill
 		chmod chown chattr chroot nsenter mkdir mktemp touch crontab crontabs cron.d cron.daily cron.hourly spool systemctl systemd service
 		authorized_keys known_hosts .ssh ssh-rsa ssh-ed25519 chpasswd passwd shadow useradd usermod sudoers sudo root admin user
+		exploit upload heist delete query append flush module agentbait encryptwallet walletlock containers indices checkin
 		uname nproc lscpu lspci lsmod uptime whoami hostname ifconfig netstat meminfo cpuinfo version os-release proc self
 		histfile histsize histcontrol history unset export source eval exec echo printf while done then else shell command
 		bin sbin usr local etc var tmp opt home root dev null shm mnt host lib share data index.html
@@ -111,6 +114,7 @@ type labPiece struct {
 	IPs    []string       `json:"-"`
 	Lines  []labPieceLine `json:"lines"`
 	near   string
+	chains [][]string // the ones that opened something
 }
 
 // labPieceOf reads a find or a strain as Trace sees it: its steps, and what was
@@ -131,13 +135,15 @@ func (b *brain) labPieceOf(id string) *labPiece {
 	} else {
 		return nil
 	}
+	layers := labLayers(steps, dec)
 	for i, s := range steps {
 		p.Lines = append(p.Lines, labPieceLine{Parts: labSplit(s)})
-		for _, d := range dec {
+		for _, d := range layers {
 			if d.Step != i {
 				continue
 			}
-			for _, l := range strings.Split(strings.TrimSpace(labDecodedText(s, d.Chain)), "\n") {
+			p.chains = append(p.chains, d.Chain)
+			for _, l := range strings.Split(strings.TrimSpace(d.Text), "\n") {
 				if l != "" {
 					p.Lines = append(p.Lines, labPieceLine{labSplit(l), d.Chain})
 				}
@@ -154,18 +160,39 @@ func (p *labPiece) has(frag string) bool {
 // ---------- who else ----------
 
 // labWhoUses counts, in the logs, the attackers who used a fragment, encoded or
-// not, and all those who left any text. Those in skip are not counted.
-func labWhoUses(shellLog, luresLog, frag string, skip map[string]bool) (others, checked int) {
-	all, use := map[string]bool{}, map[string]bool{}
+// not, and all those who left any text. The chains are those the operator used:
+// what they opened by hand is opened here too. Those skip names are not counted.
+func labWhoUses(ctx context.Context, shellLog, luresLog, frag string, chains [][]string, skip func(ip string) bool) (others, checked int) {
+	all, use, out := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	under := map[[32]byte]bool{} // the same payload comes from many addresses: opened once
 	in := func(text string) bool {
 		return strings.Contains(text, frag) && slices.Contains(labSplit(text), labPart{frag, true})
 	}
 	labEachLog(shellLog, luresLog, func(_ time.Time, _, ip, text string) {
-		if ip == "" || skip[ip] || strings.TrimSpace(text) == "" {
+		if ip == "" || use[ip] || out[ip] || ctx.Err() != nil || strings.TrimSpace(text) == "" {
 			return
 		}
-		all[ip] = true
-		if !use[ip] && (in(text) || labEncoded(text) && in(labPeelAuto(text))) {
+		if !all[ip] {
+			if skip(ip) {
+				out[ip] = true
+				return
+			}
+			all[ip] = true
+		}
+		if in(text) {
+			use[ip] = true
+			return
+		}
+		if text = cutChars(text, labPeelMax); !labEncoded(text) {
+			return
+		}
+		key := sha256.Sum256([]byte(text))
+		hit, known := under[key]
+		if !known {
+			hit = in(labPeelAuto(text, chains...))
+			under[key] = hit
+		}
+		if hit {
 			use[ip] = true
 		}
 	})
@@ -211,7 +238,7 @@ func labTied(p, q *labPiece) bool {
 // labTrace checks a fragment and, when it holds, links the two pieces. Unlike
 // the rest of the lab it takes b.mu by itself: it lets go of it while it reads
 // the logs, so the dashboard keeps answering.
-func (b *brain) labTrace(a, c, frag string) (labAnswer, error) {
+func (b *brain) labTrace(ctx context.Context, a, c, frag string) (labAnswer, error) {
 	both := func() (p, q *labPiece, err error) {
 		if p, q = b.labPieceOf(a), b.labPieceOf(c); p == nil || q == nil {
 			err = errLabGone
@@ -236,15 +263,27 @@ func (b *brain) labTrace(a, c, frag string) (labAnswer, error) {
 	case labCommon(frag):
 		r.Kind = "common"
 	default:
-		skip := map[string]bool{}
+		ours := map[string]bool{}
 		for _, ip := range append(slices.Clone(p.IPs), q.IPs...) {
-			skip[ip] = true
+			ours[ip] = true
 		}
+		skip := func(ip string) bool {
+			if ours[ip] {
+				return true
+			}
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			return b.allowed(ip)
+		}
+		chains := append(slices.Clone(p.chains), q.chains...)
 		b.mu.Unlock()
 		b.labLogs.Lock()
-		r.Others, r.Checked = labWhoUses(b.cfg.BeelzebubLog, b.cfg.LuresLog, frag, skip)
+		r.Others, r.Checked = labWhoUses(ctx, b.cfg.BeelzebubLog, b.cfg.LuresLog, frag, chains, skip)
 		b.labLogs.Unlock()
 		b.mu.Lock()
+		if ctx.Err() != nil { // the page is gone: a count cut short proves nothing
+			return labAnswer{}, ctx.Err()
+		}
 		if p, q, err = both(); err != nil { // closed in the meantime
 			return labAnswer{}, err
 		}

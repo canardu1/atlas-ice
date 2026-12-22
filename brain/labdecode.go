@@ -155,29 +155,68 @@ func labEncoded(s string) bool {
 	return false
 }
 
-// labPeelAuto adds to a text what can be read under it without anyone's help.
-func labPeelAuto(text string) string {
-	out, cur := text, []byte(text)
-	for range 3 {
-		var next []byte
-		for _, how := range []string{"gzip", "hex", "base64"} {
-			if how != "gzip" && !labEncoded(string(cur)) {
-				break
-			}
-			b, err := labPeel(cur, how)
-			if err == nil && (labReadable(b) || bytes.HasPrefix(b, []byte{0x1f, 0x8b})) {
-				next = b
-				break
-			}
+// labPeelAuto adds to a text what can be read under it: every encoded run it
+// holds, at any depth, and what the given chains open in one of its steps. The
+// work is bounded, whatever the text.
+func labPeelAuto(text string, chains ...[]string) string {
+	const pieces, room = 64, 512 << 10
+	type layer struct {
+		b    []byte
+		deep int
+	}
+	var out strings.Builder
+	out.WriteString(text)
+	todo, made, size := []layer{{[]byte(text), 0}}, 0, 0
+	add := func(b []byte, deep int) {
+		read := labReadable(b)
+		if made >= pieces || size >= room || !read && !bytes.HasPrefix(b, []byte{0x1f, 0x8b}) {
+			return
 		}
-		if next == nil {
-			break
+		made, size = made+1, size+len(b)
+		if read {
+			out.WriteString("\n" + string(b))
 		}
-		if cur = next; labReadable(cur) {
-			out += "\n" + string(cur)
+		if deep < labLayersMax {
+			todo = append(todo, layer{b, deep})
 		}
 	}
-	return out
+	if len(chains) > 0 {
+		for _, step := range labSteps(text) {
+			for _, c := range chains {
+				if !labEncoded(step) {
+					break
+				}
+				if b, err := labPeelAll(step, c); err == nil {
+					add(b, len(c))
+				}
+			}
+		}
+	}
+	for ; len(todo) > 0; todo = todo[1:] {
+		cur := todo[0]
+		open := func(in []byte, how string) {
+			if b, err := labPeel(in, how); err == nil {
+				add(b, cur.deep+1)
+			}
+		}
+		if bytes.HasPrefix(cur.b, []byte{0x1f, 0x8b}) {
+			open(cur.b, "gzip")
+			continue
+		}
+		if reLabHexEsc.Match(cur.b) {
+			open(cur.b, "hex")
+		}
+		if reLabURLEsc.Match(cur.b) {
+			open(cur.b, "url")
+		}
+		for _, run := range reLabB64ish.FindAll(cur.b, 2*pieces) {
+			if labEncoded(string(run)) {
+				open(run, "hex")
+				open(run, "base64")
+			}
+		}
+	}
+	return out.String()
 }
 
 // ---------- on a find or a strain ----------
@@ -186,6 +225,8 @@ func labPeelAuto(text string) string {
 type labDecoded struct {
 	Step  int      `json:"step"`
 	Chain []string `json:"chain"`
+
+	layer *labLayer // what it says, worked out once: the steps never change
 }
 
 // labLayer is the top of a chain, as the page shows it.
@@ -197,26 +238,53 @@ type labLayer struct {
 	More  bool     `json:"more,omitempty"` // text, with something still encoded in it
 }
 
+var (
+	reLabPWCmd  = regexp.MustCompile(`(?i)(?:^|[^/\w])(?:/usr/s?bin/)?(?:ch)?passwd\b`)
+	reLabPWPipe = regexp.MustCompile(`(?i)\|\s*(?:sudo\s+)?(?:/usr/s?bin/)?(?:ch)?passwd\b`)
+)
+
+// labHide masks the passwords of a decoded text. The command that takes them
+// may be outside of it: around is the text it came from.
+func labHide(text, around string) string {
+	lines := labMask(strings.Split(reLabEchoPW.ReplaceAllString(text, `${1}<PASSWORD>${2}`), "\n"))
+	if reLabPWCmd.MatchString(around) {
+		piped := reLabPWPipe.MatchString(around)
+		for i, l := range lines {
+			user, pw, pair := strings.Cut(strings.TrimSpace(l), ":")
+			switch {
+			case strings.TrimSpace(l) == "" || !piped && strings.ContainsAny(strings.TrimSpace(l), " \t"):
+			case pair && !strings.ContainsAny(user, " \t"):
+				lines[i] = user + ":" + maskPW(pw)
+			default:
+				lines[i] = maskPW(strings.TrimSpace(l))
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func labLayerOf(step string, chain []string) (labLayer, error) {
 	raw, err := labPeelAll(step, chain)
 	if err != nil {
 		return labLayer{}, err
 	}
+	around := step
+	for i := 1; i < len(chain); i++ {
+		if b, _ := labPeelAll(step, chain[:i]); labReadable(b) {
+			around += "\n" + string(b)
+		}
+	}
 	l := labLayer{Chain: chain}
 	if !labReadable(raw) {
-		l.Hex = fmt.Sprintf("% x", raw[:min(len(raw), 96)])
+		if !reLabPWCmd.MatchString(around) && !bytes.Contains(bytes.ToLower(raw), []byte("passwd")) {
+			l.Hex = fmt.Sprintf("% x", raw[:min(len(raw), 96)])
+		}
 		return l, nil
 	}
 	text := string(raw)
 	l.More = labEncoded(text)
-	l.Text = cutChars(strings.Join(labMask(strings.Split(text, "\n")), "\n"), labTextMax)
+	l.Text = cutChars(labHide(text, around), labTextMax)
 	return l, nil
-}
-
-// labDecodedText is what a chain says once it can be read, or nothing.
-func labDecodedText(step string, chain []string) string {
-	l, _ := labLayerOf(step, chain)
-	return l.Text
 }
 
 // labOpened finds the steps of a find or a strain, and what was decoded of them.
@@ -250,7 +318,7 @@ func (b *brain) labDecode(id string, step int, chain []string, preview bool) (la
 	if !preview {
 		*dec = slices.DeleteFunc(slices.Clone(*dec), func(d labDecoded) bool { return d.Step == step })
 		if len(chain) > 0 {
-			*dec = append(*dec, labDecoded{step, slices.Clone(chain)})
+			*dec = append(*dec, labDecoded{step, slices.Clone(chain), &l})
 		}
 		b.labDirty = true
 	}
@@ -259,14 +327,20 @@ func (b *brain) labDecode(id string, step int, chain []string, preview bool) (la
 
 func labLayers(steps []string, dec []labDecoded) []labLayer {
 	out := []labLayer{}
-	for _, d := range dec {
+	for i := range dec {
+		d := &dec[i]
 		if d.Step < 0 || d.Step >= len(steps) {
 			continue
 		}
-		if l, err := labLayerOf(steps[d.Step], d.Chain); err == nil {
+		if d.layer == nil {
+			l, err := labLayerOf(steps[d.Step], d.Chain)
+			if err != nil {
+				continue
+			}
 			l.Step = d.Step
-			out = append(out, l)
+			d.layer = &l
 		}
+		out = append(out, *d.layer)
 	}
 	return out
 }

@@ -188,11 +188,15 @@ const bars=(seq,small)=>el('div',{className:'seq'+(small?' s':''),role:'img','ar
   seq.map(x=>{const i=el('i');if(T[x])i.style.background=T[x].c;return i}));
 
 /* ---------- talking to the server ---------- */
+let loads=0;
 const load=async()=>{
+  const mine=++loads;
   try{
     const r=await fetch('api/lab',{cache:'no-store'});
     if(!r.ok)throw 0;
-    D=await r.json();
+    const j=await r.json();
+    if(mine!==loads)return; // a newer answer is on its way
+    D=j;
   }catch{
     note('The lab did not answer. What you typed is still here.',true);
     if(!D)$('queue').replaceChildren(el('p',{className:'note'},'Nothing to show yet.'));
@@ -282,38 +286,45 @@ const drawDone=(f,verdict,tags,r)=>{
 /* ---------- decode ---------- */
 const TOOLS=['Base64','Hex','URL','Gzip'];
 const benches={}; // owner and step -> what is on the bench: it outlives a redraw
+const owner=id=>[...D.strains,...D.finds].find(x=>x.id===id);
+const layerOf=(o,i)=>(owner(o.id)||o).decoded.find(l=>l.step===i)||{step:i,chain:[]};
 const bench=(o,i,changed)=>{
-  const was=o.decoded.find(l=>l.step===i),st=benches[o.id+':'+i]??={open:false,ask:0,said:''};
-  st.top=was||{step:i,chain:[]};st.key=0;
-  const box=el('div',{className:'bench'}),msg=el('span',{className:'small',role:'status'}),shows=l=>l.chain.length?vis(l.text)||l.hex:vis(o.steps[i]);
+  const st=benches[o.id+':'+i]??={open:false,look:0,said:'',queue:Promise.resolve()};
+  st.top=layerOf(o,i);
+  const box=el('div',{className:'bench'}),msg=el('span',{className:'small',role:'status'});
+  const shows=l=>!l.chain.length?vis(o.steps[i]):vis(l.text)||l.hex||'Not shown: it is not quite text, and it may hold a password.';
   const ask=(chain,preview)=>post('api/lab/decode',{id:o.id,step:i,chain,preview});
-  const keep=async(chain,name)=>{
-    const mine=++st.ask,r=await ask(chain,false);
-    if(mine!==st.ask)return;
-    if(r.error){msg.textContent=/does not open this/.test(r.error)?name+' does not open this.':r.error;if(r.gone)load();return}
-    st.top=r;st.key=0;
-    o.decoded=[...o.decoded.filter(l=>l.step!==i),...(chain.length?[r]:[])];
+  // one at a time and each on top of the last answer, however fast the clicks
+  const keep=(next,name)=>st.queue=st.queue.then(async()=>{
+    st.look++;
+    const chain=next(st.top.chain),r=await ask(chain,false);
+    if(r.error){st.say(/does not open this/.test(r.error)?name+' does not open this.':r.error);if(r.gone)load();return}
+    st.top=r;
+    for(const x of new Set([o,owner(o.id)]))if(x)x.decoded=[...x.decoded.filter(l=>l.step!==i),...(chain.length?[r]:[])];
     st.said=!chain.length?'':!r.text?'Off comes a layer, but it is not text yet.':r.more?'Readable, but there is more underneath.':'Readable.';
-    draw(name);changed?.()};
+    st.draw(name);changed?.()});
   const draw=focus=>{
+    const here=box.contains(document.activeElement); // the focus may have moved on while the answer came
     const btn=(name,onclick,hidden)=>el('button',{type:'button',className:'sm',hidden:!!hidden,onclick},name);
     msg.textContent=st.said;
     if(!st.open)box.replaceChildren(btn(st.top.chain.length?'Decoded: open the bench':'Decode',()=>{st.open=true;draw(TOOLS[0])}));
     else{
       const out=el('pre',{className:'out',tabIndex:0,'aria-label':'Decoded text'},shows(st.top)),lab=el('span',{className:'small'},'XOR key off');
-      const xor=el('input',{type:'range',min:0,max:255,'aria-label':'XOR key'}),save=btn('Keep',()=>keep([...st.top.chain,'xor:'+st.key],'XOR'),true);
-      xor.value=0;let wait;
+      const xor=el('input',{type:'range',min:0,max:255,'aria-label':'XOR key'});let key=0,wait;
+      const save=btn('Keep',()=>{const how='xor:'+key;keep(c=>[...c,how],'XOR')},true);
+      xor.value=0;
       xor.oninput=()=>{
-        st.key=+xor.value;lab.textContent=st.key?'XOR key '+st.key:'XOR key off';save.hidden=true;clearTimeout(wait);
-        const mine=++st.ask;
-        if(!st.key){out.textContent=shows(st.top);return}
-        wait=setTimeout(async()=>{const r=await ask([...st.top.chain,'xor:'+st.key],true);if(mine!==st.ask)return;
+        key=+xor.value;lab.textContent=key?'XOR key '+key:'XOR key off';save.hidden=true;clearTimeout(wait);
+        const mine=++st.look;
+        if(!key){out.textContent=shows(st.top);return}
+        wait=setTimeout(async()=>{const r=await ask([...st.top.chain,'xor:'+key],true);if(mine!==st.look)return;
           if(r.error){msg.textContent=r.error;return}
           out.textContent=shows(r);save.hidden=false},80)};
       box.replaceChildren(el('p',{className:'chain'},['logged text',...st.top.chain.map(c=>c.replace(':',' '))].join(' → ')),out,
-        el('div',{className:'tools'},TOOLS.map(n=>btn(n,()=>keep([...st.top.chain,n.toLowerCase()],n))),el('label',{className:'xor'},lab,xor),save),
-        el('div',{className:'tools'},st.top.chain.length>0&&btn('Undo',()=>keep(st.top.chain.slice(0,-1),'Undo')),btn('Close',()=>{st.open=false;draw('Decode')}),msg))}
-    if(focus){const all=[...box.querySelectorAll('button:not([hidden])')];(all.find(b=>b.textContent===focus)||all[0]).focus()}};
+        el('div',{className:'tools'},TOOLS.map(n=>btn(n,()=>keep(c=>[...c,n.toLowerCase()],n))),el('label',{className:'xor'},lab,xor),save),
+        el('div',{className:'tools'},st.top.chain.length>0&&btn('Undo',()=>keep(c=>c.slice(0,-1),'Undo')),btn('Close',()=>{st.open=false;draw('Decode')}),msg))}
+    if(focus&&here){const all=[...box.querySelectorAll('button:not([hidden])')];(all.find(b=>b.textContent===focus)||all[0]).focus()}};
+  st.draw=draw;st.say=t=>msg.textContent=t; // the answer goes to the bench on screen, even if it was drawn again
   draw();return box};
 
 /* ---------- trace ---------- */
@@ -356,7 +367,6 @@ const drawTrace=()=>{
   if(had)document.querySelector(`[data-p="${had}"]`)?.focus();
   if(!$('groups').contains(document.activeElement))drawGroups(P)};
 const say=(text,kind='',focus)=>{const e=document.querySelector('#pair .say');if(!e)return;e.textContent=text;e.className='say '+kind;if(focus)e.focus()};
-const owner=id=>[...D.strains,...D.finds].find(x=>x.id===id);
 const closed=o=>o?.encoded.filter(i=>!o.decoded.some(l=>l.step===i&&l.text))||[]; // encoded steps nobody opened yet
 const drawPair=()=>{
   if(pair.length<2||!sides){$('pair').replaceChildren(el('p',{className:'note'},pair.length===2?'Loading the two scripts…':pair.length?'Now pick the second piece.':'Pick two pieces you think come from the same hands.'));return}
@@ -366,7 +376,7 @@ const drawPair=()=>{
       const o=owner(p.id),shut=closed(o);
       return el('div',{className:'side'},el('h3',{},vis(p.name)),el('div',{className:'lines'}),
         p.strain&&o?o.encoded.map(i=>el('div',{},el('p',{className:'small'},`Line ${i+1} is encoded.`),bench(o,i,getPair)))
-          :shut.length>0&&el('button',{type:'button',className:'sm toAut',onclick:()=>{(benches[o.id+':'+shut[0]]??={ask:0,said:''}).open=true;open(o.id);$('aut').parentElement.scrollIntoView();document.querySelector('#aut .tools button')?.focus()}},'Part of this is encoded: open the autopsy'))})));
+          :shut.length>0&&el('button',{type:'button',className:'sm toAut',onclick:()=>{(benches[o.id+':'+shut[0]]??={look:0,said:'',queue:Promise.resolve()}).open=true;open(o.id);$('aut').parentElement.scrollIntoView();document.querySelector('#aut .tools button')?.focus()}},'Part of this is encoded: open the autopsy'))})));
   drawLines()};
 const drawLines=()=>{
   const hit=D.links.find(l=>same(l,pair))?.frag,short=t=>t.length>48?t.slice(0,32)+'…'+t.slice(-8):t;
@@ -386,10 +396,13 @@ const test=async t=>{
     tied:'Already tied: they share an address, or one is a variant of the other.'}[r.kind];
   if(r.xp){toast('Trace complete',`${q} ties them together. +${r.xp} XP`);await load()}
   if(here&&p===pair){if(r.xp)drawLines();say(text,r.kind,r.kind==='holds')}};
+const named={}; // piece -> a group name being typed, or not saved yet, and why
 const drawGroups=P=>$('groups').replaceChildren(...D.groups.map(g=>{
-  const inp=el('input',{maxLength:60,autocomplete:'off',placeholder:'Name this group','aria-label':'Group name'}),hint=el('p',{className:'small',role:'status'});inp.value=g.name;
+  const inp=el('input',{maxLength:60,autocomplete:'off',placeholder:'Name this group','aria-label':'Group name'}),hint=el('p',{className:'small',role:'status'});const kept=g.pieces.map(id=>named[id]).find(Boolean),id=g.pieces[0];inp.value=kept?.text??g.name;hint.textContent=kept?.why||'';
+  inp.oninput=()=>{for(const x of g.pieces)delete named[x];named[id]={text:inp.value}};
   const traps=[...new Set(g.pieces.flatMap(id=>P.find(p=>p.id===id)?.traps||[]))];
-  inp.onchange=async()=>{const r=await post('api/lab/group',{id:g.pieces[0],name:inp.value});hint.textContent=r.error||'Saved.'};
+  inp.onchange=async()=>{const text=inp.value,r=await post('api/lab/group',{id,name:text});hint.textContent=r.error||'Saved.';
+    if(named[id]?.text===text){if(r.error)named[id].why=r.error;else delete named[id]}};
   return el('div',{className:'grp'},inp,el('p',{className:'small'},`${g.pieces.length} pieces on ${plural(traps.length,'trap','traps')}: ${traps.map(trap).join(', ')}`),
     [...new Set(D.links.filter(l=>g.pieces.includes(l.a)).map(l=>l.frag))].map(f=>el('p',{className:'small'},'Linked by ',el('b',{},vis(f.length>48?f.slice(0,32)+'…':f)))),hint)}));
 

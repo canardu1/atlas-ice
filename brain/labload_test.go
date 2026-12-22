@@ -92,3 +92,13 @@ func TestLabBackfill(t *testing.T) {
 		t.Error("it runs once")
 	}
 }
+
+func TestLabReadsPastAHugeLine(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "x.log")
+	os.WriteFile(p, []byte("one\n"+strings.Repeat("x", 5<<20)+"\ntwo\nlast"), 0o640)
+	var got []string
+	labReadLog(p, 64<<20, func(l []byte) { got = append(got, string(l)) })
+	if strings.Join(got, " ") != "one two last" {
+		t.Errorf("%d lines", len(got))
+	}
+}
