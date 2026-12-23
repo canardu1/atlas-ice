@@ -1,7 +1,8 @@
 package main
 
-// The lab: what attackers typed that this server had never seen, queued for the
-// operator to take apart, name and recognise when it comes back.
+// The lab: what attackers typed that this server had never seen, explained
+// (labbrief.go), put together when it comes from the same hands (labcase.go), and
+// recognised when it comes back.
 //
 // Every visit (one address on one trap, until it goes quiet) is compared with
 // the shapes already seen on that trap. "New" always means new to this server.
@@ -11,6 +12,7 @@ package main
 import (
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -46,8 +48,13 @@ type labFind struct {
 	Cut    bool     `json:"cut,omitempty"`  // part of the text was dropped
 	Shapes []string `json:"shapes"`
 
+	Seen int      `json:"seen,omitempty"` // times it came back
+	Last string   `json:"last,omitempty"`
+	IPs  []string `json:"ips,omitempty"` // who came back with it, besides IP
+
 	Decoded []labDecoded `json:"decoded,omitempty"`
 
+	said   *labBrief // see brief
 	enc    []int     // steps that look encoded, worked out once
 	diff   []labLine // with the strain it is close to, as it was
 	diffOf string    // strain and form the diff was made with
@@ -69,10 +76,13 @@ type labStrain struct {
 	IPCount  int            `json:"ipCount"` // all of them
 	Seen     int            `json:"seen"`    // times it came back
 	Variants int            `json:"variants"`
-	XPDay    string         `json:"xpDay"`
 	Decoded  []labDecoded   `json:"decoded,omitempty"` // of Steps
+	Hosts    []labHost      `json:"hosts,omitempty"`   // servers used by the specimens studied
+	Marks    []string       `json:"marks,omitempty"`   // what else would give it away
 
-	enc []int
+	said *labBrief
+	told string // the day its return was last announced
+	enc  []int
 }
 
 // labDay counts the finds of one day, for the limits.
@@ -87,10 +97,8 @@ type labState struct {
 	Known   map[string][]string `json:"known"`   // trap -> shapes seen there, oldest first
 	Dropped map[string]int      `json:"dropped"` // day -> finds over the limits
 	Days    map[string]*labDay  `json:"days"`
-	XP      int                 `json:"xp"`
 	Links   []labLink           `json:"links,omitempty"`
-	Names   map[string]string   `json:"names,omitempty"` // piece -> name of its group
-	Tries   map[string]int      `json:"tries,omitempty"` // pair -> fragments tried so far
+	Counted bool                `json:"counted,omitempty"` // who came back was counted from the logs
 }
 
 func (l *labState) init() {
@@ -102,12 +110,6 @@ func (l *labState) init() {
 	}
 	if l.Days == nil {
 		l.Days = map[string]*labDay{}
-	}
-	if l.Names == nil {
-		l.Names = map[string]string{}
-	}
-	if l.Tries == nil {
-		l.Tries = map[string]int{}
 	}
 }
 
@@ -278,6 +280,49 @@ func (b *brain) labForget(trap string) {
 	b.lab.Known[trap] = slices.Delete(k, i, i+1)
 }
 
+// labNearest is the shape already seen on a trap that is closest to this one.
+func (b *brain) labNearest(trap, shape string) (top float64, like string) {
+	key := trap + "|" + shape
+	if m, ok := b.labMemo[key]; ok {
+		return m.top, m.like
+	}
+	tok := b.labTok(shape)
+	for _, k := range b.lab.Known[trap] {
+		if x := labSim(tok, b.labTok(k)); x > top {
+			top, like = x, k
+		}
+	}
+	if b.labMemo != nil {
+		b.labMemo[key] = labClosest{top, like}
+	}
+	return top, like
+}
+
+type labClosest struct {
+	top  float64
+	like string
+}
+
+// labFindOf is the waiting find a visit repeats.
+func (b *brain) labFindOf(has map[string]bool) *labFind {
+	var best *labFind
+	top := 0.0
+	for _, f := range b.lab.Finds {
+		if share := labShare(f.Shapes, has); share > top {
+			best, top = f, share
+		}
+	}
+	return best
+}
+
+func (f *labFind) meet(ip string, at time.Time) {
+	f.Seen++
+	f.Last = max(f.Last, at.UTC().Format(time.RFC3339))
+	if ip != f.IP && !slices.Contains(f.IPs, ip) && len(f.IPs) < labIPsMax {
+		f.IPs = append(f.IPs, ip)
+	}
+}
+
 // ---------- the end of a visit ----------
 
 func (b *brain) labClose(key string) {
@@ -288,18 +333,19 @@ func (b *brain) labClose(key string) {
 	}
 	at := v.first.UTC().Format(time.RFC3339)
 	st := b.labStrainOf(v.has)
-	if st != nil {
+	if st != nil && !b.labRecount {
 		b.labSighting(st, v.trap, v.ip, v.last)
 	}
 	var fresh []string
+	seen := maps.Clone(v.has) // with the known shapes these are close to
 	best, near := 0.0, st
 	for _, s := range v.shapes {
 		if b.labKnows(v.trap, s) {
 			continue
 		}
-		tok, top := b.labTok(s), 0.0
-		for _, k := range b.lab.Known[v.trap] {
-			top = max(top, labSim(tok, b.labTok(k)))
+		top, like := b.labNearest(v.trap, s)
+		if top >= labNear {
+			seen[like] = true
 		}
 		if like := b.labLike(s); like != nil {
 			if near == nil {
@@ -311,7 +357,14 @@ func (b *brain) labClose(key string) {
 		best = max(best, top)
 		fresh = append(fresh, s)
 	}
-	if len(fresh) == 0 {
+	if b.labRecount || len(fresh) == 0 {
+		if f := b.labFindOf(seen); f != nil && st == nil && (f.IP != v.ip || f.T != at) {
+			f.meet(v.ip, v.last)
+			b.labDirty = true
+		}
+		if b.labRecount {
+			return
+		}
 		for _, s := range v.shapes {
 			b.labKnow(v.trap, s)
 		}

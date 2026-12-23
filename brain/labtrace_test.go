@@ -137,7 +137,7 @@ func TestLabTraceAnswers(t *testing.T) {
 		frag string
 		want labAnswer
 	}{
-		{0, "c4d91a", labAnswer{Kind: "holds", Checked: 100, XP: 30}},
+		{0, "c4d91a", labAnswer{Kind: "holds", Checked: 100}},
 		{1, "c4d91a", labAnswer{Kind: "weak", Others: 1, Checked: 100}},
 		{2, "c4d91a", labAnswer{Kind: "many", Others: 2, Checked: 100}},
 		{0, "alpine", labAnswer{Kind: "common"}},
@@ -164,26 +164,6 @@ func TestLabTraceAnswers(t *testing.T) {
 	}
 }
 
-func TestLabTraceXP(t *testing.T) {
-	x, y := "curl c4d91a alpine", "wget c4d91a alpine"
-	b := labBoard(t, 100, 0, "", x, y)
-	labAsk(t, b, "a", "b", "alpine")
-	if r := labAsk(t, b, "b", "a", "c4d91a"); r.XP != 10 || b.lab.XP != 10 || b.game().TodaySrc["lab"] != 10 {
-		t.Errorf("at the second try: %+v, lab %d", r, b.lab.XP)
-	}
-	if r := labAsk(t, b, "a", "b", "c4d91a"); r.Kind != "holds" || r.XP != 0 || len(b.lab.Links) != 1 || b.lab.XP != 10 {
-		t.Errorf("again: %+v, %+v", r, b.lab.Links)
-	}
-	if b.game().Unlocked["lab_first_link"] == "" || b.game().Unlocked["lab_cross_link"] == "" {
-		t.Error("achievements")
-	}
-	b.labSave()
-	again := newBrain(b.cfg)
-	if len(again.lab.Links) != 1 || again.lab.Links[0].Frag != "c4d91a" {
-		t.Errorf("after a restart: %+v", again.lab.Links)
-	}
-}
-
 // A lab.json of v1.26.0 knows nothing of links: writing to it must not panic.
 func TestLabReadsAnOldFile(t *testing.T) {
 	b := labBoard(t, 100, 0, "", "curl c4d91a", "wget c4d91a")
@@ -191,78 +171,12 @@ func TestLabReadsAnOldFile(t *testing.T) {
 	{"id":"b","kind":"new","trap":"ssh","ip":"198.51.100.2","t":"2026-12-20T10:00:00Z","title":"y","why":"","steps":["wget c4d91a"],"others":0,"shapes":["y"]}],"strains":null,"known":{"ssh":["x"]},"dropped":{},"days":{},"xp":40}`
 	os.WriteFile(b.labFile(), []byte(raw), 0o640)
 	old := newBrain(b.cfg)
-	if old.labBroken || len(old.lab.Finds) != 2 || old.lab.XP != 40 {
+	if old.labBroken || len(old.lab.Finds) != 2 {
 		t.Fatalf("%+v", old.lab)
 	}
 	labAsk(t, old, "a", "b", "curl")
-	if r := labAsk(t, old, "a", "b", "c4d91a"); r.XP != 10 {
+	if r := labAsk(t, old, "a", "b", "c4d91a"); r.Kind != "holds" {
 		t.Errorf("%+v", r)
-	}
-	if err := old.labNameGroup("a", "Night Kiln"); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestLabTraceTied(t *testing.T) {
-	b := labBoard(t, 100, 0, "", "curl c4d91a", "wget c4d91a", "tftp c4d91a")
-	b.lab.Finds[1].IP = b.lab.Finds[0].IP
-	if r := labAsk(t, b, "a", "b", "c4d91a"); r != (labAnswer{Kind: "tied"}) || len(b.lab.Links) != 0 || len(b.lab.Tries) != 0 {
-		t.Errorf("same address: %+v %+v", r, b.lab)
-	}
-	st, _, _ := b.labVerdict("a", "new", []string{"other"}, "Paper Lantern", "", "")
-	b.lab.Finds[1].Near = st.ID
-	if r := labAsk(t, b, "c", st.ID, "c4d91a"); r.Kind != "tied" {
-		t.Errorf("a variant and its strain: %+v", r)
-	}
-	if ties := b.labTies(); len(ties) != 2 {
-		t.Errorf("%v", ties)
-	}
-}
-
-func TestLabTraceFollowsTheVerdict(t *testing.T) {
-	c := " c4d91a"
-	b := labBoard(t, 100, 0, "", "one"+c, "two"+c, "three"+c, "four"+c)
-	for _, p := range []string{"ab", "bc", "ac", "cd"} {
-		labAsk(t, b, p[:1], p[1:], "c4d91a")
-	}
-	b.labNameGroup("a", "Night Kiln")
-	st, _, err := b.labVerdict("a", "new", []string{"other"}, "Paper Lantern", "", "")
-	if err != nil || len(b.lab.Links) != 4 || b.lab.Links[0].A != st.ID || b.lab.Names[st.ID] != "Night Kiln" || b.lab.Names["a"] != "" {
-		t.Fatalf("named: %+v %v %v", b.lab.Links, b.lab.Names, err)
-	}
-	// b becomes a variant of the strain it is linked to: that link goes, and b-c is now a second strain-c
-	b.lab.Finds[0].Near = st.ID
-	if _, _, err := b.labVerdict("b", "variant", []string{"other"}, "", "", ""); err != nil || len(b.lab.Links) != 2 {
-		t.Fatalf("variant: %+v %v", b.lab.Links, err)
-	}
-	if _, _, err := b.labVerdict("c", "noise", nil, "", "", ""); err != nil || len(b.lab.Links) != 0 || len(b.lab.Names) != 0 {
-		t.Fatalf("noise: %+v %v %v", b.lab.Links, b.lab.Names, err)
-	}
-}
-
-func TestLabTraceGroups(t *testing.T) {
-	b := labBoard(t, 100, 0, "", "one c4d91a", "two c4d91a", "three c4d91a", "four c4d91a")
-	labAsk(t, b, "a", "b", "c4d91a")
-	labAsk(t, b, "c", "d", "c4d91a")
-	if err := b.labNameGroup("d", "Second"); err != nil {
-		t.Fatal(err)
-	}
-	b.labNameGroup("b", " First  one ")
-	if g := b.labGroups(); len(g) != 2 || g[0].Name != "First one" || g[1].Name != "Second" {
-		t.Fatalf("%+v", g)
-	}
-	labAsk(t, b, "d", "a", "c4d91a")
-	if g := b.labGroups(); len(g) != 1 || g[0].Name != "First one" || len(g[0].Pieces) != 4 {
-		t.Fatalf("%+v", g)
-	}
-	if err := b.labNameGroup("a", strings.Repeat("x", 61)); !errors.Is(err, errLabInput) {
-		t.Errorf("a long name: %v", err)
-	}
-	if err := b.labNameGroup("nope", "x"); !errors.Is(err, errLabGone) {
-		t.Errorf("a piece without links: %v", err)
-	}
-	if b.labNameGroup("c", ""); b.labGroups()[0].Name != "" {
-		t.Error("an empty name clears it")
 	}
 }
 
@@ -284,11 +198,11 @@ func TestLabTraceDoesNotBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.mu.Lock()
-	b.labVerdict("a", "noise", nil, "", "", "")
+	b.labDismiss([]string{"a"})
 	b.mu.Unlock()
 	w.WriteString(labShellLine(labT0, "203.0.113.9", "uname -a"))
 	w.Close()
-	if err := <-done; !errors.Is(err, errLabGone) || b.lab.XP != 0 || len(b.lab.Links) != 0 {
+	if err := <-done; !errors.Is(err, errLabGone) || len(b.lab.Links) != 0 {
 		t.Errorf("%v, %+v", err, b.lab.Links)
 	}
 }
@@ -350,7 +264,58 @@ func TestLabTraceStopsWithTheRequest(t *testing.T) {
 	b := labBoard(t, 100, 0, "", "curl c4d91a", "wget c4d91a")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := b.labTrace(ctx, "a", "b", "c4d91a"); err == nil || len(b.lab.Links) != 0 || b.lab.XP != 0 {
+	if _, err := b.labTrace(ctx, "a", "b", "c4d91a"); err == nil || len(b.lab.Links) != 0 {
 		t.Errorf("%v %+v", err, b.lab.Links)
+	}
+}
+
+func TestLabTraceLinks(t *testing.T) {
+	b := labBoard(t, 100, 0, "", "curl c4d91a alpine", "wget c4d91a alpine")
+	for range 2 {
+		if r := labAsk(t, b, "a", "b", "c4d91a"); r.Kind != "holds" || len(b.lab.Links) != 1 {
+			t.Errorf("%+v, %+v", r, b.lab.Links)
+		}
+	}
+	if b.game().Unlocked["lab_first_link"] == "" || b.game().Unlocked["lab_cross_link"] == "" {
+		t.Error("achievements")
+	}
+	if c := b.labCases(); len(c) != 1 || !slices.Equal(c[0].Why, []string{"linked by you"}) {
+		t.Errorf("a link makes one case: %+v", c)
+	}
+	b.labSave()
+	if again := newBrain(b.cfg); len(again.lab.Links) != 1 || again.lab.Links[0].Frag != "c4d91a" {
+		t.Errorf("after a restart: %+v", again.lab.Links)
+	}
+}
+
+func TestLabTraceTied(t *testing.T) {
+	b := labBoard(t, 100, 0, "", "curl c4d91a", "wget c4d91a", "tftp c4d91a")
+	b.lab.Finds[1].IP = b.lab.Finds[0].IP
+	if r := labAsk(t, b, "a", "b", "c4d91a"); r != (labAnswer{Kind: "tied"}) || len(b.lab.Links) != 0 {
+		t.Errorf("same address: %+v %+v", r, b.lab)
+	}
+	st, _ := b.labName([]string{"a"}, "Paper Lantern", "")
+	b.lab.Finds[1].Near = st.ID
+	if r := labAsk(t, b, "c", st.ID, "c4d91a"); r.Kind != "tied" {
+		t.Errorf("a variant and its strain: %+v", r)
+	}
+}
+
+func TestLabTraceFollowsTheName(t *testing.T) {
+	c := " c4d91a"
+	b := labBoard(t, 100, 0, "", "one"+c, "two"+c, "three"+c, "four"+c)
+	for _, p := range []string{"ab", "bc", "ac", "cd"} {
+		labAsk(t, b, p[:1], p[1:], "c4d91a")
+	}
+	st, err := b.labName([]string{"a"}, "Paper Lantern", "")
+	if err != nil || len(b.lab.Links) != 4 || b.lab.Links[0].A != st.ID {
+		t.Fatalf("named: %+v %v", b.lab.Links, err)
+	}
+	// b joins the strain it is linked to: that link goes, and b-c is now a second strain-c
+	if _, err := b.labName([]string{"b"}, "", st.ID); err != nil || len(b.lab.Links) != 2 {
+		t.Fatalf("added: %+v %v", b.lab.Links, err)
+	}
+	if err := b.labDismiss([]string{"c"}); err != nil || len(b.lab.Links) != 0 {
+		t.Fatalf("dismissed: %+v %v", b.lab.Links, err)
 	}
 }

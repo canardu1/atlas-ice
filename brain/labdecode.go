@@ -329,6 +329,14 @@ func (b *brain) labDecode(id string, step int, chain []string, preview bool) (la
 			*dec = append(*dec, labDecoded{step, slices.Clone(chain), &l})
 		}
 		b.labDirty = true
+		for _, f := range b.lab.Finds {
+			if f.ID == id {
+				f.said = nil // there may be more to say now
+			}
+		}
+		if st := b.labStrainByID(id); st != nil {
+			st.said = nil
+		}
 	}
 	return l, nil
 }

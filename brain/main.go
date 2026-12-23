@@ -294,10 +294,13 @@ type brain struct {
 	wallDirty     bool
 	families      []*Family
 	familiesJSON  string
-	urlhausBusy   map[string]bool      // being sent right now
-	acctSeen      map[string]int64     // shell-accounts entries already folded in
-	lab           labState             // what was never seen before (lab.go), in lab.json
-	labOpen       map[string]*labVisit // visits still going on, by trap|ip
+	urlhausBusy   map[string]bool       // being sent right now
+	acctSeen      map[string]int64      // shell-accounts entries already folded in
+	lab           labState              // what was never seen before (lab.go), in lab.json
+	labUndone     *labDismissed         // the last dismissal, to undo it
+	labRecount    bool                  // only counting who came back (labload.go)
+	labMemo       map[string]labClosest // set while recounting
+	labOpen       map[string]*labVisit  // visits still going on, by trap|ip
 	labToks       map[string]map[string]bool
 	labLogs       sync.Mutex // one reading of the logs at a time
 	labDirty      bool

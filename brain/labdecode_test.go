@@ -202,7 +202,7 @@ func TestLabDecodeFollowsTheVerdict(t *testing.T) {
 	if _, err := b.labDecode(f.ID, 1, chain, false); err != nil {
 		t.Fatal(err)
 	}
-	st, _, err := b.labVerdict(f.ID, "new", []string{"other", "run"}, "Paper Lantern", "", "")
+	st, err := b.labName([]string{f.ID}, "Paper Lantern", "")
 	if err != nil || len(st.Decoded) != 1 || !slices.Equal(st.Decoded[0].Chain, chain) {
 		t.Fatalf("%+v, %v", st, err)
 	}
@@ -212,7 +212,7 @@ func TestLabDecodeFollowsTheVerdict(t *testing.T) {
 	}
 	// a variant brings its own steps, and what was decoded of them
 	b.lab.Finds = append(b.lab.Finds, &labFind{ID: "v", Kind: "variant", Near: st.ID, Trap: "redis", IP: "198.51.100.9", T: "2026-12-20T10:00:00Z", Steps: []string{"sh x"}, Shapes: []string{"sh x"}})
-	if _, _, err := b.labVerdict("v", "variant", []string{"run"}, "", "", ""); err != nil || len(st.Decoded) != 0 {
+	if _, err := b.labName([]string{"v"}, "", st.ID); err != nil || len(st.Decoded) != 0 {
 		t.Errorf("after a variant: %+v, %v", st.Decoded, err)
 	}
 }

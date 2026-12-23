@@ -96,7 +96,7 @@ func TestLabRule(t *testing.T) {
 		}
 		seen[x.ID], phase[x.Phase] = true, true
 	}
-	if len(seen) != 14 || len(phase) != 6 {
+	if len(seen) != 19 || len(phase) != 6 {
 		t.Fatalf("%d techniques, %d phases", len(seen), len(phase))
 	}
 }

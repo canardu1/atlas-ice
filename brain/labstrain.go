@@ -14,13 +14,12 @@ import (
 )
 
 const (
-	labStudyXP    = 20
-	labSightingXP = 60 // once a day per strain
-	labMatch      = 0.6
-	labIPsMax     = 500
-	labFormsMax   = 20 // specimens a strain is recognised by
-	labNameMax    = 60
-	labNoteMax    = 4000
+	labMatch    = 0.6
+	labIPsMax   = 500
+	labFormsMax = 20  // specimens a strain is recognised by
+	labMarksMax = 100 // and what else gives it away
+	labNameMax  = 60
+	labNoteMax  = 4000
 )
 
 var (
@@ -41,24 +40,33 @@ func (b *brain) labStrainByID(id string) *labStrain {
 
 // ---------- recognising ----------
 
-// labStrainOf finds the strain a visit belongs to: most of the shapes of one of
-// its specimens are there, and one of them is specific enough to mean something.
-// The best match wins, then the older strain.
+// labShare is how much of a set of shapes a visit repeats, 0 when that means
+// nothing: most of them must be there, one of them specific enough, or all of
+// them when none is.
+func labShare(set []string, has map[string]bool) float64 {
+	n, strong, any := 0, false, false
+	for _, s := range set {
+		any = any || labStrong(s)
+		if has[s] {
+			n++
+			strong = strong || labStrong(s)
+		}
+	}
+	share := float64(n) / float64(max(1, len(set)))
+	if strong && share >= labMatch || !any && share == 1 {
+		return share
+	}
+	return 0
+}
+
+// labStrainOf finds the strain a visit belongs to. The best match wins, then the
+// older strain.
 func (b *brain) labStrainOf(has map[string]bool) *labStrain {
 	var best *labStrain
 	top := 0.0
 	for _, st := range b.lab.Strains {
 		for _, set := range st.Shapes {
-			n, strong, any := 0, false, false
-			for _, s := range set {
-				any = any || labStrong(s)
-				if has[s] {
-					n++
-					strong = strong || labStrong(s)
-				}
-			}
-			share := float64(n) / float64(max(1, len(set)))
-			if (strong && share >= labMatch || !any && share == 1) && share > top {
+			if share := labShare(set, has); share > top {
 				best, top = st, share
 			}
 		}
@@ -101,12 +109,9 @@ func (st *labStrain) meet(trap, ip string, at time.Time) {
 func (b *brain) labSighting(st *labStrain, trap, ip string, at time.Time) {
 	st.meet(trap, ip, at)
 	st.Seen++
-	day, xp := at.UTC().Format("2006-01-02"), 0
-	if st.XPDay < day {
-		st.XPDay, xp = day, labSightingXP
-		b.labToast(st.Name+" is back", "Caught again on "+trap+", "+plural(st.IPCount, "address", "addresses")+" so far", xp)
-		b.lab.XP += xp
-		b.addXP("lab", xp)
+	if day := at.UTC().Format("2006-01-02"); st.told < day { // once a day
+		st.told = day
+		b.labToast(st.Name+" is back", "Caught again on "+trap+", "+plural(st.IPCount, "address", "addresses")+" so far")
 	}
 	b.labScore()
 	b.labChanged()
@@ -120,8 +125,8 @@ func plural(n int, one, many string) string {
 }
 
 // labToast speaks to the dashboard alone: toast() reaches the public page too.
-func (b *brain) labToast(title, text string, xp int) {
-	fanout(b.clients, "toast", map[string]any{"kind": "lab", "title": title, "text": text, "xp": xp})
+func (b *brain) labToast(title, text string) {
+	fanout(b.clients, "toast", map[string]any{"kind": "lab", "title": title, "text": text})
 }
 
 // labScore updates what the achievements count.
@@ -166,71 +171,126 @@ func (b *brain) labNameFree(name, but string) error {
 	return nil
 }
 
-// labVerdict closes a find. It returns the strain (nil for noise) and what the
-// built-in rules make of each step, which nobody sees before answering.
-func (b *brain) labVerdict(id, verdict string, tags []string, name, note, source string) (*labStrain, []string, error) {
-	i := slices.IndexFunc(b.lab.Finds, func(f *labFind) bool { return f.ID == id })
-	if i < 0 {
-		return nil, nil, errLabGone
+// labTake removes finds from the queue and returns them, the oldest first.
+func (b *brain) labTake(ids []string) ([]*labFind, error) {
+	var out []*labFind
+	b.lab.Finds = slices.DeleteFunc(slices.Clone(b.lab.Finds), func(f *labFind) bool {
+		if !slices.Contains(ids, f.ID) {
+			return false
+		}
+		out = append(out, f)
+		return true
+	})
+	if len(out) == 0 {
+		return nil, errLabGone
 	}
-	f := b.lab.Finds[i]
-	at, _ := time.Parse(time.RFC3339, f.T)
-	var st *labStrain
-	switch verdict {
-	case "noise":
-	case "new", "variant":
-		if len(tags) != len(f.Steps) {
-			return nil, nil, labBad("tag every step")
+	slices.SortStableFunc(out, func(x, y *labFind) int { return strings.Compare(x.T, y.T) })
+	return out, nil
+}
+
+// labName turns finds into a named strain, or adds them to the strain into.
+func (b *brain) labName(ids []string, name, into string) (*labStrain, error) {
+	if !slices.ContainsFunc(b.lab.Finds, func(f *labFind) bool { return slices.Contains(ids, f.ID) }) {
+		return nil, errLabGone
+	}
+	st := b.labStrainByID(into)
+	if into != "" && st == nil {
+		return nil, errLabGone
+	}
+	if st == nil {
+		var err error
+		if name, _, _, err = labClean(name, "", ""); err != nil {
+			return nil, err
 		}
-		for _, t := range tags {
-			if !slices.ContainsFunc(labTechs, func(x labTech) bool { return x.ID == t }) {
-				return nil, nil, labBad("tag every step")
-			}
+		if err = b.labNameFree(name, ""); err != nil {
+			return nil, err
 		}
-		name, note, source, err := labClean(name, note, source)
-		if err != nil {
-			return nil, nil, err
-		}
-		if verdict == "variant" {
-			if st = b.labStrainByID(f.Near); st == nil {
-				return nil, nil, labBad("there is no strain close to it")
-			}
-			st.Variants++
-			if note != "" {
-				st.Note = strings.TrimSpace(st.Note + "\n\n" + note)
-			}
-		} else {
-			if err := b.labNameFree(name, ""); err != nil {
-				return nil, nil, err
-			}
-			h := fnv.New64a()
-			fmt.Fprintf(h, "strain|%s|%s", f.ID, name)
-			st = &labStrain{ID: fmt.Sprintf("%016x", h.Sum64()), Name: name, Note: note, Source: source, First: f.T, Traps: map[string]int{}}
-			b.lab.Strains = append(b.lab.Strains, st)
-		}
+	}
+	finds, err := b.labTake(ids)
+	if err != nil {
+		return nil, err
+	}
+	b.labUndone = nil
+	if st == nil {
+		h := fnv.New64a()
+		fmt.Fprintf(h, "strain|%s|%s", finds[0].ID, name)
+		st = &labStrain{ID: fmt.Sprintf("%016x", h.Sum64()), Name: name, First: finds[0].T, Traps: map[string]int{}}
+		b.lab.Strains = append(b.lab.Strains, st)
+	} else {
+		st.Hosts, st.Marks = labMeet(st.Hosts, st.brief().Hosts), append(st.Marks, st.brief().marks...)
+		st.Variants += len(finds)
+	}
+	for _, f := range finds {
+		at, _ := time.Parse(time.RFC3339, f.T)
 		st.meet(f.Trap, f.IP, at)
-		st.Seq, st.Steps, st.Decoded, st.enc = slices.Clone(tags), f.Steps, f.Decoded, nil
+		for _, ip := range f.IPs {
+			last, _ := time.Parse(time.RFC3339, f.Last)
+			st.meet(f.Trap, ip, last)
+		}
+		st.Seen += f.Seen
+		st.Last = max(st.Last, f.Last)
+		st.Hosts, st.Marks = labMeet(st.Hosts, f.brief().Hosts), append(st.Marks, f.brief().marks...)
+		st.Seq = nil
+		for _, t := range f.brief().Tags {
+			if t != "" {
+				st.Seq = append(st.Seq, t)
+			}
+		}
+		st.Steps, st.Decoded, st.enc, st.said = f.Steps, f.Decoded, nil, nil
 		if st.Shapes = append(st.Shapes, f.Shapes); len(st.Shapes) > labFormsMax {
 			st.Shapes = slices.Delete(st.Shapes, 1, 2) // the first specimen stays
 		}
-	default:
-		return nil, nil, labBad("choose a verdict")
-	}
-	b.lab.Finds = slices.Delete(b.lab.Finds, i, i+1)
-	rules := make([]string, len(f.Steps))
-	for i, s := range f.Steps {
-		rules[i] = labRule(s)
-	}
-	if st != nil {
-		b.lab.XP += labStudyXP
-		b.addXP("lab", labStudyXP)
-		b.labScore()
 		b.labMoved(f.ID, st.ID)
-	} else {
+	}
+	slices.Sort(st.Marks)
+	if st.Marks = slices.Compact(st.Marks); len(st.Marks) > labMarksMax {
+		st.Marks = st.Marks[:labMarksMax]
+	}
+	b.labScore()
+	b.labChanged()
+	return st, nil
+}
+
+// labDismissed is what the last dismissal took away, for as long as the brain runs.
+type labDismissed struct {
+	finds []*labFind
+	links []labLink
+}
+
+// labDismiss drops finds nobody cares about. Their shapes stay known: they do
+// not come back.
+func (b *brain) labDismiss(ids []string) error {
+	links := slices.Clone(b.lab.Links)
+	finds, err := b.labTake(ids)
+	if err != nil {
+		return err
+	}
+	b.labUndone = &labDismissed{finds, links}
+	for _, f := range finds {
 		b.labMoved(f.ID, "")
 	}
 	b.labChanged()
-	return st, rules, nil
+	return nil
+}
+
+func (b *brain) labUndo() error {
+	u := b.labUndone
+	if u == nil {
+		return errLabGone
+	}
+	b.labUndone = nil
+	b.lab.Finds = append(b.lab.Finds, u.finds...)
+	slices.SortStableFunc(b.lab.Finds, func(x, y *labFind) int { return strings.Compare(x.T, y.T) })
+	here := func(id string) bool {
+		return b.labStrainByID(id) != nil || slices.ContainsFunc(b.lab.Finds, func(f *labFind) bool { return f.ID == id })
+	}
+	for _, l := range u.links {
+		if !b.labLinked(l.A, l.B) && here(l.A) && here(l.B) {
+			b.lab.Links = append(b.lab.Links, l)
+		}
+	}
+	b.labChanged()
+	return nil
 }
 
 // labEdit corrects a card of the catalog.

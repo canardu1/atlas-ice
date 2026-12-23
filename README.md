@@ -334,31 +334,29 @@ It helps you notice early; it is not a guarantee. An intruder who becomes root c
 
 ## Lab
 
-**Lab** at the top of the dashboard opens `/atlas-ice/lab`, a private page to study what this server had never seen before.
+**Lab** at the top of the dashboard opens `/atlas-ice/lab`, a private page that tells you, in plain words, about the attacks this server had never seen before. There is nothing to fill in.
 
-![The lab: new finds on the left, one of them taken apart step by step, and the catalog of named strains](docs/images/lab.png)
+![The lab: new attacks explained in one sentence each, the servers their malware comes from, and the attacks already named](docs/images/lab.png)
 
-1. **New finds.** When an attacker goes quiet for 30 minutes, the brain compares what they typed, in the fake shell and on the decoys, with everything seen before on that trap. It ignores what changes from one victim to the next (addresses, numbers, keys, passwords, made-up file names) and the commands that only look around. What is left and still unlike the rest becomes a find.
-2. **Autopsy.** The script comes split into steps. You say what each one does, with [MITRE ATT&CK](https://attack.mitre.org) techniques, then decide: a new strain, a variant of one you know (with the lines that changed), or noise. Only then does the page show what the built-in rules make of it.
-3. **Strain catalog.** A strain keeps its name, your notes and a color bar, one color per step. When it comes back, the lab recognises it, on any trap and from any address, and tells you.
+1. **Worth a look.** Attacks that brought malware, left a way back in, or hit more than one trap, latest first. Each one gets a sentence on what it does, how far it got, the servers it fetches files from, and how often it came back.
+2. **Malware servers.** All those servers in one list, with a button to copy it into your firewall. Services everybody uses, such as GitHub, stay out of it. Block the servers or look them up, but do not open them.
+3. **Known attacks.** Press **Name it** and the lab recognises that attack when it comes back, on any trap and from any address, and tells you. You can add notes and a source.
+4. **Small stuff.** New too, but nothing was downloaded and no way in was left. It stays in a closed drawer.
 
-**New to this?** The *Next* line tells you what to do now, and each technique is explained in one sentence when you pick it. **Practice case** opens two invented attacks to solve from start to finish: no XP, nothing saved.
+**Not interested** removes an attack for good; you can undo it right after.
 
-**Decode.** A step that looks encoded gets a **Decode** button. Pick a tool (Base64, Hex, URL, Gzip or a one-byte XOR) and one layer comes off; pick again if there is more underneath. The conversion is real, but it cannot open real encryption. Nothing is ever run, and passwords are masked in the text that comes out.
+**How it decides.** When an attacker goes quiet for 30 minutes, the brain compares what they typed, in the fake shell and on the decoys, with everything seen before on that trap. It ignores what changes from one victim to the next (addresses, numbers, keys, passwords, made-up file names) and the commands that only look around. The sentences come from fixed rules, with no AI: it costs nothing, and an attacker's text cannot talk its way past it. Encoded steps are opened first when they can be. If a step is not recognised, the page says so.
 
-**Trace.** Two attacks on two different traps can come from the same hands. Pick two finds or strains on the board, read their scripts side by side and click the fragment that gives them away: a folder, a host, a made-up name. The lab then reads the logs still on disk, encoded scripts included, and answers:
+**Same hands?** Attacks that share a malware server, an SSH key, a made-up folder name or an address are put together, and the page says why. It is a solid clue, not proof of who is behind them: scripts get copied.
 
-- **Holds**: both use it, and no other attacker does. The two are linked, and linked pieces form a group you can name.
-- **Weak**: a few others use it too, up to 1% of the attackers checked.
-- **Proves nothing**: it is a common word, too many use it, or only one of the two does.
+**Show the commands** opens the script step by step, with the [MITRE ATT&CK](https://attack.mitre.org) technique of each. There you also find:
 
-![Trace: two attacks on the board, linked by a folder name that only shows after decoding](docs/images/trace.png)
+- **Decode**, for a step still written in code: pick a tool (Base64, Hex, URL, Gzip or a one-byte XOR) and one layer comes off. Nothing is ever run, and passwords are masked.
+- **Compare with another attack**: two scripts side by side. Click a word they share, and the lab checks the logs still on disk to see who else uses it. If nobody does, the two are linked.
 
-A link that holds is a solid clue, not proof of who is behind it: scripts get copied. [Botnet families](#botnet-families) link addresses on their own; Trace links scripts, by hand, and catches what the families cannot see. Real links are rare, so expect a few a month.
+"New" means new to your server, not to the world: search the web before you call something unknown. The lab only reads: it bans nobody, runs nothing and never appears on the public page.
 
-"New" means new to your server, not to the world: search the web before you call something unknown. The comparison uses plain rules and no AI, so it costs nothing and an attacker's text cannot talk its way past it. The lab only reads: it bans nobody, runs nothing and never appears on the public page.
-
-At most 3 finds a day come from one address and 20 in all, so a flood cannot bury the rest. The first start fills the lab from the logs still on disk. Finds, strains, notes and links are in `/var/lib/atlas-ice/lab.json`: include it in your backups, the notes are your own work.
+At most 3 finds a day come from one address and 20 in all, so a flood cannot bury the rest. The first start fills the lab from the logs still on disk. Finds, names, notes and links are in `/var/lib/atlas-ice/lab.json`: include it in your backups, the notes are your own work.
 
 ## Gamification
 

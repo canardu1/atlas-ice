@@ -10,13 +10,11 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"fmt"
 	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 var (
@@ -201,11 +199,7 @@ func labWhoUses(ctx context.Context, shellLog, luresLog, frag string, chains [][
 
 // ---------- the links ----------
 
-const (
-	labFirstTryXP = 30
-	labLinkXP     = 10
-	labWeak       = 100 // one other attacker in this many still leaves a weak clue
-)
+const labWeak = 100 // one other attacker in this many still leaves a weak clue
 
 // labLink joins two pieces by the fragment they share.
 type labLink struct {
@@ -222,7 +216,6 @@ type labAnswer struct {
 	Kind    string `json:"kind"`
 	Others  int    `json:"others"`
 	Checked int    `json:"checked"`
-	XP      int    `json:"xp"`
 }
 
 func labPair(a, c string) string { return min(a, c) + "|" + max(a, c) }
@@ -296,23 +289,10 @@ func (b *brain) labTrace(ctx context.Context, a, c, frag string) (labAnswer, err
 			r.Kind = "weak"
 		}
 	}
-	if b.labLinked(a, c) {
+	if r.Kind != "holds" || b.labLinked(a, c) {
 		return r, nil
 	}
-	pair := labPair(a, c)
-	b.lab.Tries[pair]++
-	b.labDirty = true
-	if r.Kind != "holds" {
-		return r, nil
-	}
-	if r.XP = labLinkXP; b.lab.Tries[pair] == 1 {
-		r.XP = labFirstTryXP
-	}
-	delete(b.lab.Tries, pair)
 	b.lab.Links = append(b.lab.Links, labLink{a, c, frag, time.Now().UTC().Format(time.RFC3339)})
-	b.labTidy()
-	b.lab.XP += r.XP
-	b.addXP("lab", r.XP)
 	g := b.game()
 	g.LabLinks = max(g.LabLinks, len(b.lab.Links))
 	if !slices.ContainsFunc(p.Traps, func(t string) bool { return slices.Contains(q.Traps, t) }) {
@@ -340,122 +320,4 @@ func (b *brain) labMoved(from, to string) {
 		}
 	}
 	b.lab.Links = links
-	for pair, n := range b.lab.Tries {
-		x, y, _ := strings.Cut(pair, "|")
-		if x != from && y != from {
-			continue
-		}
-		delete(b.lab.Tries, pair)
-		if x == from {
-			x = y
-		}
-		if to != "" && x != to && !b.labLinked(x, to) {
-			b.lab.Tries[labPair(x, to)] = max(b.lab.Tries[labPair(x, to)], n)
-		}
-	}
-	if name := b.lab.Names[from]; to != "" && b.lab.Names[to] == "" && name != "" {
-		b.lab.Names[to] = name
-	}
-	delete(b.lab.Names, from)
-	b.labTidy()
-}
-
-// labGroup is a set of pieces joined by links, directly or through others.
-type labGroup struct {
-	Name   string   `json:"name"`
-	Pieces []string `json:"pieces"`
-}
-
-// labGroups lists the groups, the one with the oldest link first. A group goes
-// by the name closest to its oldest link.
-func (b *brain) labGroups() []labGroup {
-	out := []labGroup{}
-	done := map[string]bool{}
-	for _, l := range b.lab.Links {
-		if done[l.A] {
-			continue
-		}
-		g := labGroup{Pieces: []string{l.A}}
-		done[l.A] = true
-		for i := 0; i < len(g.Pieces); i++ {
-			for _, m := range b.lab.Links {
-				for _, e := range [][2]string{{m.A, m.B}, {m.B, m.A}} {
-					if e[0] == g.Pieces[i] && !done[e[1]] {
-						done[e[1]] = true
-						g.Pieces = append(g.Pieces, e[1])
-					}
-				}
-			}
-		}
-		for _, m := range b.lab.Links {
-			if g.Name == "" && slices.Contains(g.Pieces, m.A) {
-				if g.Name = b.lab.Names[m.A]; g.Name == "" {
-					g.Name = b.lab.Names[m.B]
-				}
-			}
-		}
-		out = append(out, g)
-	}
-	return out
-}
-
-// labTidy gives every piece the name of its group, and forgets the others.
-func (b *brain) labTidy() {
-	names := map[string]string{}
-	for _, g := range b.labGroups() {
-		for _, id := range g.Pieces {
-			if g.Name != "" {
-				names[id] = g.Name
-			}
-		}
-	}
-	b.lab.Names = names
-}
-
-func (b *brain) labNameGroup(id, name string) error {
-	name = strings.Join(strings.Fields(name), " ")
-	if utf8.RuneCountInString(name) > labNameMax {
-		return labBad(fmt.Sprintf("the name is longer than %d characters", labNameMax))
-	}
-	for _, g := range b.labGroups() {
-		if slices.Contains(g.Pieces, id) {
-			for _, p := range g.Pieces {
-				b.lab.Names[p] = name
-			}
-			b.labTidy()
-			b.labChanged()
-			return nil
-		}
-	}
-	return errLabGone
-}
-
-// labTies are the pairs that need no player: they share an address, or one is a
-// variant of the other.
-func (b *brain) labTies() [][2]string {
-	out, seen, at := [][2]string{}, map[string]bool{}, map[string][]string{}
-	add := func(x, y string) {
-		if pair := labPair(x, y); x != y && !seen[pair] {
-			seen[pair] = true
-			out = append(out, [2]string{x, y})
-		}
-	}
-	meet := func(id, ip string) {
-		for _, other := range at[ip] {
-			add(other, id)
-		}
-		at[ip] = append(at[ip], id)
-	}
-	for _, st := range b.lab.Strains {
-		for _, ip := range st.IPs {
-			meet(st.ID, ip)
-		}
-	}
-	for _, f := range b.lab.Finds {
-		meet(f.ID, f.IP)
-		if b.labStrainByID(f.Near) != nil {
-			add(f.Near, f.ID)
-		}
-	}
-	return out
 }
