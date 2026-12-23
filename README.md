@@ -269,7 +269,7 @@ The page behaves like a console: each section draws its frame and decodes its ti
 
 ![Kill chain: packets running along the wires into three glowing gates](docs/images/signal-kill-chain.gif)
 
-**Temporal grid:** the same week by day and hour, today first, to see when bots are busiest. A reticle marks the current hour.
+**Temporal grid:** the current week by day and hour, Monday to Sunday, to see when bots are busiest. A reticle marks the current hour; the hours after it stay empty.
 
 ![Temporal grid: a heatmap of seven days by twenty-four hours, with a yellow reticle on the current hour](docs/images/signal-temporal-grid.png)
 
