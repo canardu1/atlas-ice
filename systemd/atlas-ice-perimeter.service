@@ -1,0 +1,39 @@
+[Unit]
+Description=ATLAS//ICE read the security state of the real systems
+Documentation=https://github.com/canardu1/atlas-ice
+ConditionPathExists=/opt/atlas-ice/current/scripts/perimeter.py
+
+[Service]
+# Root on purpose: the logs and settings it reads are root's. It only reads them, and it
+# writes only in its own directory, which the brain can read but not change.
+Type=oneshot
+Group=atlas-ice
+StateDirectory=atlas-ice-perimeter
+StateDirectoryMode=0750
+ExecStart=/usr/bin/python3 -I /opt/atlas-ice/current/scripts/perimeter.py run
+TimeoutStartSec=5min
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=512M
+# once a minute: keep "Starting" and "Finished" out of the journal
+LogLevelMax=notice
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# CrowdSec answers on localhost: nothing else is reachable
+IPAddressDeny=any
+IPAddressAllow=localhost

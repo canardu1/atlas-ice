@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ATLAS//ICE — Perimeter deck</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* tokens: the same block in index.html, charts.html and lab.html (tokens_test.go checks it) */
+:root{color-scheme:dark;
+  --bg:#07060b;--panel:#100d18;--tile:#0b0912;--well:#030207;--track:#1c1728;
+  --line:#2a2140;--line-control:#6f6496;--ink:#e9f6ff;--dim:#8a93a8;--code:#9fb3c8;
+  --accent:#18f0ff;--on-accent:#07060b;--focus:#f6ff3a;
+  --red:#ff2a5f;--yellow:#f6ff3a;--violet:#b46bff;--green:#39ff88;--blue:#3aa0ff;--amber:#ffb02e;--pink:#ff5ac8;
+  --space-4:4px;--space-8:8px;--space-12:12px;--space-16:16px;--space-24:24px;
+  --cut-xs:5px;--cut-s:8px;--cut-m:14px;--cut-l:22px;
+  --control-sm:28px;--control-md:40px;--bar:32px;--meter-sm:6px;--meter-md:12px}
+/* end tokens */
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.5 "Chakra Petch",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:700;line-height:1.05;margin:0}
+.mono{font-family:"JetBrains Mono",monospace}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+body{counter-reset:sec}
+.box{position:relative;border:1px solid var(--line);background:var(--panel);padding:var(--space-16);min-width:0}
+/* the panel bar, as in index.html */
+.box.box>h2,.box.box>.sub>h2{margin:-16px -16px 14px;height:var(--bar);padding:0 14px 0 12px;background:var(--accent);color:var(--on-accent);display:flex;flex-wrap:nowrap;align-items:center;gap:var(--space-4);position:relative;white-space:nowrap;overflow:hidden}
+.box.box>.sub{display:block;margin:0 0 14px}
+.box.box>.sub>h2{margin:-16px -16px 8px}
+.box.box>h2,.box.box>.sub>h2{font-size:16px;line-height:1;text-shadow:none!important}
+.box.box>h2::after,.box.box>.sub>h2::after{content:"";margin:0 -14px 0 auto;flex:none;width:142px;align-self:stretch;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M0 0L10 6L0 12z' fill='%2307060b'/%3E%3C/svg%3E") 2px 50%/10px 12px no-repeat,linear-gradient(90deg,var(--accent) 0 18px,#07060b 18px 22px,var(--accent) 22px 28px,#07060b 28px 32px,#0000 32px),repeating-linear-gradient(135deg,#07060b 0 8px,#0000 8px 16px)}
+.box.box:has(>h2,>.sub),.rv.in .box.box:has(>h2,>.sub){border-color:var(--accent)}
+.box h2::before{counter-increment:sec;content:"■ //" counter(sec,decimal-leading-zero) " ";font:600 13px "JetBrains Mono",monospace;color:var(--on-accent);margin-right:4px}
+.box h2 em{font-style:normal}
+@supports (corner-shape:bevel){
+  .navlink{border-radius:0 0 var(--cut-s) 0;corner-shape:bevel}
+  .k,.read{border-radius:0 0 var(--cut-m) 0;corner-shape:bevel}.read{border-radius:0 0 var(--cut-xs) 0}
+  .box{border-radius:0 0 var(--cut-l) 0;corner-shape:bevel}
+}
+.sub{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.sub .small{display:block}
+.small{font-size:13px;color:var(--dim)}
+@property --edge{syntax:'<color>';inherits:false;initial-value:#18f0ff}
+.rv .box{border-color:transparent;background:
+  linear-gradient(var(--edge),var(--edge)) left top/0 1px no-repeat border-box,
+  linear-gradient(var(--edge),var(--edge)) left top/1px 0 no-repeat border-box,
+  linear-gradient(var(--edge),var(--edge)) right bottom/0 1px no-repeat border-box,
+  linear-gradient(var(--edge),var(--edge)) right bottom/1px 0 no-repeat border-box,var(--panel)}
+.rv.in .box{background-size:100% 1px,1px 100%,100% 1px,1px 100%,auto;--edge:var(--line);
+  transition:background-size .55s cubic-bezier(.6,0,.2,1),--edge .8s .7s}
+.rv>*>*{opacity:0;transform:translateY(12px)}
+.read:empty{display:none}
+.rv.in>*>*{opacity:1;transform:none;transition:opacity .5s calc(.15s + var(--i,0)*70ms),transform .5s calc(.15s + var(--i,0)*70ms)}
+
+header{border-bottom:1px solid var(--line);background:linear-gradient(90deg,color-mix(in srgb,var(--red) 13%,#0000),#0000 40%)}
+header .wrap{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding-block:14px;flex-wrap:wrap}
+.logo{font-size:clamp(26px,5vw,40px);letter-spacing:.02em}
+.logo b{color:var(--red);text-shadow:0 0 14px color-mix(in srgb,var(--red) 60%,#0000)}
+.logo span{color:var(--accent);text-shadow:0 0 14px color-mix(in srgb,var(--accent) 53%,#0000)}
+.deck{font-size:12px;letter-spacing:.08em;color:var(--dim);font-family:"JetBrains Mono",monospace;text-transform:uppercase}
+.me{display:flex;align-items:center;gap:var(--space-12);flex-wrap:wrap}
+.status{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim);font-family:"JetBrains Mono",monospace}
+.dot{width:8px;height:8px;background:var(--yellow);box-shadow:0 0 10px var(--yellow);animation:bl 2.4s infinite}
+@keyframes bl{50%{opacity:.25}}
+.glitch{animation:gl 6s infinite}
+@keyframes gl{0%,92%,100%{transform:none}93%{transform:translate(2px,-1px);filter:hue-rotate(40deg)}95%{transform:translate(-2px,1px)}}
+
+.navlink{display:inline-flex;align-items:center;min-height:var(--control-md);padding:0 var(--space-16);font:700 14px/20px "Chakra Petch",sans-serif;color:var(--ink);background:var(--tile);border:1px solid var(--line-control);text-decoration:none;transition:border-color .15s}
+.navlink:hover{border-color:var(--accent)}
+
+section.wrap,footer.wrap{padding-block:16px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(12,minmax(0,1fr))}
+.g7{grid-column:span 7}.g5{grid-column:span 5}.g6{grid-column:span 6}.g4{grid-column:span 4}.g8{grid-column:span 8}.g12{grid-column:span 12}
+@media(max-width:900px){.g4,.g5,.g6,.g7,.g8{grid-column:span 12}}
+/* a fixed height: width:100% alone scales a canvas by its aspect ratio */
+canvas.chart{display:block;width:100%;height:var(--h,240px)}
+/* as tall as the panel beside it */
+.fill{display:flex;flex-direction:column}.fill canvas.chart{flex:1 0 var(--h);min-height:0}
+.read{position:absolute;font:12px "JetBrains Mono",monospace;color:var(--ink);background:color-mix(in srgb,var(--tile) 93%,#0000);border:1px solid var(--accent);padding:5px 9px;pointer-events:none;opacity:0;transition:opacity .15s;white-space:pre;z-index:5}
+.cwrap{position:relative}
+
+.legend{display:flex;gap:var(--space-12);flex-wrap:wrap;font:12px "JetBrains Mono",monospace;color:var(--dim);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:5px;vertical-align:-1px;box-shadow:0 0 8px currentColor}
+
+.sys{display:flex;align-items:center;gap:var(--space-12) var(--space-16);flex-wrap:wrap;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c,var(--green))}
+.sys b{font-size:18px;color:var(--c,var(--green));text-shadow:0 0 14px color-mix(in srgb,var(--c,var(--green)) 50%,#0000)}
+.sys ul{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.sys li{font:600 12px/22px "JetBrains Mono",monospace;padding:0 9px;color:var(--on-accent);background:var(--c)}
+.sys .facts{margin-left:auto;font:12px "JetBrains Mono",monospace;color:var(--dim)}
+.sys .facts i{font-style:normal;color:var(--ink)}
+@media(max-width:700px){.sys .facts{margin-left:0}}
+.sys ul{max-width:100%}
+.log{display:grid;margin-top:12px;border-top:1px solid var(--line);font:13px/1.5 "JetBrains Mono",monospace;color:var(--dim)}
+.log>div{display:grid;gap:2px var(--space-12);align-items:baseline;padding:7px 0 7px 10px;border-bottom:1px solid var(--line);border-left:2px solid var(--c,var(--line))}
+.log>div.all.all{grid-template-columns:1fr}
+.log b{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.log .r{text-align:right}
+.log em{font-style:normal;font-weight:600;color:var(--c)}
+#logins>div{grid-template-columns:minmax(90px,1fr) minmax(120px,1.4fr) minmax(130px,1.4fr) 80px minmax(110px,1fr)}
+#cross>div{grid-template-columns:minmax(0,1fr) auto}
+#changes>div{grid-template-columns:150px minmax(0,1fr) auto}
+@media(max-width:700px){#logins>div,#changes>div{grid-template-columns:minmax(0,1fr) auto}#logins>div>:last-child,#changes>div>:nth-child(2){grid-column:1/-1;text-align:left}}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;font:12px/1.4 "JetBrains Mono",monospace;color:var(--dim)}
+.chips span{padding:5px 9px;background:var(--tile);border:1px solid var(--line);border-left:3px solid var(--c,var(--line))}
+.chips b{font-weight:600;color:var(--ink)}
+.more{margin:10px 0 0;font-size:13px;color:var(--dim)}
+.more code{font:12px "JetBrains Mono",monospace;color:var(--code)}
+.note{color:var(--dim);font-size:14px}
+.empty{color:var(--dim);font:13px "JetBrains Mono",monospace;padding:18px 0}
+.scanline{position:relative;overflow:hidden}
+.scanline::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,color-mix(in srgb,var(--accent) 3%,#0000) 0 1px,transparent 1px 3px)}
+.credit{font-size:12px;color:var(--dim);text-align:center;padding:26px 0 40px}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div>
+    <div class="deck">Perimeter deck</div>
+    <h1 class="logo glitch"><b>ATLAS</b><span>//ICE</span></h1>
+  </div>
+  <div class="me">
+    <div class="status"><i class="dot" id="dot"></i><span id="stat">Connecting to node…</span></div>
+    <a class="navlink" href="charts.html">Signal deck</a>
+    <a class="navlink" id="mdeck" href="machine.html" hidden>Machine deck</a>
+    <a class="navlink" id="labLink" href="lab" hidden>Lab</a>
+    <a class="navlink" href="index.html">Main deck</a>
+  </div>
+</div></header>
+
+<section class="wrap" id="hero">
+  <div class="sys" id="sys" role="status"><b id="sysT">Checking the perimeter…</b><ul id="sysL"></ul><span class="facts" id="facts"></span></div>
+  <p class="note" id="note" style="margin:10px 2px 0">The traps are the show. This page is about the real systems behind them.</p>
+</section>
+
+<div id="decks" hidden>
+<section class="wrap"><div class="grid">
+  <div class="box g12 cwrap">
+    <div class="sub"><h2>Real <em>door</em></h2><span class="small">Your real SSH, hour by hour for 7 days. Who got in goes up, who was turned away goes down.</span></div>
+    <canvas class="chart" role="img" id="door" style="--h:260px" aria-label="Logins and failed attempts on the real SSH"></canvas>
+    <div class="read" id="doorRead"></div>
+    <div class="legend" id="doorLeg"></div>
+    <div class="log" id="logins"></div>
+  </div>
+</div></section>
+
+<section class="wrap"><div class="grid">
+  <div class="box g7 cwrap fill">
+    <div class="sub"><h2>Shield <em>wall</em></h2><span class="small">Every lit brick is an hour in which a real service was attacked and the attacker was blocked. Trap bans are not counted.</span></div>
+    <canvas class="chart" role="img" id="wall" style="--h:250px" aria-label="Attacks blocked on each real service"></canvas>
+    <div class="read" id="wallRead"></div>
+    <div class="chips" id="tools"></div>
+  </div>
+  <div class="box g5 cwrap">
+    <div class="sub"><h2>Crossover</h2><span class="small">One cell per address that touched a real service in 7 days. Pink ones also met a trap.</span></div>
+    <canvas class="chart" role="img" id="mix" style="--h:120px" aria-label="Addresses seen on the real services"></canvas>
+    <div class="read" id="mixRead"></div>
+    <div class="log" id="cross"></div>
+  </div>
+</div></section>
+
+<section class="wrap"><div class="grid">
+  <div class="box g5 cwrap">
+    <div class="sub"><h2>Antivirus</h2><span class="small">The ring fills with the days since the last full scan.</span></div>
+    <canvas class="chart" role="img" id="av" style="--h:240px" aria-label="Antivirus"></canvas>
+    <div class="read" id="avRead"></div>
+  </div>
+  <div class="box g7 cwrap">
+    <div class="sub"><h2>Patch <em>level</em></h2><span class="small">Updates, restart and the days left on each certificate in use.</span></div>
+    <canvas class="chart" role="img" id="patch" style="--h:240px" aria-label="Updates and certificates"></canvas>
+    <div class="read" id="patchRead"></div>
+  </div>
+</div></section>
+
+<section class="wrap"><div class="box">
+  <div class="sub"><h2>Tripwire</h2><span class="small">What an intruder would change to come back. Any difference from the known state ends up here.</span></div>
+  <div class="chips" id="watch"></div>
+  <div class="log" id="changes"></div>
+  <p class="more">Was it you? Run <code>sudo atlas-ice perimeter ok</code> on the server. The dashboard cannot clear an alarm, so neither can someone who breaks into it.</p>
+</div></section>
+</div>
+
+<footer class="wrap"><div class="credit mono" id="credit" hidden>ATLAS//ICE perimeter deck · simulated data · real numbers appear on a live node</div></footer>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const STILL=matchMedia('(prefers-reduced-motion:reduce)').matches;
+// the theme chosen on the main deck (it saves the colour when it applies one)
+try{const c=localStorage.getItem('atlas-ice-accent');if(/^#[0-9a-f]{6}$/i.test(c||''))document.documentElement.style.setProperty('--accent',c)}catch{}
+const tok=(n=>getComputedStyle(document.documentElement).getPropertyValue('--'+n).trim());
+const CY=tok('accent'),RD=tok('red'),YL=tok('yellow'),PU=tok('violet'),DIM=tok('dim'),LINE=tok('line'),GRN=tok('green'),INK=tok('ink'),TRACK=tok('track'),BLUE=tok('blue'),AMBER=tok('amber'),PINK=tok('pink');
+const num=n=>Number(n||0).toLocaleString('en-GB');
+const MONO='"JetBrains Mono",monospace';
+
+/* ---------- section reveal + title decode (same grammar as the main deck) ---------- */
+const GLYPHS='#$%&@01<>/\\|=+*';
+const scramble=(el,ms=400)=>{
+  if(!el||STILL)return;cancelAnimationFrame(el._scr);
+  const real=el._real??el.textContent;el._real=real;el.setAttribute('aria-label',real.trim());
+  const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),ns=[];
+  for(let n;(n=w.nextNode());)if(n.data.trim())ns.push({n,txt:n._orig??n.data,last:null});
+  ns.forEach(x=>{x.n._orig=x.txt});
+  const t0=performance.now(),step=t=>{
+    const k=Math.min(1,(t-t0)/ms);
+    ns.forEach(x=>{
+      if(x.last!==null&&x.n.data!==x.last){x.dead=true;return}
+      if(x.dead)return;
+      const keep=Math.floor(x.txt.length*k);
+      x.last=x.n.data=x.txt.slice(0,keep)+[...x.txt.slice(keep)].map(c=>c===' '?' ':GLYPHS[Math.random()*GLYPHS.length|0]).join('');
+    });
+    if(k<1)el._scr=requestAnimationFrame(step);
+    else{ns.forEach(x=>{if(!x.dead)x.n.data=x.txt;delete x.n._orig});delete el._real;el.removeAttribute('aria-label')}
+  };
+  el._scr=requestAnimationFrame(step);
+};
+let S=null;
+let REV_NEXT=0;
+const reveal=el=>{
+  const now=performance.now(),at=Math.max(now,REV_NEXT);REV_NEXT=at+120;
+  setTimeout(()=>{el.classList.add('in');el.querySelectorAll('h2').forEach(scramble);if(S)redraw()},at-now);
+};
+const SEEN='IntersectionObserver' in window?new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){SEEN.unobserve(e.target);reveal(e.target)}}),{rootMargin:'0px 0px -8%'}):null;
+document.querySelectorAll('body>section.wrap').forEach((el,i)=>{
+  if(i===0)return;
+  el.classList.add('rv');
+  [...el.children].forEach((c,j)=>c.style.setProperty('--i',Math.min(j,8)));
+  if(STILL){el.classList.add('in')}else if(SEEN)SEEN.observe(el);else el.classList.add('in');
+});
+// a section jumped over (End, a fling, an anchor) is revealed as soon as it is
+// above the screen, so scrolling back never finds it blank
+if(!STILL){let pend=false;
+addEventListener('scroll',()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;
+  document.querySelectorAll('.rv:not(.in)').forEach(el=>{const r=el.getBoundingClientRect();if(r.height&&r.bottom<0){if(SEEN)SEEN.unobserve(el);el.classList.add('in');if(S)redraw()}})})},{passive:true});}
+
+/* ---------- canvas helpers ---------- */
+const fit=cv=>{
+  const r=cv.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);
+  cv.width=Math.max(80,r.width*d);cv.height=Math.max(60,r.height*d);
+  const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);
+  return{x,w:r.width,h:r.height};
+};
+/* animate a draw: fn(x,w,h,p) is called with p 0→1 */
+const animate=(cv,fn)=>{
+  const go=p=>{const{x,w,h}=fit(cv);x.clearRect(0,0,w,h);try{fn(x,w,h,p)}catch(e){cv._busy=false;throw e}};
+  if(cv._busy)return; // still playing: it reads the new data as it goes
+  if(STILL||cv._shown){go(1);return}
+  if(cv.closest('.rv:not(.in)')){go(0);return} // reveal() plays it when it comes on screen
+  cv._shown=cv._busy=true;
+  const t0=performance.now(),ms=650,step=t=>{const p=Math.min(1,(t-t0)/ms);go(p*p*(3-2*p));if(p<1)requestAnimationFrame(step);else cv._busy=false};
+  requestAnimationFrame(step);
+};
+const tip=(read,cv,html,px,py)=>{
+  if(!html){read.textContent='';read.style.opacity=0;return}
+  read.innerHTML=html;read.style.opacity=1;
+  const cw=cv.clientWidth,ch=cv.clientHeight,rw=read.offsetWidth,rh=read.offsetHeight;
+  read.style.left=Math.min(Math.max(4,px+12),cw-rw-4)+'px';
+  read.style.top=Math.min(Math.max(4,py-10),ch-rh-4)+'px';
+};
+/* every chart is drawn with the same lamp cell: a dark track, lit up to its value */
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const lg=(v,mx)=>v>0?Math.log10(1+v)/Math.log10(1+Math.max(1,mx)):0;
+const glow=(x,c,b)=>{x.shadowColor=c;x.shadowBlur=b};
+// a row (dir 'h') or column (dir 'v', from the bottom up) of n cells, k of them lit; the last one lit is the hot head
+const cells=(x,X,Y,W,H,n,k,c,dir)=>{
+  const v=dir==='v',s=(v?H:W)/n,g=Math.min(2,s*.3);
+  for(let i=0;i<n;i++){
+    const on=i<k,head=on&&i===k-1;
+    x.fillStyle=head?INK:on?c:TRACK;x.globalAlpha=head?1:on?.5+.5*(i+1)/k:.55;
+    if(head)glow(x,c,10);
+    if(v)x.fillRect(X,Y+H-(i+1)*s+g/2,W,s-g);else x.fillRect(X+i*s+g/2,Y,s-g,H);
+    x.shadowBlur=0;
+  }
+  x.globalAlpha=1;
+};
+const lit=(f,n,p)=>f>0?Math.max(1,Math.round(f*n*p)):0;
+const cutBox=(x,X,Y,W,H,c)=>{x.beginPath();x.moveTo(X,Y);x.lineTo(X+W,Y);x.lineTo(X+W,Y+H-c);x.lineTo(X+W-c,Y+H);x.lineTo(X,Y+H);x.closePath()};
+const nothing=(x,w,h,t)=>{x.fillStyle=DIM;x.font='12px '+MONO;x.textAlign='center';x.fillText(t,w/2,h/2)};
+// hover: the chart leaves its zones in _hit, the readout shows the one under the pointer
+const hover=(id,read)=>{
+  const cv=$(id),rd=$(read);
+  cv.addEventListener('mousemove',e=>{
+    const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+    const z=(cv._hit||[]).find(z=>mx>=z.x&&mx<z.x+z.w&&my>=z.y&&my<z.y+z.h);
+    tip(rd,cv,z?z.html:null,mx,my);
+  });
+  cv.addEventListener('mouseleave',()=>tip(rd,cv,null));
+};
+const say=(id,t)=>$(id).setAttribute('aria-label',t);
+const val=(n,c)=>`<b style="color:${c}">${num(n)}</b>`;
+
+const DOW=['sun','mon','tue','wed','thu','fri','sat'];
+const hourName=t=>{const d=new Date(t*1000);return`${DOW[d.getDay()]} ${String(d.getHours()).padStart(2,'0')}h`};
+const span=s=>s>=172800?Math.floor(s/86400)+' days':s>=7200?Math.floor(s/3600)+' h':s>=120?Math.floor(s/60)+' min':Math.max(0,Math.floor(s))+' s';
+
+const BLOCK=PINK;
+const day=n=>`${num(n)} day${n===1?'':'s'}`;
+const ago=t=>t?span(Math.max(0,S.now-t))+' ago':'never';
+const when=t=>{const d=new Date(t*1000);return`${d.toLocaleDateString('en-GB',{day:'2-digit',month:'short'})} ${d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`};
+const flat=(id,h)=>{const e=$(id);if(e._h!==h)e.innerHTML=e._h=h}; // rewrite only what changed: a selection in the text survives
+const days7=(x,w,h,l,iw,b)=>{for(let d=0;d<7;d++){const X=l+iw*d/7;if(d){x.strokeStyle=LINE;x.beginPath();x.moveTo(X+.5,6);x.lineTo(X+.5,h-b);x.stroke()}x.fillStyle=d===6?CY:DIM;x.textAlign='center';x.fillText(d===6?(w<500?'24h':'last 24h'):'-'+(6-d)+'d',X+iw/14,h-6)}};
+
+/* logins go up, failed attempts go down */
+const drawDoor=()=>animate($('door'),(x,w,h,p)=>{
+  const s=S.ssh,H=s.hours,N=H.length,l=42,b=22,iw=w-l-8,cw=iw/N,g=cw>4?1.4:.5,gap=8,half=Math.floor((h-b-10-gap)/2),y0=10+half,y1=y0+gap,step=5,K=Math.floor(half/step),hit=[];
+  if(!s.ok&&!s.ok7&&!s.fail7){nothing(x,w,h,'the log of the real SSH cannot be read');$('door')._hit=[];return}
+  const mo=Math.max(10,...H.map(o=>o[0])),mf=Math.max(10,...H.map(o=>o[1]));
+  x.font='11px '+MONO;days7(x,w,h,l,iw,b);
+  const line=(y,t,c)=>{y=Math.round(y)+.5;x.strokeStyle=c+'22';x.setLineDash([2,5]);x.beginPath();x.moveTo(l,y);x.lineTo(w-8,y);x.stroke();x.setLineDash([]);x.fillStyle=DIM;x.textAlign='right';x.fillText(t>=1000?t/1000+'k':t,l-7,y+4)};
+  for(let v=10;v<=mo;v*=10)line(y0-half*lg(v,mo),v,GRN);
+  for(let v=10;v<=mf;v*=10)line(y1+half*lg(v,mf),v,RD);
+  H.forEach((o,i)=>{
+    const q=Math.max(0,Math.min(1,p*1.6-i/N*.6)),X=l+i*cw;
+    [[o[0],mo,GRN,-1],[o[1],mf,RD,1]].forEach(([v,mx,c,d])=>{
+      const n=lit(lg(v,mx),K,q);
+      if(!n){x.globalAlpha=.6;x.fillStyle=TRACK;x.fillRect(X+g/2,d<0?y0-step+1:y1,cw-g,step-1.6)}
+      for(let k=0;k<n;k++){const top=k===n-1;x.globalAlpha=top?1:.35+.55*k/n;x.fillStyle=top?INK:c;x.fillRect(X+g/2,d<0?y0-(k+1)*step+1:y1+k*step,cw-g,step-1.6)}
+      x.globalAlpha=1;
+    });
+    hit.push({x:X,y:0,w:cw,h,html:`${hourName(s.first+i*3600)}\n${val(o[0],GRN)} logins\n${val(o[1],RD)} turned away`});
+  });
+  x.fillStyle=CY;x.fillRect(l,y0+gap/2-1,iw*p,1.5);
+  $('door')._hit=hit;
+  say('door',`Real SSH in 7 days: ${num(s.ok7)} logins and ${num(s.fail7)} failed attempts`);
+});
+const drawLogins=()=>{
+  const s=S.ssh,facts=[s.port?`port ${esc(s.port)}`:'',s.password==null?'':`password login ${s.password?'on':'off'}`].filter(Boolean).join(' · ');
+  flat('doorLeg',!s.ok&&!s.ok7&&!s.fail7?`<span>${facts}</span>`:`<span><i style="color:${GRN};background:${GRN}"></i>${num(s.ok7)} logins in 7 days</span><span><i style="color:${RD};background:${RD}"></i>${num(s.fail7)} turned away, ${num(s.fail24)} in 24 h</span><span>${facts}</span>`);
+  flat('logins',s.logins.map(o=>{const c=o.mark==='new'?RD:o.mark==='net'?AMBER:GRN;
+    return`<div style="--c:${c}"><b>${esc(o.user)}</b><span>${o.label==='password'?'with a password':'key '+esc(o.label)}</span><span>${esc(o.ip)}</span><span class="r">${num(o.n)}×</span><span class="r">${o.mark?`<em>${o.mark==='new'?'NEVER SEEN':'NEW NETWORK'}</em> · `:''}${ago(o.last)}</span></div>`}).join('')||`<div class="all">${s.ok?'Nobody logged in on the real SSH in 7 days.':'Unknown: the log of the real SSH cannot be read.'}</div>`);
+};
+
+/* a wall: one course of bricks per service, one brick per hour */
+const drawWall=()=>animate($('wall'),(x,w,h,p)=>{
+  const R=S.shield.rows.filter(r=>r.total||['ssh','web','mail','panel'].includes(r.id)),n=R.length,small=w<460,l=small?58:92,rt=46,b=22,iw=w-l-rt,rh=(h-b-8)/n,N=168,hit=[];
+  const mx=Math.max(3,...R.flatMap(r=>r.hours));x.font='11px '+MONO;
+  R.forEach((r,j)=>{
+    // three courses per service, each brick is an hour: they run down, then right
+    const Y=8+j*rh,ch=(rh-9)/3,cw=iw/56.5;
+    x.textAlign='left';x.fillStyle=r.total?INK:DIM;x.font='600 12px "Chakra Petch",sans-serif';x.fillText(small?({web:'Web',panel:'Panel',repeat:'Repeat'}[r.id]||r.name):r.name.replace(' offenders',''),0,Y+rh/2);
+    r.hours.forEach((v,i)=>{
+      const c=i/3|0,k=i%3,X=l+c*cw+(k%2?cw/2:0),y=Y+k*ch,on=v>0&&i/N<=p*1.05;
+      x.fillStyle=on?BLOCK:TRACK;x.globalAlpha=on?.45+.55*lg(v,mx):.55;if(on&&v>=mx*.5)glow(x,BLOCK,8);
+      x.fillRect(X+.7,y+.7,cw-1.4,ch-1.4);x.shadowBlur=0;
+      if(v)hit.push({x:X,y,w:cw,h:ch,html:`${esc(r.name)} · ${hourName(S.ssh.first+i*3600)}\n${val(v,BLOCK)} blocked`});
+    });
+    x.globalAlpha=1;x.textAlign='right';x.font='600 13px '+MONO;x.fillStyle=r.total?BLOCK:DIM;x.fillText(num(Math.round(r.total*p)),w,Y+rh/2);
+    hit.push({x:0,y:Y,w,h:rh,html:`${esc(r.name)}: ${num(r.total)} blocked in 7 days${Object.entries(r.by).map(([k,v])=>`\n${esc({waf:'ModSecurity',crowdsec:'CrowdSec',fail2ban:'fail2ban'}[k]||k)} ${num(v)}`).join('')}`});
+  });
+  x.font='11px '+MONO;x.fillStyle=DIM;x.textAlign='left';x.fillText('-7d',l,h-6);x.fillStyle=CY;x.textAlign='right';x.fillText('now',l+iw,h-6);
+  $('wall')._hit=hit;
+  say('wall','Blocked in 7 days: '+R.map(r=>`${r.name} ${num(r.total)}`).join(', '));
+});
+const drawTools=()=>flat('tools',S.shield.tools.map(t=>`<span style="--c:${t.state==='on'?GRN:t.state==='off'?RD:LINE}"><b>${esc(t.name)}</b> ${t.state==='on'?'on'+(t.banned==null?'':` · ${num(t.banned)} banned now`):t.state==='off'?(t.id==='waf'?'not blocking':'stopped'):'not installed'}</span>`).join(''));
+
+const drawMix=()=>animate($('mix'),(x,w,h,p)=>{
+  const N=S.real,k=S.both;if(!N){nothing(x,w,h,'no address touched a real service');$('mix')._hit=[];return}
+  const top=38,H=h-top,cap=1200,n=Math.min(N,cap),q=Math.min(n,k?Math.max(1,Math.round(k*n/N)):0),s=Math.max(3,Math.min(16,Math.floor(Math.sqrt(w*H/n)))),fix=(s,c=Math.floor(w/s))=>Math.ceil(n/c)*s<=H?s:fix(s-1),z=fix(s),c=Math.floor(w/z);
+  for(let i=0;i<n;i++){const on=i<q,X=(i%c)*z,Y=top+(i/c|0)*z;x.fillStyle=on?PINK:CY;x.globalAlpha=i<n*p?(on?1:.32):.08;if(on&&z>5)glow(x,PINK,6);x.fillRect(X+.7,Y+.7,z-1.4,z-1.4);x.shadowBlur=0}
+  x.globalAlpha=1;x.textAlign='left';x.fillStyle=PINK;x.font='700 27px "Chakra Petch",sans-serif';const t=num(Math.round(k*p));x.fillText(t,0,25);const tw=x.measureText(t).width;
+  x.font='12px '+MONO;x.fillStyle=INK;x.fillText(`of ${num(N)} also met a trap`,tw+12,24);
+  $('mix')._hit=[{x:0,y:0,w,h,html:`${val(k,PINK)} met a trap and a real service\n${num(N-k)} came only for the real ones`}];
+  say('mix',`${num(k)} of ${num(N)} addresses that touched a real service also met a trap`);
+});
+const SVC={ssh:'SSH',web:'websites',mail:'mail',panel:'server panel',ftp:'FTP',other:'other'};
+const drawCross=()=>flat('cross',S.cross.slice(0,6).map(o=>`<div style="--c:${PINK}"><b>${esc(o.name||o.ip)}</b><span class="r">${ago(o.last)}</span><span>${esc(o.ip)}${o.cc?' · '+esc(o.cc):''}</span><span class="r">${o.trapFirst?'trap first':'real first'} → ${o.services.map(v=>esc(SVC[v.id]||v.id)).join(', ')}</span></div>`).join('')||'<div>Nobody has crossed from the traps to the real services.</div>');
+
+const drawAv=()=>animate($('av'),(x,w,h,p)=>{
+  const a=S.av;$('av')._hit=[];
+  if(!a.name){nothing(x,w,h,'no antivirus found on this server');say('av','No antivirus found');return}
+  const never=a.scan===0,d=a.scan?Math.floor((S.now-a.scan)/86400):0,bad=a.infected>0||a.on===false,c=bad?RD:never||d>40?AMBER:a.scan?GRN:DIM,R=Math.min(h/2-10,w*.25),cx=R+10,cy=h/2,N=40,A=2*Math.PI/N,on=never?N:a.scan?Math.min(N,Math.max(1,d)):0;
+  for(let r=0;r<3;r++)for(let i=0;i<N;i++){
+    const s=-Math.PI/2+i*A,o=R-r*R*.15,q=i<on*p;
+    x.beginPath();x.arc(cx,cy,o,s+.025,s+A-.025);x.arc(cx,cy,o-R*.115,s+A-.028,s+.028,true);x.closePath();
+    x.fillStyle=q?c:TRACK;x.globalAlpha=q?(never?.28:(1-r*.2)*(.5+.5*i/on)):.55;x.fill();
+  }
+  x.globalAlpha=1;x.textAlign='center';x.fillStyle=c;x.font=`700 ${Math.round(R*.27)}px "Chakra Petch",sans-serif`;
+  x.fillText(never?'NEVER':a.scan?(d?d+' d':'TODAY'):'?',cx,cy+R*.06);x.font='11px '+MONO;x.fillStyle=DIM;x.fillText(never?'scanned':a.scan?(d?'since scan':'scanned'):'no record',cx,cy+R*.06+16);
+  const L=cx+R+20,row=(t,v,k,i)=>{const y=cy-74+i*42;x.textAlign='left';x.font='11px '+MONO;x.fillStyle=DIM;x.fillText(t,L,y);x.font='700 17px "Chakra Petch",sans-serif';x.fillStyle=k;x.fillText(v,L,y+19)};
+  const sd=a.sigs?Math.floor((S.now-a.sigs)/86400):null;
+  row('ENGINE',a.name+(a.on===false?' stopped':''),a.on===false?RD:INK,0);
+  row('INFECTED FILES',a.infected==null?'unknown':never?'not known yet':num(a.infected),a.infected?RD:INK,1);
+  row('SIGNATURES',sd==null?'unknown':sd?day(sd)+' old':'today',sd>7?AMBER:INK,2);
+  row(a.plan?'FULL SCAN':'LIVE PROTECTION',a.plan||(a.live?'on':'off'),INK,3);
+  $('av')._hit=[{x:0,y:0,w,h,html:`${esc(a.name)}\nlast full scan: ${a.scan==null?'no record':ago(a.scan)}${a.files?`, ${num(a.files)} files`:''}\nlive protection ${a.live?'on':'off'}`}];
+  say('av',`${a.name}: last scan ${a.scan==null?'not recorded':ago(a.scan)}, infected files ${a.infected==null||never?'unknown':num(a.infected)}`);
+});
+
+const drawPatch=()=>animate($('patch'),(x,w,h,p)=>{
+  const u=S.patch,C=S.certs.days,rb=u.reboot?Math.floor((S.now-u.reboot)/86400):-1,hit=[];
+  [[u.ok?num(u.pending):'?','updates waiting',u.pending?INK:GRN],[u.ok?num(u.security):'?','for security',u.security?AMBER:GRN],[rb<0?'NO':rb?rb+' d':'TODAY',rb<0?'restart needed':'restart pending',rb<0?GRN:AMBER]].forEach(([v,t,c],i)=>{const X=i*w/3;x.textAlign='left';x.fillStyle=c;x.font='700 27px "Chakra Petch",sans-serif';x.fillText(v,X,25);x.fillStyle=DIM;x.font='11px '+MONO;x.fillText(t,X,43)});
+  hit.push({x:0,y:0,w,h:50,html:`automatic updates ${u.auto?'on':'off'}\nlast check ${ago(u.checked)}${u.pkgs.length?'\nrestart asked by '+esc(u.pkgs.slice(0,3).join(', '))+(u.pkgs.length>3?` +${u.pkgs.length-3}`:''):''}`});
+  const top=76,b=36,l=34,ih=h-top-b,iw=w-l,M=90;
+  x.font='11px '+MONO;x.fillStyle=DIM;x.textAlign='left';x.fillText('CERTIFICATES, DAYS LEFT',0,top-10);
+  if(!C.length)nothing(x,w,h+top,'no certificate found');
+  else{
+    for(const v of [30,60,90]){const y=Math.round(top+ih*(1-v/M))+.5;x.strokeStyle=CY+'20';x.setLineDash([2,5]);x.beginPath();x.moveTo(l,y);x.lineTo(w,y);x.stroke();x.setLineDash([]);x.fillStyle=DIM;x.textAlign='right';x.fillText(v,l-7,y+4)}
+    const cw=iw/C.length,bw=Math.max(2,Math.min(38,cw-Math.min(8,cw*.25))),K=Math.floor(ih/6);
+    C.forEach((d,i)=>{const X=l+i*cw+(cw-bw)/2,c=d<0?RD:d<=7?AMBER:CY;cells(x,X,top,bw,ih,K,d<0?0:Math.max(1,Math.round(Math.min(1,d/M)*K*p)),c,'v');
+      if(d<0){x.fillStyle=RD;glow(x,RD,8);x.fillRect(X,top+ih-4,bw,4);x.shadowBlur=0}
+      if(cw>=24){x.textAlign='center';x.fillStyle=c;x.font='600 11px '+MONO;x.fillText(d<0?'EXP':d,X+bw/2,top+ih+15)}
+      hit.push({x:l+i*cw,y:top,w:cw,h:ih+18,html:d<0?`<b style="color:${RD}">expired</b> ${day(-d)} ago`:`<b style="color:${c}">${day(d)}</b> left`})});
+  }
+  if(S.certs.self){x.font='11px '+MONO;x.fillStyle=DIM;x.textAlign='left';x.fillText(`+ ${num(S.certs.self)} self-signed, not counted`,0,h-4)}
+  $('patch')._hit=hit;
+  say('patch',`${num(u.pending)} updates waiting, ${num(u.security)} for security. ${rb<0?'No restart needed':'Restart pending for '+day(rb)}. ${num(C.length)} certificates, ${C.length?(C[0]<0?'the first has expired':`the first expires in ${day(C[0])}`):''}`);
+});
+
+const KIND={keys:'SSH keys',admins:'administrators',users:'login accounts',ports:'open ports',jobs:'scheduled jobs',units:'system services',sshd:'SSH settings',preload:'preloaded libraries'};
+const drawTrip=()=>{
+  const T=S.trip,open=T.changes.filter(c=>!c.ack),by=k=>open.filter(c=>c.kind===k);
+  flat('watch',Object.keys(KIND).filter(k=>k in T.watch).map(k=>{const o=by(k);return`<span style="--c:${o.some(c=>c.level==='bad')?RD:o.length?AMBER:GRN}"><b>${num(T.watch[k])}</b> ${KIND[k]}</span>`}).join(''));
+  flat('changes',T.changes.slice(0,14).map(c=>`<div style="--c:${c.ack?LINE:c.level==='bad'?RD:AMBER}"><span>${when(c.t)}</span><b>${esc(c.text)}</b><span class="r">${c.ack?'seen':`<em>${c.level==='bad'?'CHECK NOW':'check'}</em>`}</span></div>`).join('')||`<div style="--c:${GRN}"><span>${when(S.since)}</span><b>Known state recorded. Nothing has changed since.</b><span></span></div>`);
+};
+
+const STATE={off:['Perimeter monitor turned off','PERIMETER=false in /etc/atlas-ice/atlas-ice.env'],missing:['No readings yet','The first one arrives within a minute of the installation. If it does not, look at: systemctl status atlas-ice-perimeter.timer'],broken:['Readings damaged','Look at: journalctl -u atlas-ice-perimeter']};
+const drawSys=()=>{
+  const a=S.alerts,bad=a.some(o=>o.level==='bad'),st=STATE[S.state],c=bad?RD:st?DIM:a.length?AMBER:GRN;
+  $('sys').style.setProperty('--c',c);
+  const t=st?st[0]:bad?'Attention needed':a.length?'Keep an eye on this':'Perimeter secure';
+  if($('sysT').textContent!==t)$('sysT').textContent=t; // a live region: speak only when it changes
+  const m=8,li=a.slice(0,m).map(o=>`<li style="--c:${o.level==='bad'?RD:AMBER}">${esc(o.text)}</li>`).join('')+(a.length>m?`<li style="--c:${DIM}">+${a.length-m} more</li>`:'');
+  flat('sysL',li);
+  if(st)$('note').textContent=st[1];
+  $('facts').innerHTML=st?'':`read <i>${ago(S.now)}</i>`;
+};
+['door','wall','mix','av','patch'].forEach(i=>hover(i,i+'Read'));
+
+const redraw=()=>{drawSys();const on=!STATE[S.state];$('decks').hidden=!on;if(!on)return;drawDoor();drawLogins();drawWall();drawTools();drawMix();drawCross();drawAv();drawPatch();drawTrip()};
+let RSZ=0;addEventListener('resize',()=>{clearTimeout(RSZ);RSZ=setTimeout(()=>{if(S)redraw()},120)});
+document.fonts?.ready.then(()=>{if(S)redraw()}); // canvas text needs the web fonts
+
+/* ---------- live ---------- */
+const link=(ok,t)=>{$('stat').textContent=t;$('dot').style.cssText=ok?'':`background:${RD};box-shadow:0 0 10px ${RD}`};
+const got=s=>{S=s;S.read=S.now;S.now=Math.max(S.now,Date.now()/1000|0);redraw()};
+let DEMO=false,LAST=0;
+const poll=async()=>{
+  if(DEMO){got(demo());return}
+  try{
+    const r=await fetch('api/perimeter',{cache:'no-store'});
+    if(r.status===404&&!S)throw 'demo';
+    if(!r.ok)throw 'down';
+    const s=await r.json();LAST=Date.now();link(s.state==='ok',s.state==='ok'?'LIVE · every minute':s.state==='stale'?'Collector silent':'No readings');$('labLink').hidden=$('mdeck').hidden=false;got(s);
+  }catch(e){
+    // a monitor must never show made-up or old numbers as if they were live
+    if(e==='demo'||location.protocol==='file:'){DEMO=true;link(true,'Demo mode · no node connected');$('note').textContent='Simulated data generated in the page: install ATLAS//ICE on your server to see the real perimeter.';$('credit').hidden=false;got(demo())}
+    else{link(false,LAST?`Signal lost · last reading ${span((Date.now()-LAST)/1000)} ago`:'No answer from the node · retrying');
+      $('sys').style.setProperty('--c',RD);$('sysT').textContent=LAST?'Signal lost: these numbers are old':'No answer from the node'}
+  }
+};
+let BUSY=false;
+const tick=async()=>{if(BUSY||document.hidden)return;BUSY=true;try{await poll()}finally{BUSY=false}};
+document.addEventListener('visibilitychange',tick);
+
+/* ---------- demo data ---------- */
+let DM=null;
+const demo=()=>{
+  const now=Date.now()/1000|0,r=Math.random,D=86400;
+  if(!DM){
+    const first=(Math.floor(now/3600)-167)*3600,row=(id,name,k,by)=>{const hours=Array.from({length:168},()=>r()<k?1+(r()*r()*9|0):0),total=hours.reduce((a,b)=>a+b,0);return{id,name,hours,total,by:total?{[by]:total}:{}}};
+    const hours=Array.from({length:168},(_,i)=>[i%24>8&&i%24<19&&r()<.25?1+(r()*4|0):0,r()<.5?(r()*r()*14|0):0]),sum=k=>hours.reduce((a,o)=>a+o[k],0);
+    DM={state:'ok',since:now-20*D,ssh:{ok:true,port:'52222',password:false,root:'without-password',first,hours,ok7:sum(0),fail7:sum(1),fail24:hours.slice(-24).reduce((a,o)=>a+o[1],0),logins:[{user:'root',ip:'198.51.100.7',label:'laptop',n:sum(0),first,last:now-1500,mark:''}]},
+      shield:{tools:[{id:'fail2ban',name:'fail2ban',state:'on',banned:3},{id:'crowdsec',name:'CrowdSec',state:'on',banned:41},{id:'waf',name:'ModSecurity',state:'on',banned:null}],rows:[row('ssh','SSH',.12,'crowdsec'),row('web','Websites',.55,'waf'),row('mail','Mail',.3,'fail2ban'),row('panel','Server panel',.02,'fail2ban')]},
+      av:{name:'ClamAV',on:null,live:true,scan:null,files:0,infected:null,sigs:now-D*.4,plan:''},patch:{ok:true,pending:4,security:0,checked:now-9000,auto:true,reboot:0,pkgs:[]},certs:{days:[24,31,52,60,77,88],self:1},
+      trip:{watch:{keys:2,admins:3,users:3,ports:7,jobs:21,units:9,sshd:1,preload:0},changes:[{t:now-6*D,level:'warn',kind:'jobs',text:'Scheduled job added: /etc/cron.d/backup',ack:true}]},alerts:[],real:164,both:23,
+      cross:[['Rusty Crab','203.0.113.24','NL','ssh',900],['Velvet Mole','203.0.113.77','US','web',7000],['Iron Gecko','198.51.100.90','SG','mail',26000]].map(([name,ip,cc,id,a],i)=>({name,ip,cc,country:'',species:'',traps:3,trapFirst:i!==1,last:now-a,services:[{id,n:2,last:now-a}]}))};
+  }
+  return{...DM,now};
+};
+tick();setInterval(tick,30000);
+</script>
+</body>
+</html>

@@ -7,7 +7,7 @@ PURGE=0; [ "${1:-}" = "--purge" ] && PURGE=1
 DOMAIN="$(grep -E '^DASH_DOMAIN=' /etc/atlas-ice/atlas-ice.env 2>/dev/null | cut -d= -f2-)"
 BAITD="$(grep -E '^BAIT_DOMAINS=' /etc/atlas-ice/atlas-ice.env 2>/dev/null | cut -d= -f2-)"
 
-for u in atlas-ice-settings.path atlas-ice-kick.path atlas-ice-update.timer atlas-ice-sync.timer atlas-ice-brain atlas-ice-shell atlas-ice-tarpit atlas-ice-lures atlas-ice-redirect atlas-ice-galah atlas-ice-gopot; do
+for u in atlas-ice-settings.path atlas-ice-kick.path atlas-ice-update.timer atlas-ice-sync.timer atlas-ice-perimeter.timer atlas-ice-brain atlas-ice-shell atlas-ice-tarpit atlas-ice-lures atlas-ice-redirect atlas-ice-galah atlas-ice-gopot; do
   systemctl disable --now "$u" >/dev/null 2>&1 || true
 done
 # stop removes the tagged NAT rules via ExecStop; drop any applied by hand too
@@ -38,7 +38,7 @@ fi
 
 rm -rf /opt/atlas-ice /etc/atlas-ice /usr/local/bin/atlas-ice /usr/local/bin/atlas-ice-galah /usr/local/bin/atlas-ice-gopot /etc/logrotate.d/atlas-ice /etc/tmpfiles.d/atlas-ice.conf
 if [ "$PURGE" -eq 1 ]; then
-  rm -rf /var/log/atlas-ice /var/lib/atlas-ice
+  rm -rf /var/log/atlas-ice /var/lib/atlas-ice /var/lib/atlas-ice-perimeter
   userdel atlas-ice >/dev/null 2>&1 || true
 fi
 echo "ATLAS//ICE removed. CrowdSec is still installed: 'apt purge crowdsec crowdsec-firewall-bouncer-iptables' to remove it too."
