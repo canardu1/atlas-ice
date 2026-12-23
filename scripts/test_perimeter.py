@@ -287,14 +287,16 @@ class Health(Base):
         self.assertEqual(self.levels(d), [("bad", "1 certificate in use has expired"), ("warn", "1 certificate expires within a week")])
         self.assertNotIn("shop", json.dumps(d))
 
-    def imunify(self, scans=(), hits=()):
+    def imunify(self, scans=(), hits=(), ignored=()):
         p = self.s.path("/var/imunify360/imunify360.db")
         os.makedirs(os.path.dirname(p))
         c = sqlite3.connect(p)
-        c.execute("create table malware_scans(started integer, completed integer, total_resources integer)")
-        c.execute("create table malware_hits(malicious integer, status text)")
-        c.executemany("insert into malware_scans values(?,?,?)", scans)
-        c.executemany("insert into malware_hits values(?,?)", hits)
+        c.execute("create table malware_scans(completed integer, total_resources integer, path text, type text)")
+        c.execute("create table malware_hits(malicious integer, status text, orig_file blob, resource_type text)")
+        c.execute("create table malware_ignore_path(path text, resource_type text)")
+        c.executemany("insert into malware_scans values(?,?,?,?)", scans)
+        c.executemany("insert into malware_hits values(?,?,?,?)", hits)
+        c.executemany("insert into malware_ignore_path values(?,?)", ignored)
         c.commit()
         c.close()
         self.s.write("/var/imunify360/files/sigs/v1/d.json", "{}", NOW - 2 * 86400)
@@ -312,19 +314,49 @@ class Health(Base):
         self.assertEqual(self.levels(d), [("warn", "ImunifyAV has no scan on record")])
 
     def test_imunify_findings(self):
-        self.imunify([(NOW - 4000, NOW - 3600, 900)], [(1, "found"), (1, "cleanup_done"), (0, "found")])
+        self.imunify([(NOW - 3600, 900, "/var/www/vhosts", "background")],
+                     [(1, "found", b"/w/a.php", "file"), (1, "cleanup_done", b"/w/b.php", "file"), (0, "found", b"/w/c.php", "file")])
         d = self.s.collect()
         self.assertEqual((d["av"]["scan"], d["av"]["files"], d["av"]["infected"]), (NOW - 3600, 900, 1))
         self.assertEqual(self.levels(d), [("bad", "ImunifyAV: 1 infected file")])
 
     @unittest.skipIf(os.geteuid() == 0, "root ignores the read-only directory")
+    def test_imunify_ignored_files_are_counted_apart(self):
+        self.imunify([(NOW - 3600, 9, "/w", "user")],
+                     [(1, "found", b"/w/venv/a.so", "file"), (1, "found", b"/w/venv/\xff.so", "file"), (1, "found", b"/w/one.php", "file"),
+                      (1, "found", b"/w/venv2/x.php", "file"), (1, "found", b"/w/venv/a.so", "db")],
+                     [("/w/venv/", "file"), ("/w/one.php", "file")])
+        d = self.s.collect()
+        self.assertEqual((d["av"]["infected"], d["av"]["ignored"]), (2, 3))  # a sibling folder and a database are not covered
+        self.assertEqual(self.levels(d), [("bad", "ImunifyAV: 2 infected files")])
+
+    def test_imunify_only_ignored_files_raise_no_alarm(self):
+        self.imunify([(NOW - 3600, 9, "/w", "user")], [(1, "found", b"/w/venv/a.so", "file")], [("/w/venv", "file")])
+        d = self.s.collect()
+        self.assertEqual((d["av"]["infected"], d["av"]["ignored"], d["alerts"]), (0, 1, []))
+
+    def test_imunify_without_an_ignore_list(self):
+        self.imunify([(NOW - 3600, 9, "/w", "user")], [(1, "found", b"/w/a.php", "file")])
+        c = sqlite3.connect(self.s.path("/var/imunify360/imunify360.db"))
+        c.execute("drop table malware_ignore_path")
+        c.commit()
+        c.close()
+        self.assertEqual(self.s.collect()["av"]["infected"], 1)
+
+    def test_imunify_scans_one_site_at_a_time(self):
+        self.imunify([(NOW - 3700, 600, "/w/a", "user"), (NOW - 3650, 30, "/w/b", "user"), (NOW - 3600, 28, "/w/a/sub", "user"),
+                      (NOW - 9000, 500, "/w/a", "user"), (NOW - 9 * 86400, 7000, "/w/old", "background"),
+                      (NOW - 60, 1, "/w/a/upload.php", "realtime")])
+        d = self.s.collect()
+        self.assertEqual((d["av"]["scan"], d["av"]["files"]), (NOW - 3600, 630))
+
     def test_imunify_in_use_and_read_only(self):
         # inside the systemd sandbox a database in WAL mode does not open in place
         self.imunify()
         p = self.s.path("/var/imunify360/imunify360.db")
         c = sqlite3.connect(p)
         c.execute("pragma journal_mode=wal")
-        c.execute("insert into malware_scans values(1, ?, 5)", (NOW - 60,))
+        c.execute("insert into malware_scans values(?, 5, '/w', 'user')", (NOW - 60,))
         c.commit()
         keep = {x: open(p + x, "rb") for x in ("", "-wal")}
         raw = {x: f.read() for x, f in keep.items()}
