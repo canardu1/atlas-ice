@@ -42,6 +42,12 @@ case "${1:-help}" in
     else
       curl -fsS -u "$user:$pass" "http://$listen/api/weekly/latest.md" || echo "No weekly report yet: the first one is written on Monday. Try: sudo atlas-ice report now"
     fi ;;
+  perimeter)
+    need_root
+    case "${2:-show}" in
+      show|ok) python3 -I "$PREFIX/current/scripts/perimeter.py" "${2:-show}" ;;
+      *) echo "Usage: atlas-ice perimeter [ok]"; exit 1 ;;
+    esac ;;
   report-token)
     need_root
     S=/etc/atlas-ice/secrets.env
@@ -66,6 +72,8 @@ Usage: atlas-ice <command>
   update        update now from GitHub         (sudo)
   reconfigure   run the setup questions again  (sudo)
   password      show the dashboard password    (sudo)
+  perimeter     changes, logins and certificates of the real systems (sudo)
+  perimeter ok  "it was me": mark those changes as seen (sudo)
   report [now]  last weekly report, or this week so far (sudo)
   report-token  new read-only token for the weekly reports (sudo)
   uninstall     remove ATLAS//ICE (--purge also deletes logs and data) (sudo)

@@ -23,7 +23,7 @@ func TestPagesCarryCSP(t *testing.T) {
 	b.cfg.Public = true
 	b.cfg.DashUser, b.cfg.DashPass = "u", "p"
 	h := b.routes()
-	for path, page := range map[string][]byte{"/": indexHTML, "/charts": chartsHTML, "/lab": labHTML, "/machine": machineHTML, "/public/": indexHTML, "/public/charts": chartsHTML} {
+	for path, page := range map[string][]byte{"/": indexHTML, "/charts": chartsHTML, "/lab": labHTML, "/machine": machineHTML, "/perimeter": perimeterHTML, "/public/": indexHTML, "/public/charts": chartsHTML} {
 		r := httptest.NewRequest("GET", path, nil)
 		r.SetBasicAuth("u", "p")
 		w := httptest.NewRecorder()
@@ -77,7 +77,7 @@ func TestSafetyHeadersEverywhere(t *testing.T) {
 
 // The CSP blocks inline handlers, and an outside script must be pinned by hash.
 func TestPagesFitTheCSP(t *testing.T) {
-	for name, page := range map[string][]byte{"index": indexHTML, "charts": chartsHTML, "lab": labHTML, "machine": machineHTML} {
+	for name, page := range map[string][]byte{"index": indexHTML, "charts": chartsHTML, "lab": labHTML, "machine": machineHTML, "perimeter": perimeterHTML} {
 		if m := regexp.MustCompile(`<[a-zA-Z][^>]*\son[a-z]+\s*=`).Find(page); m != nil {
 			t.Errorf("%s: inline handler %q", name, m)
 		}

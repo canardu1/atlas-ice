@@ -329,6 +329,8 @@ CS_MACHINE_PASSWORD="$(getv CS_MACHINE_PASSWORD "$SECRETS")"; CS_MACHINE_PASSWOR
 CS_BOUNCER_KEY="$(getv CS_BOUNCER_KEY "$SECRETS")"; CS_BOUNCER_KEY="${CS_BOUNCER_KEY:-$(rand 40)}"
 REPORT_TOKEN="$(getv REPORT_TOKEN "$SECRETS")"  # made by `atlas-ice report-token`; kept on reconfigure
 HOME_LAT="$(getv HOME_LAT "$CONF")"; HOME_LON="$(getv HOME_LON "$CONF")"
+# reads the real logs of this server as root, for the Perimeter deck
+PERIMETER="${PERIMETER:-$(getv PERIMETER "$CONF")}"; [ "$PERIMETER" = false ] || PERIMETER=true
 BAN_DURATION="$(getv BAN_DURATION "$CONF")"; BAN_AFTER_CMDS="$(getv BAN_AFTER_CMDS "$CONF")"
 BAN_ON_SESSION_END="$(getv BAN_ON_SESSION_END "$CONF")"; GEO="$(getv GEO "$CONF")"
 HUMAN_BAN="$(getv HUMAN_BAN "$CONF")"; SESSION_IDLE_MIN="$(getv SESSION_IDLE_MIN "$CONF")"
@@ -537,6 +539,7 @@ ALLOWLIST=$ALLOWLIST
 DASH_DOMAIN=$DASH_DOMAIN
 NODE_NAME=$NODE_NAME
 AUTO_UPDATE=$AUTO_UPDATE
+PERIMETER=$PERIMETER
 LURES=$LURES
 LURE_BAN=$LURE_BAN
 BAIT_DOMAINS=$BAIT_DOMAINS
@@ -683,6 +686,12 @@ else
 fi
 # Socket kick: when an IP is banned the root helper closes its sockets with `ss -K`
 systemctl enable --now atlas-ice-kick.path >/dev/null 2>&1 || warn "Socket kick for banned IPs is off: check 'systemctl status atlas-ice-kick.path'."
+# Perimeter deck: a root helper reads the security logs of the real systems once a minute
+if [ "$PERIMETER" = true ] && command -v python3 >/dev/null; then
+  systemctl enable --now atlas-ice-perimeter.timer >/dev/null 2>&1 || warn "Perimeter deck is off: check 'systemctl status atlas-ice-perimeter.timer'."
+else
+  systemctl disable --now atlas-ice-perimeter.timer >/dev/null 2>&1 || true
+fi
 if [ "$AUTO_UPDATE" = "true" ]; then
   systemctl enable --now atlas-ice-update.timer >/dev/null 2>&1
 else

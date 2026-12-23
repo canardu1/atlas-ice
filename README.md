@@ -308,6 +308,30 @@ The line at the top turns amber or red when something needs attention: a service
 
 It is private, with no public version: the load of the server would tell an attacker how well the attack is going. Other software on the server counts in the totals but is never named. The brain reads everything from `/proc`, the cgroups and the file system inside its usual sandbox, and keeps 7 days in `/var/lib/atlas-ice/machine.json`. The service tiles need cgroup v2, the default on current distributions. The page lives on the server it watches, so it cannot warn you when the whole server is down: use an outside check for that.
 
+## Perimeter deck
+
+The traps show who attacks. **Perimeter deck**, at `/atlas-ice/perimeter`, is about the real systems behind them: what got through, more than what was tried. It is updated every minute.
+
+![The perimeter deck: logins on the real SSH, attacks blocked per service, attackers seen on both sides, antivirus, updates and certificates, and changes to the system](docs/images/perimeter-deck.png)
+
+- **Real door:** logins and failed attempts on your real SSH, hour by hour for 7 days, and who logged in. A key never seen before, or a first login with a password, is red. A known key from a new network is amber.
+- **Shield wall:** what fail2ban, CrowdSec and ModSecurity blocked on SSH, websites, mail and the server panel. Bans made by the traps are not counted, and a missing or stopped tool is named.
+- **Crossover:** which attackers touched both a trap and a real service, and which came first.
+- **Antivirus:** last full scan, infected files and age of the signatures (ImunifyAV; for ClamAV only the signatures, as it keeps no record of scans).
+- **Patch level:** updates waiting, restart pending, and the days left on each certificate used by nginx or Apache.
+- **Tripwire:** changes to SSH keys, administrators, login accounts, open ports, scheduled jobs, system services and SSH settings.
+
+When it starts it takes the current state, and the logins of the last 7 days, as known: read that list once and check that it is all yours. After a change you made yourself, clear the alarm on the server:
+
+```bash
+sudo atlas-ice perimeter      # details, with the names the page leaves out
+sudo atlas-ice perimeter ok   # it was me
+```
+
+The brain, which faces the internet, gets no new permissions. A separate helper (`scripts/perimeter.py`) runs as root once a minute in a sandbox that cannot write to the system or reach anything but localhost, and leaves a summary in `/var/lib/atlas-ice-perimeter`. The brain can read it but not change it: someone who broke into the dashboard could not silence an alarm. It never bans or changes anything, and hosted sites appear only as counts. The page is private, with no public version. Set `PERIMETER=false` to turn it off.
+
+It helps you notice early; it is not a guarantee. An intruder who becomes root can fool any monitor that runs on the same server.
+
 ## Lab
 
 **Lab** at the top of the dashboard opens `/atlas-ice/lab`, a private page to study what this server had never seen before.
@@ -585,6 +609,7 @@ sudo atlas-ice bans     list active bans
 sudo atlas-ice unban IP remove a ban
 sudo atlas-ice update   update now
 sudo atlas-ice report [now]   the weekly report
+sudo atlas-ice perimeter [ok]   real systems: details, or mark the changes as yours
 sudo atlas-ice reconfigure
 sudo atlas-ice uninstall [--purge]
 ```
@@ -603,6 +628,7 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `GEO` | `ip-api` | geolocation for the globe (`off` to disable); ip-api.com is free for non-commercial use |
 | `HOME_LAT` / `HOME_LON` | `43.46` / `11.88` | where your server sits on the globe |
 | `AUTO_UPDATE` | `true` | daily update check |
+| `PERIMETER` | `true` | read the security logs of the real systems for the Perimeter deck |
 | `LURES` | all | decoys to run: `maze,wp,bait,es,eth,redis,telnet,mcp,ollama,vector,agentbait,docker,weblogic,pulsar,btc,smtp,pop3,imap,ftp,adb` |
 | `LURE_BAN` | `true` | ban bots that take the strongest baits |
 | `BAIT_DOMAINS` | none | Plesk websites that get the bait files |

@@ -40,6 +40,9 @@ var labHTML []byte
 //go:embed public/machine.html
 var machineHTML []byte
 
+//go:embed public/perimeter.html
+var perimeterHTML []byte
+
 var version = "dev"
 
 // ---------- config ----------
@@ -69,6 +72,8 @@ type config struct {
 	URLhausKey                                    string
 	URLhausDaily                                  int
 	ReportToken                                   string
+	PerimeterFile                                 string // summary of the real systems (perimeter.go)
+	PerimeterOff                                  bool
 }
 
 func env(k, d string) string {
@@ -126,6 +131,8 @@ func loadConfig() config {
 		Public:          env("PUBLIC_PAGE", "false") == "true",
 		LuresLog:        env("LURES_LOG", "/var/log/atlas-ice/lures/lures.log"),
 		GalahLog:        env("GALAH_LOG", "/var/log/atlas-ice/galah/events.jsonl"),
+		PerimeterFile:   env("PERIMETER_FILE", "/var/lib/atlas-ice-perimeter/perimeter.json"),
+		PerimeterOff:    env("PERIMETER", "true") == "false",
 		GoPotLog:        env("GOPOT_LOG", "/var/log/atlas-ice/gopot/access.log"),
 		Lures:           luresEnv(),
 		Galah:           env("GALAH", ""),
@@ -1149,7 +1156,8 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/api/decoy", auth(b.decoyAPI))
 	b.intelRoutes(mux, auth)
 	b.weeklyRoutes(mux, auth)
-	mux.HandleFunc("/api/machine", auth(b.machineAPI)) // no public twin, on purpose
+	mux.HandleFunc("/api/machine", auth(b.machineAPI))     // no public twin, on purpose
+	mux.HandleFunc("/api/perimeter", auth(b.perimeterAPI)) // nor for this one
 	b.labRoutes(mux, auth)
 	mux.HandleFunc("/api/events", auth(b.stream(false)))
 	publicOn := func(h http.HandlerFunc) http.HandlerFunc {
@@ -1175,7 +1183,7 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/public/api/events", publicOn(b.stream(true)))
 	pubIndex, pubCharts := servePage(indexHTML, true), servePage(chartsHTML, true)
 	privIndex, privCharts, privLab := servePage(indexHTML, false), servePage(chartsHTML, false), servePage(labHTML, false)
-	privMachine := servePage(machineHTML, false)
+	privMachine, privPerimeter := servePage(machineHTML, false), servePage(perimeterHTML, false)
 	mux.HandleFunc("/public/", publicOn(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/public/charts" || r.URL.Path == "/public/charts.html" {
 			pubCharts(w, r)
@@ -1194,6 +1202,10 @@ func (b *brain) routes() http.Handler {
 		}
 		if r.URL.Path == "/machine" || r.URL.Path == "/machine.html" {
 			privMachine(w, r)
+			return
+		}
+		if r.URL.Path == "/perimeter" || r.URL.Path == "/perimeter.html" {
+			privPerimeter(w, r)
 			return
 		}
 		if r.URL.Path == "/lab" || r.URL.Path == "/lab.html" {
