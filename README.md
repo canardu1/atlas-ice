@@ -291,6 +291,23 @@ The page behaves like a console: each section draws its frame and decodes its ti
 
 It refreshes every 15 seconds and wears the color theme you picked on the dashboard. With the public page on, an anonymized version is at `/atlas-ice/public/charts`.
 
+## Machine deck
+
+**Machine deck** at the top of the dashboard opens a third page, `/atlas-ice/machine`: how the server itself is doing, in the same style and updated every 5 seconds.
+
+![The machine deck: load against attacks, CPU cores, memory, network, disk and the state of each service](docs/images/machine-deck.png)
+
+- **Load vs attacks:** CPU above the line and attacks below, hour by hour for 7 days, with what the busiest hour cost.
+- **Core reactor:** the load of each CPU core, live.
+- **Memory banks:** RAM in use, file cache and swap.
+- **Net flux:** traffic in and out over the last 5 minutes, with the totals of the last 24 hours.
+- **Storage platter:** the disk that holds the ATLAS//ICE data and, after two days of readings, when it would fill up at the current pace.
+- **Trap vitals:** one tile per ATLAS//ICE service: online or down, memory against its limit, CPU, uptime and restarts.
+
+The line at the top turns amber or red when something needs attention: a service that is down or keeps restarting, a service close to its memory limit, or disk, memory or CPU over 85% (red from 95%).
+
+It is private, with no public version: the load of the server would tell an attacker how well the attack is going. Other software on the server counts in the totals but is never named. The brain reads everything from `/proc`, the cgroups and the file system inside its usual sandbox, and keeps 7 days in `/var/lib/atlas-ice/machine.json`. The service tiles need cgroup v2, the default on current distributions. The page lives on the server it watches, so it cannot warn you when the whole server is down: use an outside check for that.
+
 ## Lab
 
 **Lab** at the top of the dashboard opens `/atlas-ice/lab`, a private page to study what this server had never seen before.
