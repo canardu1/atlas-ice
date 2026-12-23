@@ -14,12 +14,13 @@ import (
 
 const labBodyMax = 16 << 10
 
-// labView is what the page shows. The shapes stay out, and so does what the
-// built-in rules think: that comes only with the answer to a verdict.
+// labView is what the page shows. The shapes stay out: they are only for comparing.
 func (b *brain) labView() map[string]any {
 	type find struct {
 		*labFind
 		Shapes   any        `json:"shapes,omitempty"` // hides the field of labFind
+		IPs      any        `json:"ips,omitempty"`
+		Brief    *labBrief  `json:"brief"`
 		NearName string     `json:"nearName,omitempty"`
 		Diff     []labLine  `json:"diff,omitempty"`
 		Encoded  []int      `json:"encoded"`
@@ -30,7 +31,7 @@ func (b *brain) labView() map[string]any {
 		if f.enc == nil {
 			f.enc = labEncodedSteps(f.Steps)
 		}
-		v := find{labFind: f, Encoded: f.enc, Decoded: labLayers(f.Steps, f.Decoded)}
+		v := find{labFind: f, Brief: f.brief(), Encoded: f.enc, Decoded: labLayers(f.Steps, f.Decoded)}
 		if st := b.labStrainByID(f.Near); st != nil {
 			v.NearName, v.Diff = st.Name, b.labCompare(f, st)
 		}
@@ -38,27 +39,30 @@ func (b *brain) labView() map[string]any {
 	}
 	strains := []any{}
 	for _, st := range b.lab.Strains {
-		strains = append(strains, labCard(st))
+		strains = append(strains, b.labCard(st))
 	}
 	links := b.lab.Links
 	if links == nil {
 		links = []labLink{}
 	}
-	return map[string]any{"links": links, "ties": b.labTies(), "groups": b.labGroups(), "finds": finds, "strains": strains, "techs": labTechs, "xp": b.lab.XP,
+	return map[string]any{"cases": b.labCases(), "servers": b.labServers(), "finds": finds, "strains": strains, "links": links, "techs": labTechs,
 		"dropped": b.lab.Dropped[time.Now().UTC().Format("2006-01-02")], "broken": b.labBroken}
 }
 
-func labCard(st *labStrain) any {
+func (b *brain) labCard(st *labStrain) any {
 	if st.enc == nil {
 		st.enc = labEncodedSteps(st.Steps)
 	}
 	return struct {
 		*labStrain
 		Shapes  any        `json:"shapes,omitempty"`
-		XPDay   any        `json:"xpDay,omitempty"`
+		Marks   any        `json:"marks,omitempty"`
+		Brief   *labBrief  `json:"brief"`
+		Hosts   []labHost  `json:"hosts"`
+		Say     string     `json:"say"`
 		Encoded []int      `json:"encoded"`
 		Decoded []labLayer `json:"decoded"`
-	}{labStrain: st, Encoded: st.enc, Decoded: labLayers(st.Steps, st.Decoded)}
+	}{labStrain: st, Brief: st.brief(), Hosts: append([]labHost{}, b.labHostsOut(labMeet(labMeet(nil, st.Hosts), st.brief().Hosts))...), Say: labSay(st.brief().facts), Encoded: st.enc, Decoded: labLayers(st.Steps, st.Decoded)}
 }
 
 func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
@@ -73,11 +77,11 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 		say(w, code, j)
 	}
 	type body struct {
-		ID, Verdict, Name, Note, Source string
-		A, B, Frag                      string
-		Tags, Chain                     []string
-		Step                            int
-		Preview                         bool
+		ID, Name, Note, Source, Into string
+		A, B, Frag                   string
+		IDs, Chain                   []string
+		Step                         int
+		Preview                      bool
 	}
 	// do is called without b.mu
 	postFree := func(do func(ctx context.Context, q body) (any, error)) http.HandlerFunc {
@@ -123,16 +127,18 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 		b.mu.Unlock()
 		say(w, http.StatusOK, j)
 	}))
-	mux.HandleFunc("/api/lab/verdict", post(func(q body) (any, error) {
-		st, rules, err := b.labVerdict(q.ID, q.Verdict, q.Tags, q.Name, q.Note, q.Source)
+	mux.HandleFunc("/api/lab/name", post(func(q body) (any, error) {
+		st, err := b.labName(q.IDs, q.Name, q.Into)
 		if err != nil {
 			return nil, err
 		}
-		out := map[string]any{"rules": rules}
-		if st != nil {
-			out["strain"] = labCard(st)
-		}
-		return out, nil
+		return map[string]any{"strain": b.labCard(st)}, nil
+	}))
+	mux.HandleFunc("/api/lab/dismiss", post(func(q body) (any, error) {
+		return map[string]bool{"ok": true}, b.labDismiss(q.IDs)
+	}))
+	mux.HandleFunc("/api/lab/undo", post(func(q body) (any, error) {
+		return map[string]bool{"ok": true}, b.labUndo()
 	}))
 	mux.HandleFunc("/api/lab/pair", post(func(q body) (any, error) {
 		p, o := b.labPieceOf(q.A), b.labPieceOf(q.B)
@@ -142,9 +148,6 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 		return map[string]any{"sides": []*labPiece{p, o}}, nil
 	}))
 	mux.HandleFunc("/api/lab/trace", postFree(func(ctx context.Context, q body) (any, error) { return b.labTrace(ctx, q.A, q.B, q.Frag) }))
-	mux.HandleFunc("/api/lab/group", post(func(q body) (any, error) {
-		return map[string]bool{"ok": true}, b.labNameGroup(q.ID, q.Name)
-	}))
 	mux.HandleFunc("/api/lab/decode", post(func(q body) (any, error) {
 		return b.labDecode(q.ID, q.Step, q.Chain, q.Preview)
 	}))

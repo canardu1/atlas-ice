@@ -47,14 +47,22 @@ func (b *brain) labSave() {
 	}
 }
 
-// labBackfill fills an empty lab from the logs, once: when there is no lab.json
-// yet. Finds carry the date of the event; no XP, no notices.
+// labBackfill reads the logs once: when there is no lab.json yet to fill the lab,
+// and when an older version wrote it to count who came back with what is waiting.
+// Finds carry the date of the event; no notices.
 func (b *brain) labBackfill(shellLog, luresLog string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.labBroken || fileExists(b.labFile()) {
+	old := fileExists(b.labFile())
+	if b.labBroken || old && b.lab.Counted {
 		return
 	}
+	if old {
+		open := b.labOpen
+		b.labOpen, b.labRecount, b.labMemo = nil, true, map[string]labClosest{}
+		defer func() { b.labOpen, b.labRecount, b.labMemo = open, false, nil }()
+	}
+	b.lab.Counted = true
 	type seen struct {
 		at             time.Time
 		trap, ip, text string
