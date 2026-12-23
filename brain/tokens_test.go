@@ -15,7 +15,7 @@ func TestPagesShareTheSameTokens(t *testing.T) {
 	if a == "" {
 		t.Fatal("index.html has no token block")
 	}
-	for name, page := range map[string][]byte{"charts.html": chartsHTML, "lab.html": labHTML} {
+	for name, page := range map[string][]byte{"charts.html": chartsHTML, "lab.html": labHTML, "machine.html": machineHTML} {
 		if reTokens.FindString(string(page)) != a {
 			t.Errorf("%s has different tokens: copy the block from index.html", name)
 		}
@@ -26,7 +26,7 @@ func TestPagesShareTheSameTokens(t *testing.T) {
 func TestPagesUseOnlyKnownVariables(t *testing.T) {
 	set := regexp.MustCompile(`--([\w-]+)\s*:`)
 	use := regexp.MustCompile(`var\(--([\w-]+)`)
-	for name, page := range map[string]string{"index.html": string(indexHTML), "charts.html": string(chartsHTML), "lab.html": string(labHTML)} {
+	for name, page := range map[string]string{"index.html": string(indexHTML), "charts.html": string(chartsHTML), "lab.html": string(labHTML), "machine.html": string(machineHTML)} {
 		known := map[string]bool{"i": true} // set by the reveal script
 		for _, m := range set.FindAllStringSubmatch(page, -1) {
 			known[m[1]] = true

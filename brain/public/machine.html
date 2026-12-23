@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ATLAS//ICE — Machine deck</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* tokens: the same block in index.html, charts.html and lab.html (tokens_test.go checks it) */
+:root{color-scheme:dark;
+  --bg:#07060b;--panel:#100d18;--tile:#0b0912;--well:#030207;--track:#1c1728;
+  --line:#2a2140;--line-control:#6f6496;--ink:#e9f6ff;--dim:#8a93a8;--code:#9fb3c8;
+  --accent:#18f0ff;--on-accent:#07060b;--focus:#f6ff3a;
+  --red:#ff2a5f;--yellow:#f6ff3a;--violet:#b46bff;--green:#39ff88;--blue:#3aa0ff;--amber:#ffb02e;--pink:#ff5ac8;
+  --space-4:4px;--space-8:8px;--space-12:12px;--space-16:16px;--space-24:24px;
+  --cut-xs:5px;--cut-s:8px;--cut-m:14px;--cut-l:22px;
+  --control-sm:28px;--control-md:40px;--bar:32px;--meter-sm:6px;--meter-md:12px}
+/* end tokens */
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.5 "Chakra Petch",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:700;line-height:1.05;margin:0}
+.mono{font-family:"JetBrains Mono",monospace}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+body{counter-reset:sec}
+.box{position:relative;border:1px solid var(--line);background:var(--panel);padding:var(--space-16);min-width:0}
+/* the panel bar, as in index.html */
+.box.box>h2,.box.box>.sub>h2{margin:-16px -16px 14px;height:var(--bar);padding:0 14px 0 12px;background:var(--accent);color:var(--on-accent);display:flex;flex-wrap:nowrap;align-items:center;gap:var(--space-4);position:relative;white-space:nowrap;overflow:hidden}
+.box.box>.sub{display:block;margin:0 0 14px}
+.box.box>.sub>h2{margin:-16px -16px 8px}
+.box.box>h2,.box.box>.sub>h2{font-size:16px;line-height:1;text-shadow:none!important}
+.box.box>h2::after,.box.box>.sub>h2::after{content:"";margin:0 -14px 0 auto;flex:none;width:142px;align-self:stretch;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M0 0L10 6L0 12z' fill='%2307060b'/%3E%3C/svg%3E") 2px 50%/10px 12px no-repeat,linear-gradient(90deg,var(--accent) 0 18px,#07060b 18px 22px,var(--accent) 22px 28px,#07060b 28px 32px,#0000 32px),repeating-linear-gradient(135deg,#07060b 0 8px,#0000 8px 16px)}
+.box.box:has(>h2,>.sub),.rv.in .box.box:has(>h2,>.sub){border-color:var(--accent)}
+.box h2::before{counter-increment:sec;content:"■ //" counter(sec,decimal-leading-zero) " ";font:600 13px "JetBrains Mono",monospace;color:var(--on-accent);margin-right:4px}
+.box h2 em{font-style:normal}
+@supports (corner-shape:bevel){
+  .navlink{border-radius:0 0 var(--cut-s) 0;corner-shape:bevel}
+  .k,.read{border-radius:0 0 var(--cut-m) 0;corner-shape:bevel}.read{border-radius:0 0 var(--cut-xs) 0}
+  .box{border-radius:0 0 var(--cut-l) 0;corner-shape:bevel}
+}
+.sub{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.sub .small{display:block}
+.small{font-size:13px;color:var(--dim)}
+@property --edge{syntax:'<color>';inherits:false;initial-value:#18f0ff}
+.rv .box{border-color:transparent;background:
+  linear-gradient(var(--edge),var(--edge)) left top/0 1px no-repeat border-box,
+  linear-gradient(var(--edge),var(--edge)) left top/1px 0 no-repeat border-box,
+  linear-gradient(var(--edge),var(--edge)) right bottom/0 1px no-repeat border-box,
+  linear-gradient(var(--edge),var(--edge)) right bottom/1px 0 no-repeat border-box,var(--panel)}
+.rv.in .box{background-size:100% 1px,1px 100%,100% 1px,1px 100%,auto;--edge:var(--line);
+  transition:background-size .55s cubic-bezier(.6,0,.2,1),--edge .8s .7s}
+.rv>*>*{opacity:0;transform:translateY(12px)}
+.read:empty{display:none}
+.rv.in>*>*{opacity:1;transform:none;transition:opacity .5s calc(.15s + var(--i,0)*70ms),transform .5s calc(.15s + var(--i,0)*70ms)}
+
+header{border-bottom:1px solid var(--line);background:linear-gradient(90deg,color-mix(in srgb,var(--red) 13%,#0000),#0000 40%)}
+header .wrap{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding-block:14px;flex-wrap:wrap}
+.logo{font-size:clamp(26px,5vw,40px);letter-spacing:.02em}
+.logo b{color:var(--red);text-shadow:0 0 14px color-mix(in srgb,var(--red) 60%,#0000)}
+.logo span{color:var(--accent);text-shadow:0 0 14px color-mix(in srgb,var(--accent) 53%,#0000)}
+.deck{font-size:12px;letter-spacing:.08em;color:var(--dim);font-family:"JetBrains Mono",monospace;text-transform:uppercase}
+.me{display:flex;align-items:center;gap:var(--space-12);flex-wrap:wrap}
+.status{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim);font-family:"JetBrains Mono",monospace}
+.dot{width:8px;height:8px;background:var(--yellow);box-shadow:0 0 10px var(--yellow);animation:bl 2.4s infinite}
+@keyframes bl{50%{opacity:.25}}
+.glitch{animation:gl 6s infinite}
+@keyframes gl{0%,92%,100%{transform:none}93%{transform:translate(2px,-1px);filter:hue-rotate(40deg)}95%{transform:translate(-2px,1px)}}
+
+.navlink{display:inline-flex;align-items:center;min-height:var(--control-md);padding:0 var(--space-16);font:700 14px/20px "Chakra Petch",sans-serif;color:var(--ink);background:var(--tile);border:1px solid var(--line-control);text-decoration:none;transition:border-color .15s}
+.navlink:hover{border-color:var(--accent)}
+
+section.wrap,footer.wrap{padding-block:16px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(12,minmax(0,1fr))}
+.g7{grid-column:span 7}.g5{grid-column:span 5}.g6{grid-column:span 6}.g4{grid-column:span 4}.g8{grid-column:span 8}.g12{grid-column:span 12}
+@media(max-width:900px){.g4,.g5,.g6,.g7,.g8{grid-column:span 12}}
+/* a fixed height: width:100% alone scales a canvas by its aspect ratio */
+canvas.chart{display:block;width:100%;height:var(--h,240px)}
+/* as tall as the panel beside it */
+.fill{display:flex;flex-direction:column}.fill canvas.chart{flex:1 0 var(--h);min-height:0}
+.read{position:absolute;font:12px "JetBrains Mono",monospace;color:var(--ink);background:color-mix(in srgb,var(--tile) 93%,#0000);border:1px solid var(--accent);padding:5px 9px;pointer-events:none;opacity:0;transition:opacity .15s;white-space:pre;z-index:5}
+.cwrap{position:relative}
+
+.legend{display:flex;gap:var(--space-12);flex-wrap:wrap;font:12px "JetBrains Mono",monospace;color:var(--dim);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:5px;vertical-align:-1px;box-shadow:0 0 8px currentColor}
+
+.sys{display:flex;align-items:center;gap:var(--space-12) var(--space-16);flex-wrap:wrap;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c,var(--green))}
+.sys b{font-size:18px;color:var(--c,var(--green));text-shadow:0 0 14px color-mix(in srgb,var(--c,var(--green)) 50%,#0000)}
+.sys ul{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.sys li{font:600 12px/22px "JetBrains Mono",monospace;padding:0 9px;color:var(--on-accent);background:var(--c)}
+.sys .facts{margin-left:auto;font:12px "JetBrains Mono",monospace;color:var(--dim)}
+.sys .facts i{font-style:normal;color:var(--ink)}
+@media(max-width:700px){.sys .facts{margin-left:0}}
+.tiles{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.tile{background:var(--tile);border:1px solid var(--line);border-top:2px solid var(--c);padding:10px 12px 12px;min-width:0}
+.tile.off{opacity:.6}
+.tile .hd{display:flex;align-items:center;gap:8px;font-size:16px}
+.tile .hd i{width:9px;height:9px;flex:none;background:var(--c);box-shadow:0 0 10px var(--c)}
+.tile.off .hd i{box-shadow:none}
+.tile .hd span{margin-left:auto;font:600 12px "JetBrains Mono",monospace;color:var(--c);text-transform:uppercase}
+.tile .m{display:grid;grid-template-columns:34px 1fr auto;gap:8px;align-items:center;margin-top:8px;font:12px "JetBrains Mono",monospace;color:var(--dim)}
+.tile .m b{font-weight:600;color:var(--ink);text-align:right;min-width:64px}
+/* the lamp cell in CSS: a track of cells, lit up to --v */
+.lamps{height:10px;background:linear-gradient(90deg,var(--mc,var(--accent)) var(--v),var(--track) 0);-webkit-mask:repeating-linear-gradient(90deg,#000 0 5px,#0000 5px 7px);mask:repeating-linear-gradient(90deg,#000 0 5px,#0000 5px 7px)}
+.tile p{margin:9px 0 0;font:12px "JetBrains Mono",monospace;color:var(--dim)}
+.note{color:var(--dim);font-size:14px}
+.empty{color:var(--dim);font:13px "JetBrains Mono",monospace;padding:18px 0}
+.scanline{position:relative;overflow:hidden}
+.scanline::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,color-mix(in srgb,var(--accent) 3%,#0000) 0 1px,transparent 1px 3px)}
+.credit{font-size:12px;color:var(--dim);text-align:center;padding:26px 0 40px}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div>
+    <div class="deck">Machine deck</div>
+    <h1 class="logo glitch"><b>ATLAS</b><span>//ICE</span></h1>
+  </div>
+  <div class="me">
+    <div class="status"><i class="dot" id="dot"></i><span id="stat">Connecting to node…</span></div>
+    <a class="navlink" href="charts.html">Signal deck</a>
+    <a class="navlink" id="labLink" href="lab" hidden>Lab</a>
+    <a class="navlink" href="index.html">Main deck</a>
+  </div>
+</div></header>
+
+<section class="wrap" id="hero">
+  <div class="sys" id="sys" role="status"><b id="sysT">Reading sensors…</b><ul id="sysL"></ul><span class="facts" id="facts"></span></div>
+  <p class="note" id="note" style="margin:10px 2px 0"></p>
+</section>
+
+<section class="wrap"><div class="grid">
+  <div class="box g12 cwrap">
+    <div class="sub"><h2>Load <em>vs attacks</em></h2><span class="small">CPU above the line, attacks below, hour by hour for 7 days. Does a wave weigh on the machine?</span></div>
+    <canvas class="chart" role="img" id="lva" style="--h:320px" aria-label="CPU load and attacks per hour over the last 7 days"></canvas>
+    <div class="read" id="lvaRead"></div>
+    <div class="legend" id="lvaLeg"><span><i style="color:var(--accent);background:var(--accent)"></i>CPU, hourly average</span><span><i style="color:var(--yellow);background:var(--yellow)"></i>CPU, highest 5 seconds</span><span><i style="color:var(--red);background:var(--red)"></i>attacks, log scale</span></div>
+  </div>
+</div></section>
+
+<section class="wrap"><div class="grid">
+  <div class="box g7 cwrap">
+    <div class="sub"><h2>Core <em>reactor</em></h2><span class="small">One column per core, live. The scale is stretched at the bottom, so an idle core still shows.</span></div>
+    <canvas class="chart" role="img" id="cores" style="--h:260px" aria-label="Load of each CPU core"></canvas>
+    <div class="read" id="coresRead"></div>
+    <div class="legend" id="coresLeg"></div>
+  </div>
+  <div class="box g5 cwrap">
+    <div class="sub"><h2>Memory <em>banks</em></h2><span class="small">Every cell is a slice of the RAM.</span></div>
+    <canvas class="chart" role="img" id="mem" style="--h:260px" aria-label="Memory in use"></canvas>
+    <div class="read" id="memRead"></div>
+    <div class="legend" id="memLeg"><span><i style="color:var(--accent);background:var(--accent)"></i>in use</span><span><i style="color:var(--blue);background:var(--blue)"></i>file cache</span><span><i style="color:var(--track);background:var(--track)"></i>free</span></div>
+  </div>
+</div></section>
+
+<section class="wrap"><div class="grid">
+  <div class="box g7 cwrap">
+    <div class="sub"><h2>Net <em>flux</em></h2><span class="small">Traffic of the last 5 minutes. In above the line, out below.</span></div>
+    <canvas class="chart" role="img" id="net" style="--h:260px" aria-label="Network traffic in the last 5 minutes"></canvas>
+    <div class="read" id="netRead"></div>
+    <div class="legend" id="netLeg"></div>
+  </div>
+  <div class="box g5 cwrap">
+    <div class="sub"><h2>Storage <em>platter</em></h2><span class="small">The disk that holds the ATLAS//ICE data.</span></div>
+    <canvas class="chart" role="img" id="disk" style="--h:260px" aria-label="Disk space in use"></canvas>
+    <div class="read" id="diskRead"></div>
+    <div class="legend" id="diskLeg"></div>
+  </div>
+</div></section>
+
+<section class="wrap"><div class="box">
+  <div class="sub"><h2>Trap <em>vitals</em></h2><span class="small">The ATLAS//ICE services. Memory is shown against the limit of each one.</span></div>
+  <div class="tiles" id="tiles"></div>
+</div></section>
+
+<footer class="wrap"><div class="credit mono" id="credit" hidden>ATLAS//ICE machine deck · simulated data · real numbers appear on a live node</div></footer>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const STILL=matchMedia('(prefers-reduced-motion:reduce)').matches;
+// the theme chosen on the main deck (it saves the colour when it applies one)
+try{const c=localStorage.getItem('atlas-ice-accent');if(/^#[0-9a-f]{6}$/i.test(c||''))document.documentElement.style.setProperty('--accent',c)}catch{}
+const tok=(n=>getComputedStyle(document.documentElement).getPropertyValue('--'+n).trim());
+const CY=tok('accent'),RD=tok('red'),YL=tok('yellow'),PU=tok('violet'),DIM=tok('dim'),LINE=tok('line'),GRN=tok('green'),INK=tok('ink'),TRACK=tok('track'),BLUE=tok('blue'),AMBER=tok('amber'),PINK=tok('pink');
+const num=n=>Number(n||0).toLocaleString('en-GB');
+const MONO='"JetBrains Mono",monospace';
+
+/* ---------- section reveal + title decode (same grammar as the main deck) ---------- */
+const GLYPHS='#$%&@01<>/\\|=+*';
+const scramble=(el,ms=400)=>{
+  if(!el||STILL)return;cancelAnimationFrame(el._scr);
+  const real=el._real??el.textContent;el._real=real;el.setAttribute('aria-label',real.trim());
+  const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),ns=[];
+  for(let n;(n=w.nextNode());)if(n.data.trim())ns.push({n,txt:n._orig??n.data,last:null});
+  ns.forEach(x=>{x.n._orig=x.txt});
+  const t0=performance.now(),step=t=>{
+    const k=Math.min(1,(t-t0)/ms);
+    ns.forEach(x=>{
+      if(x.last!==null&&x.n.data!==x.last){x.dead=true;return}
+      if(x.dead)return;
+      const keep=Math.floor(x.txt.length*k);
+      x.last=x.n.data=x.txt.slice(0,keep)+[...x.txt.slice(keep)].map(c=>c===' '?' ':GLYPHS[Math.random()*GLYPHS.length|0]).join('');
+    });
+    if(k<1)el._scr=requestAnimationFrame(step);
+    else{ns.forEach(x=>{if(!x.dead)x.n.data=x.txt;delete x.n._orig});delete el._real;el.removeAttribute('aria-label')}
+  };
+  el._scr=requestAnimationFrame(step);
+};
+let S=null;
+let REV_NEXT=0;
+const reveal=el=>{
+  const now=performance.now(),at=Math.max(now,REV_NEXT);REV_NEXT=at+120;
+  setTimeout(()=>{el.classList.add('in');el.querySelectorAll('h2').forEach(scramble);if(S)redraw()},at-now);
+};
+const SEEN='IntersectionObserver' in window?new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){SEEN.unobserve(e.target);reveal(e.target)}}),{rootMargin:'0px 0px -8%'}):null;
+document.querySelectorAll('body>section.wrap').forEach((el,i)=>{
+  if(i===0)return;
+  el.classList.add('rv');
+  [...el.children].forEach((c,j)=>c.style.setProperty('--i',Math.min(j,8)));
+  if(STILL){el.classList.add('in')}else if(SEEN)SEEN.observe(el);else el.classList.add('in');
+});
+// a section jumped over (End, a fling, an anchor) is revealed as soon as it is
+// above the screen, so scrolling back never finds it blank
+if(!STILL){let pend=false;
+addEventListener('scroll',()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;
+  document.querySelectorAll('.rv:not(.in)').forEach(el=>{const r=el.getBoundingClientRect();if(r.height&&r.bottom<0){if(SEEN)SEEN.unobserve(el);el.classList.add('in');if(S)redraw()}})})},{passive:true});}
+
+/* ---------- canvas helpers ---------- */
+const fit=cv=>{
+  const r=cv.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);
+  cv.width=Math.max(80,r.width*d);cv.height=Math.max(60,r.height*d);
+  const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);
+  return{x,w:r.width,h:r.height};
+};
+/* animate a draw: fn(x,w,h,p) is called with p 0→1 */
+const animate=(cv,fn)=>{
+  const go=p=>{const{x,w,h}=fit(cv);x.clearRect(0,0,w,h);try{fn(x,w,h,p)}catch(e){cv._busy=false;throw e}};
+  if(cv._busy)return; // still playing: it reads the new data as it goes
+  if(STILL||cv._shown){go(1);return}
+  if(cv.closest('.rv:not(.in)')){go(0);return} // reveal() plays it when it comes on screen
+  cv._shown=cv._busy=true;
+  const t0=performance.now(),ms=650,step=t=>{const p=Math.min(1,(t-t0)/ms);go(p*p*(3-2*p));if(p<1)requestAnimationFrame(step);else cv._busy=false};
+  requestAnimationFrame(step);
+};
+const tip=(read,cv,html,px,py)=>{
+  if(!html){read.textContent='';read.style.opacity=0;return}
+  read.innerHTML=html;read.style.opacity=1;
+  const cw=cv.clientWidth,ch=cv.clientHeight,rw=read.offsetWidth,rh=read.offsetHeight;
+  read.style.left=Math.min(Math.max(4,px+12),cw-rw-4)+'px';
+  read.style.top=Math.min(Math.max(4,py-10),ch-rh-4)+'px';
+};
+/* every chart is drawn with the same lamp cell: a dark track, lit up to its value */
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const lg=(v,mx)=>v>0?Math.log10(1+v)/Math.log10(1+Math.max(1,mx)):0;
+const glow=(x,c,b)=>{x.shadowColor=c;x.shadowBlur=b};
+// a row (dir 'h') or column (dir 'v', from the bottom up) of n cells, k of them lit; the last one lit is the hot head
+const cells=(x,X,Y,W,H,n,k,c,dir)=>{
+  const v=dir==='v',s=(v?H:W)/n,g=Math.min(2,s*.3);
+  for(let i=0;i<n;i++){
+    const on=i<k,head=on&&i===k-1;
+    x.fillStyle=head?INK:on?c:TRACK;x.globalAlpha=head?1:on?.5+.5*(i+1)/k:.55;
+    if(head)glow(x,c,10);
+    if(v)x.fillRect(X,Y+H-(i+1)*s+g/2,W,s-g);else x.fillRect(X+i*s+g/2,Y,s-g,H);
+    x.shadowBlur=0;
+  }
+  x.globalAlpha=1;
+};
+const lit=(f,n,p)=>f>0?Math.max(1,Math.round(f*n*p)):0;
+const cutBox=(x,X,Y,W,H,c)=>{x.beginPath();x.moveTo(X,Y);x.lineTo(X+W,Y);x.lineTo(X+W,Y+H-c);x.lineTo(X+W-c,Y+H);x.lineTo(X,Y+H);x.closePath()};
+const nothing=(x,w,h,t)=>{x.fillStyle=DIM;x.font='12px '+MONO;x.textAlign='center';x.fillText(t,w/2,h/2)};
+// hover: the chart leaves its zones in _hit, the readout shows the one under the pointer
+const hover=(id,read)=>{
+  const cv=$(id),rd=$(read);
+  cv.addEventListener('mousemove',e=>{
+    const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+    const z=(cv._hit||[]).find(z=>mx>=z.x&&mx<z.x+z.w&&my>=z.y&&my<z.y+z.h);
+    tip(rd,cv,z?z.html:null,mx,my);
+  });
+  cv.addEventListener('mouseleave',()=>tip(rd,cv,null));
+};
+const say=(id,t)=>$(id).setAttribute('aria-label',t);
+const val=(n,c)=>`<b style="color:${c}">${num(n)}</b>`;
+
+const DOW=['sun','mon','tue','wed','thu','fri','sat'];
+const hourName=t=>{const d=new Date(t*1000);return`${DOW[d.getDay()]} ${String(d.getHours()).padStart(2,'0')}h`};
+const size=b=>{const u=['B','KB','MB','GB','TB','PB'];let i=0;b=+b||0;while(b>=1000&&i<5){b/=1024;i++}return(i&&b<10?b.toFixed(1):Math.round(b))+' '+u[i]};
+const rate=b=>size(b)+'/s';
+const pc=p=>(p>0&&p<10?p.toFixed(1):Math.round(p))+'%';
+const span=s=>s>=172800?Math.floor(s/86400)+' days':s>=7200?Math.floor(s/3600)+' h':s>=120?Math.floor(s/60)+' min':Math.max(0,Math.floor(s))+' s';
+const level=(p,c=CY)=>p>=95?RD:p>=85?AMBER:c; // the same thresholds as machine.go
+const root=p=>Math.sqrt(Math.max(0,Math.min(100,p))/100); // an idle machine still shows its few percent
+
+/* CPU goes up, attacks go down, hour under hour */
+const drawLva=()=>animate($('lva'),(x,w,h,p)=>{
+  const H=S.hours,N=H.length,pad={l:42,r:8,t:24,b:22},iw=w-pad.l-pad.r,cw=iw/N,g=cw>4?1.4:.5,gap=8;
+  const room=h-pad.t-pad.b-gap,up=Math.round(room*.56),dn=room-up,y0=pad.t+up,y1=y0+gap,step=5,mx=Math.max(10,...H.map(o=>o.attacks)),hit=[];
+  x.font='11px '+MONO;
+  const line=(y,t,c)=>{y=Math.round(y)+.5;x.strokeStyle=c+'22';x.setLineDash([2,5]);x.beginPath();x.moveTo(pad.l,y);x.lineTo(w-pad.r,y);x.stroke();x.setLineDash([]);x.fillStyle=DIM;x.textAlign='right';x.fillText(t,pad.l-7,y+4)};
+  for(const v of [10,50,100])line(y0-up*root(v),v+'%',CY);
+  for(let v=10;v<=mx;v*=10)line(y1+dn*lg(v,mx),v>=1000?v/1000+'k':v,RD);
+  for(let d=0;d<7;d++){
+    const X=pad.l+iw*d/7;
+    if(d){x.strokeStyle=LINE;x.beginPath();x.moveTo(X+.5,pad.t);x.lineTo(X+.5,h-pad.b);x.stroke()}
+    x.fillStyle=d===6?CY:DIM;x.textAlign='center';x.fillText(d===6?(w<500?'24h':'last 24h'):'-'+(6-d)+'d',X+iw/14,h-6);
+  }
+  H.forEach((o,i)=>{
+    const q=Math.max(0,Math.min(1,p*1.6-i/N*.6)),X=pad.l+i*cw,known=o.cpu!=null;
+    if(known){
+      const n=lit(root(o.cpu),Math.floor(up/step),q),c=level(o.cpu);
+      for(let k=0;k<n;k++){const top=k===n-1;x.globalAlpha=top?1:.25+.6*k/n;x.fillStyle=top?INK:c;x.fillRect(X+g/2,y0-(k+1)*step+1,cw-g,step-1.6)}
+      x.globalAlpha=.8*q;x.fillStyle=YL;x.fillRect(X+g/2,y0-up*root(o.max),cw-g,1.5);
+    }else{x.globalAlpha=.6;x.fillStyle=TRACK;x.fillRect(X+g/2,y0-step+1,cw-g,step-1.6)}
+    const m=lit(lg(o.attacks,mx),Math.floor(dn/step),q);
+    for(let k=0;k<m;k++){const top=k===m-1;x.globalAlpha=top?1:.25+.6*k/m;x.fillStyle=RD;x.fillRect(X+g/2,y1+k*step,cw-g,step-1.6)}
+    x.globalAlpha=1;
+    hit.push({x:X,y:0,w:cw,h,html:`${hourName(o.t)}\nCPU ${known?`<b style="color:${CY}">${pc(o.cpu)}</b>, highest ${pc(o.max)}`:'not recorded'}\n${val(o.attacks,RD)} attacks`});
+  });
+  x.fillStyle=CY;x.fillRect(pad.l,y0+gap/2-1,iw*p,1.5);
+  // the question of the panel, answered: what the busiest hour cost
+  const kn=H.map((o,i)=>i).filter(i=>H[i].cpu!=null&&H[i].attacks>0),pk=kn.reduce((a,i)=>a<0||H[i].attacks>H[a].attacks?i:a,-1);
+  if(p===1&&pk>=0&&kn.length>2){
+    const o=H[pk],X=pad.l+(pk+.5)*cw,left=X>w/2,Y=pad.t-10,s=w<500?`${num(o.attacks)} → CPU ${pc(o.cpu)}`:`BUSIEST HOUR ${num(o.attacks)} attacks → CPU ${pc(o.cpu)}`;
+    x.font='600 11px '+MONO;const tw=x.measureText(s).width+16,bx=left?X-tw-12:X+12;
+    x.strokeStyle=YL;x.setLineDash([2,3]);x.beginPath();x.moveTo(X,y1);x.lineTo(X,Y);x.stroke();x.setLineDash([]);x.beginPath();x.moveTo(X,Y);x.lineTo(left?X-12:X+12,Y);x.stroke();
+    x.fillStyle=YL;cutBox(x,bx,Y-9,tw,18,5);x.fill();x.fillStyle='#07060b';x.textAlign='left';x.fillText(s,bx+6,Y+4);
+  }
+  $('lva')._hit=hit;
+  say('lva',`CPU and attacks per hour over the last 7 days. ${pk>=0?`In the busiest hour, ${num(H[pk].attacks)} attacks and CPU at ${pc(H[pk].cpu)}`:'No hour with both recorded yet'}`);
+});
+
+/* live columns: SHOWN glides towards the last reading */
+let SHOWN=[];
+const drawCores=()=>animate($('cores'),(x,w,h,p)=>{
+  const C=SHOWN,n=C.length;if(!n){nothing(x,w,h,'no reading');return}
+  const pad={l:42,t:22,b:22},iw=w-pad.l,ih=h-pad.t-pad.b,cw=iw/n,K=Math.floor(ih/8),bw=Math.max(2,Math.min(64,cw-Math.min(12,cw*.25))),hit=[];
+  x.font='11px '+MONO;
+  for(const v of [1,10,50,100]){const y=Math.round(pad.t+ih*(1-root(v)))+.5;x.strokeStyle=CY+'20';x.setLineDash([2,5]);x.beginPath();x.moveTo(pad.l,y);x.lineTo(w,y);x.stroke();x.setLineDash([]);x.fillStyle=DIM;x.textAlign='right';x.fillText(v+'%',pad.l-7,y+4)}
+  C.forEach((v,i)=>{
+    const X=pad.l+i*cw+(cw-bw)/2,c=level(v),q=Math.max(0,Math.min(1,p*1.5-i/n*.5));
+    cells(x,X,pad.t,bw,ih,K,lit(root(v),K,q),c,'v');
+    if(cw>=30){x.textAlign='center';x.font='600 12px '+MONO;x.fillStyle=c;x.fillText(pc(v),X+bw/2,13)}
+    if(cw>=16||i%4===0){x.textAlign='center';x.font='11px '+MONO;x.fillStyle=DIM;x.fillText((cw>=26?'C':'')+i,X+bw/2,h-6)}
+    hit.push({x:pad.l+i*cw,y:0,w:cw,h,html:`core ${i}\n<b style="color:${c}">${pc(v)}</b> busy`});
+  });
+  $('cores')._hit=hit;
+});
+let GLIDE=0;
+const glide=()=>{
+  const from=SHOWN,to=S.cores,cv=$('cores');cancelAnimationFrame(GLIDE);
+  say('cores',`Load of ${to.length} cores: `+to.map(pc).join(', '));
+  if(STILL||from.length!==to.length||!cv._shown||cv._busy){SHOWN=to.slice();drawCores();return}
+  const t0=performance.now(),step=t=>{const k=Math.max(0,Math.min(1,(t-t0)/600)),e=k*k*(3-2*k);SHOWN=to.map((v,i)=>from[i]+(v-from[i])*e);drawCores();if(k<1)GLIDE=requestAnimationFrame(step)};
+  GLIDE=requestAnimationFrame(step);
+};
+
+const drawMem=()=>animate($('mem'),(x,w,h,p)=>{
+  const m=S.mem;if(!m.total){nothing(x,w,h,'no reading');return}
+  const cols=20,rows=8,N=cols*rows,top=44,bot=m.swapTotal?34:4,cw=w/cols,ch=(h-top-bot)/rows,P=m.used/m.total*100,c=level(P);
+  const u=lit(m.used/m.total,N,1),k=Math.min(N-u,Math.round(m.cache/m.total*N)),show=Math.round(N*p);
+  for(let i=0;i<N;i++){
+    const X=(i%cols)*cw,Y=top+(i/cols|0)*ch,on=i<u&&i<show,ca=!on&&i<u+k&&i<show;
+    cutBox(x,X+1,Y+1,cw-2,ch-2,Math.min(4,cw*.25));
+    x.fillStyle=on?(i===u-1?INK:c):ca?BLUE:TRACK;x.globalAlpha=on?(i===u-1?1:.5+.5*i/u):ca?.35:.55;
+    if(on&&i===u-1)glow(x,c,10);x.fill();x.shadowBlur=0;
+  }
+  x.globalAlpha=1;x.textAlign='left';x.fillStyle=c;x.font='700 27px "Chakra Petch",sans-serif';x.fillText(pc(P*p),0,28);
+  const tw=x.measureText(pc(P*p)).width;x.font='12px '+MONO;x.fillStyle=INK;x.fillText(`${size(m.used)} of ${size(m.total)}`,tw+12,27);
+  x.textAlign='right';x.fillStyle=DIM;if(w>330)x.fillText(`1 cell = ${size(m.total/N)}`,w,27);
+  if(m.swapTotal){const s=m.swapUsed/m.swapTotal,t=`${size(m.swapUsed)} / ${size(m.swapTotal)}`;x.textAlign='left';x.fillText('SWAP',0,h-8);const r=x.measureText(t).width;x.textAlign='right';x.fillText(t,w,h-8);const W=w-r-58,n=Math.floor(W/7);cells(x,44,h-18,W,11,n,lit(s,n,p),level(s*100,PU),'h')}
+  const third=(a,b,t)=>({x:0,y:a,w,h:b,html:t});
+  $('mem')._hit=[third(0,h-bot,`<b style="color:${c}">${size(m.used)}</b> in use\n<b style="color:${BLUE}">${size(m.cache)}</b> file cache, given back on demand\n${size(Math.max(0,m.total-m.used-m.cache))} free`),third(h-bot,bot,`${size(m.swapUsed)} of swap in use`)];
+  say('mem',`Memory: ${size(m.used)} of ${size(m.total)} in use, ${pc(P)}`);
+});
+
+const drawNet=()=>animate($('net'),(x,w,h,p)=>{
+  const L=S.live,N=60,pad={l:66,r:4,t:12,b:22},iw=w-pad.l-pad.r,cw=iw/N,half=(h-pad.t-pad.b-6)/2,y0=pad.t+half,y1=y0+6,step=5,K=Math.floor(half/step),hit=[];
+  const mx=Math.max(10240,...L.map(o=>Math.max(o[1],o[2])));
+  x.font='11px '+MONO;
+  for(const f of [.5,1])for(const s of [-1,1]){const y=Math.round(s<0?y0-half*f:y1+half*f)+.5;x.strokeStyle=(s<0?CY:PU)+'20';x.setLineDash([2,5]);x.beginPath();x.moveTo(pad.l,y);x.lineTo(w-pad.r,y);x.stroke();x.setLineDash([]);x.fillStyle=DIM;x.textAlign='right';x.fillText(rate(mx*f),pad.l-6,y+4)}
+  for(let i=0;i<N;i++){
+    const o=L[L.length-N+i],X=pad.l+i*cw,q=Math.max(0,Math.min(1,p*1.6-i/N*.6)),W=Math.max(1,cw-1.4);
+    if(!o){x.fillStyle=TRACK;x.globalAlpha=.6;x.fillRect(X,y0-step+1,W,step-1.6);x.fillRect(X,y1,W,step-1.6);x.globalAlpha=1;continue}
+    [[o[1],CY,-1],[o[2],PU,1]].forEach(([v,c,s])=>{const n=lit(v/mx,K,q);for(let k=0;k<n;k++){const t=k===n-1;x.globalAlpha=t?1:.3+.6*k/n;x.fillStyle=t?INK:c;x.fillRect(X,s<0?y0-(k+1)*step+1:y1+k*step,W,step-1.6)}});
+    x.globalAlpha=1;
+    const ago=(N-1-i)*5;hit.push({x:X,y:0,w:cw,h,html:`${ago?span(ago)+' ago':'now'}\n<b style="color:${CY}">${rate(o[1])}</b> in\n<b style="color:${PU}">${rate(o[2])}</b> out`});
+  }
+  x.fillStyle=DIM;x.textAlign='left';x.fillText('-5 min',pad.l,h-6);x.textAlign='right';x.fillStyle=CY;x.fillText('now',w-pad.r,h-6);
+  $('net')._hit=hit;
+  const d=S.hours.slice(-24),sum=k=>size(d.reduce((a,o)=>a+(o[k]||0),0));
+  $('netLeg').innerHTML=`<span><i style="color:${CY};background:${CY}"></i>in ${rate(S.net.rx)} · ${sum('rx')} in 24 h</span><span><i style="color:${PU};background:${PU}"></i>out ${rate(S.net.tx)} · ${sum('tx')} in 24 h</span>`;
+  say('net',`Network traffic now: ${rate(S.net.rx)} in, ${rate(S.net.tx)} out`);
+});
+
+/* a platter: four tracks filled together, with the two alarm marks on the rim */
+const TREND={learning:()=>'forecast after 2 days of data',steady:()=>'not filling up',filling:d=>d>365?'full in over a year':`full in about ${num(d)} ${d===1?'day':'days'}`};
+const drawDisk=()=>animate($('disk'),(x,w,h,p)=>{
+  const d=S.disk;if(!d.total){nothing(x,w,h,'no reading');return}
+  const P=d.used/(d.used+d.free)*100,soon=d.trend==='filling'&&d.fillDays<=30,c=level(P),R=Math.min(h/2-10,w*.27),cx=R+12,cy=h/2,N=72,A=2*Math.PI/N,on=lit(P/100,N,p);
+  for(let r=0;r<4;r++)for(let i=0;i<N;i++){
+    const a=-Math.PI/2+i*A,o=R-r*R*.13;
+    x.beginPath();x.arc(cx,cy,o,a+.012,a+A-.012);x.arc(cx,cy,o-R*.1,a+A-.014,a+.014,true);x.closePath();
+    x.fillStyle=i<on?(i===on-1?INK:c):TRACK;x.globalAlpha=i<on?(i===on-1?1:(1-r*.18)*(.45+.55*i/on)):.55;
+    if(i===on-1)glow(x,c,8);x.fill();x.shadowBlur=0;
+  }
+  x.globalAlpha=1;x.lineWidth=2;
+  for(const[v,k]of[[85,AMBER],[95,RD]]){const a=-Math.PI/2+v/100*2*Math.PI;x.strokeStyle=k;x.beginPath();x.moveTo(cx+Math.cos(a)*(R+2),cy+Math.sin(a)*(R+2));x.lineTo(cx+Math.cos(a)*(R+8),cy+Math.sin(a)*(R+8));x.stroke()}
+  x.lineWidth=1;x.textAlign='center';x.fillStyle=c;x.font=`700 ${Math.round(R*.27)}px "Chakra Petch",sans-serif`;x.fillText(pc(P*p),cx,cy+R*.09);
+  const L=cx+R+22;let y=cy-52;x.textAlign='left';
+  for(const[t,v,k]of[['USED',size(d.used),INK],['FREE',size(d.free),INK]]){x.font='11px '+MONO;x.fillStyle=DIM;x.fillText(t,L,y);x.font='700 21px "Chakra Petch",sans-serif';x.fillStyle=k;x.fillText(v,L,y+21);y+=46}
+  x.font='11px '+MONO;x.fillStyle=DIM;x.fillText('FORECAST',L,y);x.font='600 12px '+MONO;x.fillStyle=soon?AMBER:INK;
+  let ln='',yy=y+17;for(const wd of TREND[d.trend](d.fillDays).split(' ')){if(ln&&x.measureText(ln+' '+wd).width>w-L){x.fillText(ln,L,yy);yy+=15;ln=wd}else ln=ln?ln+' '+wd:wd}x.fillText(ln,L,yy);
+  $('disk')._hit=[{x:0,y:0,w,h,html:`<b style="color:${c}">${size(d.used)}</b> used\n${size(d.free)} free\namber at 85%, red at 95%`}];
+  say('disk',`Disk: ${pc(P)} used, ${size(d.free)} free, ${TREND[d.trend](d.fillDays)}`);
+});
+
+const drawTiles=()=>{
+  $('tiles').innerHTML=S.services.map(s=>{
+    const up=s.state==='up',c=up?'var(--green)':s.state==='down'?'var(--red)':'var(--dim)',mp=s.limit?s.mem/s.limit*100:0,re=s.restarts;
+    return`<div class="tile ${esc(s.state)}" style="--c:${c}"><div class="hd"><i></i><b>${esc(s.name)}</b><span>${{up:'online',down:'down',off:'not enabled'}[s.state]||''}</span></div>${up?`
+      <div class="m"><span>RAM</span><div class="lamps" style="--v:${Math.min(100,mp).toFixed(1)}%;--mc:${level(mp)}"></div><b title="${s.limit?'limit '+size(s.limit):'no limit'}">${size(s.mem)}</b></div>
+      <div class="m"><span>CPU</span><div class="lamps" style="--v:${(root(s.cpu)*100).toFixed(1)}%"></div><b title="percent of one core">${pc(s.cpu)}</b></div>
+      <p>up ${span(s.up)} · ${re?`${num(re)} restart${re===1?'':'s'} in 7 days`:'no restarts'}</p>`:`<p>${s.state==='down'?'Enabled, but no process is running.':'This decoy is turned off in the configuration.'}</p>`}</div>`}).join('')||'<div class="empty">this system does not show its services (cgroup v2 is needed)</div>';
+};
+
+const drawSys=()=>{
+  const a=S.alerts,bad=a.some(o=>o.level==='bad'),c=!S.ok?DIM:bad?RD:a.length?AMBER:GRN;
+  $('sys').style.setProperty('--c',c);
+  const t=!S.ok?'No sensors on this system':a.length?(bad?'Attention needed':'Keep an eye on this'):'All systems nominal';
+  if($('sysT').textContent!==t)$('sysT').textContent=t; // a live region: speak only when it changes
+  const h=a.map(o=>`<li style="--c:${o.level==='bad'?RD:AMBER}">${esc(o.text)}</li>`).join('');
+  if($('sysL')._h!==h)$('sysL').innerHTML=$('sysL')._h=h;
+  $('facts').innerHTML=S.ok?`up <i>${span(S.uptime)}</i> · load <i>${S.load.map(v=>v.toFixed(2)).join(' ')}</i> · <i>${S.cores.length}</i> cores`:'';
+};
+['lva','cores','mem','net','disk'].forEach(i=>hover(i,i+'Read'));
+
+const redraw=()=>{drawSys();drawLva();drawCores();drawMem();drawNet();drawDisk();drawTiles()};
+let RSZ=0;addEventListener('resize',()=>{clearTimeout(RSZ);RSZ=setTimeout(()=>{if(S)redraw()},120)});
+document.fonts?.ready.then(()=>{if(S)redraw()}); // canvas text needs the web fonts
+
+/* ---------- live ---------- */
+const link=(ok,t)=>{$('stat').textContent=t;$('dot').style.cssText=ok?'':`background:${RD};box-shadow:0 0 10px ${RD}`};
+const got=s=>{S=s;redraw();glide()};
+let DEMO=false,LAST=0;
+const poll=async()=>{
+  if(DEMO){got(demo());return}
+  try{
+    const r=await fetch('api/machine',{cache:'no-store'});
+    if(r.status===404&&!S)throw 'demo';
+    if(!r.ok)throw 'down';
+    const s=await r.json();LAST=Date.now();link(true,'LIVE · every 5 s');$('labLink').hidden=false;got(s);
+  }catch(e){
+    // a monitor must never show made-up or old numbers as if they were live
+    if(e==='demo'||location.protocol==='file:'){DEMO=true;link(true,'Demo mode · no node connected');$('note').textContent='Simulated data generated in the page: install ATLAS//ICE on your server to see the real machine.';$('credit').hidden=false;got(demo())}
+    else{link(false,LAST?`Signal lost · last reading ${span((Date.now()-LAST)/1000)} ago`:'No answer from the node · retrying');
+      $('sys').style.setProperty('--c',RD);$('sysT').textContent=LAST?'Signal lost: these numbers are old':'No answer from the node'}
+  }
+};
+let BUSY=false;
+const tick=async()=>{if(BUSY||document.hidden)return;BUSY=true;try{await poll()}finally{BUSY=false}};
+document.addEventListener('visibilitychange',tick);
+
+/* ---------- demo data ---------- */
+const DM={live:[],hours:null};
+const demo=()=>{
+  const now=Date.now()/1000|0,G=2**30,M=2**20,r=Math.random;
+  if(!DM.hours){
+    const h0=Math.floor(now/3600)*3600;
+    DM.hours=Array.from({length:168},(_,i)=>{const t=h0-(167-i)*3600,b=i===121?2400:0,a=Math.round(20+60*r()*r()+b),cpu=2+3*r()+a/220;return{t,attacks:a,cpu,max:Math.min(100,cpu*(2+3*r())),rx:4e7+a*6e4,tx:2e7+a*3e4}});
+    for(let i=0;i<59;i++)DM.live.push([4+6*r(),2e4+9e4*r()*r(),1e4+6e4*r()*r()]);
+  }
+  DM.live.push([4+6*r(),2e4+9e4*r()*r(),1e4+6e4*r()*r()]);if(DM.live.length>60)DM.live.shift();
+  const l=DM.live.at(-1),sv=(id,name,mem,limit,cpu,up,restarts=0)=>({id,name,state:'up',mem:mem*M,limit:limit*M,cpu:cpu*(.5+r()),up,restarts});
+  return{ok:true,now,uptime:1641000,load:[.42,.36,.31],cpu:l[0],cores:Array.from({length:8},()=>2+22*r()*r()),mem:{total:16*G,used:3.4*G,cache:7.6*G,swapTotal:G,swapUsed:.05*G},
+    net:{rx:l[1],tx:l[2]},disk:{total:160*G,used:41*G,free:111*G,trend:'filling',fillDays:214},live:DM.live,hours:DM.hours,alerts:[],
+    services:[sv('brain','Brain',26,128,1.2,66000,1),sv('shell','AI shell',41,256,.4,66000,1),sv('tarpit','Tarpit',4,128,.1,66000,1),sv('lures','Decoys',9,192,.3,66000,1),sv('galah','Galah',228,384,.6,66000,1),{id:'gopot',name:'go-pot',state:'off',mem:0,limit:0,cpu:0,up:0,restarts:0}]};
+};
+tick();setInterval(tick,5000);
+</script>
+</body>
+</html>

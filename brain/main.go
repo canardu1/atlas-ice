@@ -37,6 +37,9 @@ var chartsHTML []byte
 //go:embed public/lab.html
 var labHTML []byte
 
+//go:embed public/machine.html
+var machineHTML []byte
+
 var version = "dev"
 
 // ---------- config ----------
@@ -270,6 +273,7 @@ type brain struct {
 
 	banMu    sync.Mutex
 	banCache map[string]*banStat
+	machine  *machine                    // the server itself (machine.go)
 	tcpAt    time.Time                   // when /proc/net/tcp was last read
 	tcpLive  map[netip.Addr]map[int]bool // established remote addrs by local port
 
@@ -316,6 +320,7 @@ func newBrain(cfg config) *brain {
 	readJSON(filepath.Join(cfg.DataDir, "state.json"), &b.S)
 	readJSON(filepath.Join(cfg.DataDir, "geo.json"), &b.geo)
 	b.tlLoad()
+	b.machine = newMachine("", cfg.DataDir)
 	b.weekLoad()
 	b.labLoad()
 	if b.S.Countries == nil {
@@ -348,6 +353,7 @@ func (b *brain) save() {
 	writeJSON(filepath.Join(b.cfg.DataDir, "state.json"), b.S)
 	writeJSON(filepath.Join(b.cfg.DataDir, "geo.json"), b.geo)
 	b.tlSave()
+	b.machine.save()
 	b.weekSave()
 	b.labSave()
 }
@@ -1143,6 +1149,7 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/api/decoy", auth(b.decoyAPI))
 	b.intelRoutes(mux, auth)
 	b.weeklyRoutes(mux, auth)
+	mux.HandleFunc("/api/machine", auth(b.machineAPI)) // no public twin, on purpose
 	b.labRoutes(mux, auth)
 	mux.HandleFunc("/api/events", auth(b.stream(false)))
 	publicOn := func(h http.HandlerFunc) http.HandlerFunc {
@@ -1168,6 +1175,7 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/public/api/events", publicOn(b.stream(true)))
 	pubIndex, pubCharts := servePage(indexHTML, true), servePage(chartsHTML, true)
 	privIndex, privCharts, privLab := servePage(indexHTML, false), servePage(chartsHTML, false), servePage(labHTML, false)
+	privMachine := servePage(machineHTML, false)
 	mux.HandleFunc("/public/", publicOn(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/public/charts" || r.URL.Path == "/public/charts.html" {
 			pubCharts(w, r)
@@ -1182,6 +1190,10 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/", auth(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/charts" || r.URL.Path == "/charts.html" {
 			privCharts(w, r)
+			return
+		}
+		if r.URL.Path == "/machine" || r.URL.Path == "/machine.html" {
+			privMachine(w, r)
 			return
 		}
 		if r.URL.Path == "/lab" || r.URL.Path == "/lab.html" {
@@ -1300,6 +1312,8 @@ func main() {
 	every(10*time.Second, b.pollDecisions)
 	every(5*time.Second, b.rdapTick)
 	every(30*time.Second, b.save)
+	b.machine.tick(time.Now())
+	every(machineStep, func() { b.machine.tick(time.Now()) })
 	every(10*time.Second, b.shellAccountsTick)
 	b.hist.prune(time.Now())
 	every(time.Hour, func() { b.hist.prune(time.Now()) })
