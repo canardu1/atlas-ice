@@ -317,7 +317,7 @@ The traps show who attacks. **Perimeter deck**, at `/atlas-ice/perimeter`, is ab
 - **Real door:** logins and failed attempts on your real SSH, hour by hour for 7 days, and who logged in. A key never seen before, or a first login with a password, is red. A known key from a new network is amber.
 - **Shield wall:** what fail2ban, CrowdSec and ModSecurity blocked on SSH, websites, mail and the server panel. Bans made by the traps are not counted, and a missing or stopped tool is named.
 - **Crossover:** which attackers touched both a trap and a real service, and which came first.
-- **Antivirus:** last full scan, infected files and age of the signatures (ImunifyAV; for ClamAV only the signatures, as it keeps no record of scans).
+- **Antivirus:** last full scan, infected files and age of the signatures (ImunifyAV; for ClamAV only the signatures, as it keeps no record of scans). Files in ImunifyAV's ignore list raise no alarm, but are still counted apart.
 - **Patch level:** updates waiting, restart pending, and the days left on each certificate used by nginx or Apache.
 - **Tripwire:** changes to SSH keys, administrators, login accounts, open ports, scheduled jobs, system services and SSH settings.
 

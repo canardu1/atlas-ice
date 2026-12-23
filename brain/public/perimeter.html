@@ -382,11 +382,11 @@ const drawAv=()=>animate($('av'),(x,w,h,p)=>{
   const L=cx+R+20,row=(t,v,k,i)=>{const y=cy-74+i*42;x.textAlign='left';x.font='11px '+MONO;x.fillStyle=DIM;x.fillText(t,L,y);x.font='700 17px "Chakra Petch",sans-serif';x.fillStyle=k;x.fillText(v,L,y+19)};
   const sd=a.sigs?Math.floor((S.now-a.sigs)/86400):null;
   row('ENGINE',a.name+(a.on===false?' stopped':''),a.on===false?RD:INK,0);
-  row('INFECTED FILES',a.infected==null?'unknown':never?'not known yet':num(a.infected),a.infected?RD:INK,1);
+  row('INFECTED FILES',a.infected==null?'unknown':never?'not known yet':num(a.infected)+(a.ignored?` + ${num(a.ignored)} ignored`:''),a.infected?RD:INK,1);
   row('SIGNATURES',sd==null?'unknown':sd?day(sd)+' old':'today',sd>7?AMBER:INK,2);
   row(a.plan?'FULL SCAN':'LIVE PROTECTION',a.plan||(a.live?'on':'off'),INK,3);
   $('av')._hit=[{x:0,y:0,w,h,html:`${esc(a.name)}\nlast full scan: ${a.scan==null?'no record':ago(a.scan)}${a.files?`, ${num(a.files)} files`:''}\nlive protection ${a.live?'on':'off'}`}];
-  say('av',`${a.name}: last scan ${a.scan==null?'not recorded':ago(a.scan)}, infected files ${a.infected==null||never?'unknown':num(a.infected)}`);
+  say('av',`${a.name}: last scan ${a.scan==null?'not recorded':ago(a.scan)}, infected files ${a.infected==null||never?'unknown':num(a.infected)}${a.ignored?`, ${num(a.ignored)} in the ignore list`:''}`);
 });
 
 const drawPatch=()=>animate($('patch'),(x,w,h,p)=>{

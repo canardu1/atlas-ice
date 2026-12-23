@@ -493,12 +493,24 @@ def check_av(s, now):
     p = "/var/imunify360/imunify360.db"
     if os.path.exists(s.path(p)):
         av = {"name": "ImunifyAV", "on": s.active("imunify-antivirus.service", "imunify-antivirus.socket"), "live": s.active("imunify-realtime-av.service"),
-              "scan": None, "files": 0, "infected": None, "sigs": max([s.mtime(f) for f in s.glob("/var/imunify360/files/sigs/*/*") if os.path.isfile(s.path(f))] or [0]), "plan": ""}
+              "scan": None, "files": 0, "infected": None, "ignored": 0, "sigs": max([s.mtime(f) for f in s.glob("/var/imunify360/files/sigs/*/*") if os.path.isfile(s.path(f))] or [0]), "plan": ""}
         try:
             with s.db(p) as c:
-                r = c.execute("select completed, total_resources from malware_scans where completed > 0 order by completed desc limit 1").fetchone()
-                av["scan"], av["files"] = (int(r[0]), int(r[1] or 0)) if r else (0, 0)
-                av["infected"] = c.execute("select count(*) from malware_hits where malicious = 1 and status not in ('cleanup_done', 'cleanup_removed')").fetchone()[0]
+                # one round is one scan per site; checks of a single uploaded file are not a scan
+                rows = c.execute("select completed, total_resources, path from malware_scans where completed > 0 and type in ('on-demand', 'background', 'user') order by completed desc limit 5000").fetchall()
+                av["scan"], seen = int(rows[0][0]) if rows else 0, {}
+                for t, n, path in rows:
+                    if t > av["scan"] - 86400:
+                        seen.setdefault((path or "").rstrip("/") + "/", int(n or 0))
+                av["files"] = sum(n for p1, n in seen.items() if not any(p1 != p2 and p1.startswith(p2) for p2 in seen))
+                # a file in the ignore list stays in the archive: the owner has judged it, so it is told apart
+                try:
+                    skip = [(p1.rstrip("/") + "/", kind) for p1, kind in c.execute("select path, resource_type from malware_ignore_path")]
+                except sqlite3.Error:
+                    skip = []
+                hits = [(os.fsdecode(f) + "/", kind) for f, kind in c.execute("select orig_file, resource_type from malware_hits where malicious = 1 and status not in ('cleanup_done', 'cleanup_removed')")]
+                av["ignored"] = sum(any(kind == k and f.startswith(p1) for p1, k in skip) for f, kind in hits)
+                av["infected"] = len(hits) - av["ignored"]
         except sqlite3.Error:
             pass
         # its own command line would wake the engine every time: read the settings file instead
