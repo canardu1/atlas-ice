@@ -151,11 +151,22 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 .kstrip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--space-8)}
 @media(max-width:600px){.kstrip{grid-template-columns:repeat(auto-fit,minmax(105px,1fr))}}
 @media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}.panel .term{flex:none;height:clamp(260px,55vh,440px)}}
-.globe{position:relative;height:clamp(360px,62vh,620px);background:radial-gradient(circle at 50% 50%,color-mix(in srgb,var(--accent) 8%,#0000),#0000 60%);border:1px solid var(--line)}
+.globe{--gc:#18f0ff;--lc:var(--dim);position:relative;height:clamp(400px,72vh,760px);overflow:hidden;border:1px solid var(--line);touch-action:pan-y;cursor:grab}.globe.drag{cursor:grabbing}
 .globe canvas{display:block;width:100%;height:100%}
-.globe .tag{position:absolute;left:14px;top:12px;font-size:13px;color:var(--dim)}
-.globe .tag strong{color:var(--yellow);font-weight:700}
-@media(max-width:560px){.globe{height:clamp(300px,50vh,420px)}.globe .tag{top:54px}}
+.globe .tag{position:absolute;left:14px;top:12px;font-size:13px;color:var(--dim);pointer-events:none}.globe .tag i{display:inline-block;width:6px;height:6px;margin:0 8px 2px 0;background:var(--lc)}
+.globe .tag strong{color:var(--ink);font-weight:400}
+.gkey{position:absolute;left:14px;bottom:12px;font-size:12px;line-height:1.5;color:var(--dim);pointer-events:none;white-space:nowrap}.gkey b{font-weight:400}.gkey i{display:block;width:120px;height:2px;margin:3px 0;background:linear-gradient(90deg,color-mix(in srgb,var(--gc) 25%,var(--bg)),var(--gc) 60%,var(--ink))}.gkey span{display:flex;width:120px;justify-content:space-between}
+.globe:has(.tlbar:not([hidden])) .gkey{display:none}
+.lb,#gLock{position:absolute;left:0;top:0;pointer-events:none;font-family:"JetBrains Mono",monospace;text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 6px var(--bg)}
+.lb{white-space:nowrap;font-size:11px;line-height:1.2;color:var(--dim);opacity:0;transition:opacity .4s}.lb span{color:var(--gc)}
+#gLock{width:22px;height:22px;margin:-11px 0 0 -11px}#gLock svg{position:absolute;inset:0;overflow:visible;fill:none;stroke:currentColor}
+#gLock.on svg{animation:glock .45s cubic-bezier(.2,.8,.2,1)}@keyframes glock{from{scale:2.4;opacity:0}}
+#gLock p{position:absolute;left:44px;top:-25px;margin:0;padding:3px 6px;background:color-mix(in srgb,var(--bg) 85%,#0000);font-size:11px;line-height:1.4;white-space:nowrap}#gLock small{display:block;color:var(--dim);font-size:11px}
+#gLock.l p{left:auto;right:46px;text-align:right}#gLock.l .ld{scale:-1 1;transform-origin:11px 0}
+.ginfo{position:absolute;right:14px;top:56px;z-index:2;width:220px;padding:10px 12px;font-size:12px;line-height:1.5;background:color-mix(in srgb,var(--bg) 90%,#0000);border:1px solid var(--line-control)}.ginfo h3{margin:0;padding-right:28px;font:600 13px/1.5 "JetBrains Mono",monospace;overflow-wrap:anywhere}.ginfo p{margin:2px 0 0;color:var(--dim)}.ginfo p b{color:var(--gc);font-weight:400}
+.ginfo button{position:absolute;right:0;top:0;width:36px;min-height:36px;padding:0;border:0;background:none;clip-path:none}
+@media(max-width:560px){.globe{height:min(64vh,500px)}.globe .tag{top:54px}.ginfo{left:14px;right:14px;top:auto;bottom:76px;width:auto}}
+@media(prefers-reduced-motion:reduce){#gLock.on svg{animation:none}}
 .gbtn{position:absolute;right:30px;top:10px;display:flex;gap:8px;z-index:2}
 .tlbar{position:absolute;left:14px;right:14px;bottom:12px;display:flex;justify-content:space-between;align-items:flex-end;gap:var(--space-8);font:13px "JetBrains Mono",monospace;color:var(--dim);pointer-events:none}
 .tlbar b{display:block;font:700 22px "Chakra Petch",sans-serif;color:var(--ink)}
@@ -184,7 +195,11 @@ details.fold>.box,details.fold>.row{margin-top:10px}
 </style>
 <section class="wrap hero">
   <div class="hcol">
-  <div class="globe" id="globe"><div class="tag mono">last attack: <strong id="last">—</strong></div>
+  <div class="globe" id="globe"><div class="tag mono"><i></i>last attack: <strong id="last">—</strong></div>
+    <div class="gkey mono" id="gKey" hidden>attacks by country<i></i><span><b>1</b><b id="gMax"></b></span></div>
+    <div id="gNames" aria-hidden="true"></div>
+    <div id="gLock" aria-hidden="true" hidden><svg viewBox="0 0 22 22"><path d="M0 5V0h5M17 0h5v5M22 17v5h-5M5 22H0v-5"/><path class="ld" d="M24 -2l8 -8h10" opacity=".6"/></svg><p></p></div>
+    <div class="ginfo mono" id="gInfo" role="status" hidden><button type="button" id="gClose" aria-label="Close">✕</button><h3></h3><p></p></div>
     <div class="gbtn"><button type="button" class="sm" id="tlPlay" aria-pressed="false">Time-lapse</button><button type="button" class="sm" id="tlRec" aria-pressed="false">Record video</button></div>
     <div class="tlbar" id="tlBar" hidden><div><span id="tlSpan">replaying the last 7 days</span><b id="tlDate"></b></div><div class="pb"><i id="tlProg"></i></div><div style="text-align:right"><span>attacks</span><b id="tlCount">0</b></div></div></div>
     <div class="kstrip">
@@ -811,60 +826,203 @@ const ST=[['Tarpit','The bot hangs on a fake SSH banner','var(--yellow)'],['Deco
 let S={now:0,seconds:0,bans:0,ai:0,stages:[0,0,0],countries:{},community:0,feed:[],replay:[],replayIp:''};
 let HOME=[43.46,11.88];
 
-/* ---------- globo ---------- */
-let addArc=()=>{},setHome=()=>{},setSkin=()=>{},globeFrame=null,globeCanvas=null,arcCap=14;
+/* ---------- globe ---------- */
+// The rest of the page uses only these: attack() for a live event, addArc() for replays,
+// globeData() when the country counts change, setHome(), setSkin(), and for the time-lapse
+// globeFrame (called on every frame), globeCanvas and arcCap (how many comets at once).
+let attack=()=>{},addArc=()=>{},globeData=()=>{},setHome=()=>{},setSkin=()=>{},globeFrame=null,globeCanvas=null,arcCap=14;
 const g=$('globe');
-if(window.THREE){
-  const R=new THREE.WebGLRenderer({antialias:true,alpha:true});
-  R.setPixelRatio(Math.min(devicePixelRatio,2));g.appendChild(R.domElement);
-  const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(42,1,.1,100);cam.position.set(0,1.2,7.2);cam.lookAt(0,0,0);
-  const grp=new THREE.Group();sc.add(grp);grp.rotation.x=.35;
-  const v=(la,lo,r=2)=>{const p=(90-la)*Math.PI/180,t=(lo+180)*Math.PI/180;return new THREE.Vector3(-r*Math.sin(p)*Math.cos(t),r*Math.cos(p),r*Math.sin(p)*Math.sin(t))};
-  grp.add(new THREE.Mesh(new THREE.SphereGeometry(1.98,48,48),new THREE.MeshBasicMaterial({color:0x07060b})));
-  const wireM=new THREE.LineBasicMaterial({color:0x18f0ff,transparent:true,opacity:.12});
-  grp.add(new THREE.LineSegments(new THREE.WireframeGeometry(new THREE.SphereGeometry(2,24,16)),wireM));
-  // land mask: 240x120 cells of 1.5 degrees, one bit each (Natural Earth 110m land, public domain)
+{let R=null;
+if(window.THREE)try{R=new THREE.WebGLRenderer({antialias:true,alpha:true})}catch{} // no WebGL: the page works without a globe
+if(R){
+  const T=THREE,PI=Math.PI,rad=PI/180,CALMED=matchMedia('(prefers-reduced-motion:reduce)').matches,PR=Math.min(devicePixelRatio,2);
+  const COL=['#9a95ad','#f6ff3a','#b46bff','#ff2a5f'],LAB=['','tarpit','decoy','ban'],num=n=>n.toLocaleString('en-GB'),tag=(t,s)=>Object.assign(document.createElement(t),{textContent:s});
+  R.setPixelRatio(PR);g.prepend(R.domElement);globeCanvas=R.domElement;
+  const sc=new T.Scene(),cam=new T.PerspectiveCamera(32,1,.1,100),grp=new T.Group();sc.add(grp);
+  const v=(la,lo,r=2)=>{const p=(90-la)*rad,t=(lo+180)*rad;return new T.Vector3(-r*Math.sin(p)*Math.cos(t),r*Math.cos(p),r*Math.sin(p)*Math.sin(t))};
+
+  /* ---- land: rows of dots, one list per density (globe/0.json to 3.json) ---- */
+  // Triangular grid on an icosahedron with a corner at each pole: each row is shifted half a step from the next.
+  // f = steps per edge, a multiple of 3, so that "one dot in three" is again a staggered grid, with no seams.
+  const grid=f=>{
+    const L=Math.atan(.5)/rad,pt=(a,o)=>[Math.cos(a*rad)*Math.cos(o*rad),Math.cos(a*rad)*Math.sin(o*rad),Math.sin(a*rad)],V=[pt(90,0)],F=[],P=[],M=[],seen=new Set();
+    for(let k=0;k<5;k++)V.push(pt(L,72*k));for(let k=0;k<5;k++)V.push(pt(-L,72*k+36));V.push(pt(-90,0));
+    for(let k=0;k<5;k++){const n=(k+1)%5;F.push([0,1+k,1+n],[6+k,1+k,1+n],[1+n,6+k,6+n],[11,6+k,6+n])}
+    const sl=(a,b,t)=>{const w=Math.acos(Math.min(1,a[0]*b[0]+a[1]*b[1]+a[2]*b[2]));if(w<1e-9)return a;const s=Math.sin(w),x=Math.sin((1-t)*w)/s,y=Math.sin(t*w)/s;return[a[0]*x+b[0]*y,a[1]*x+b[1]*y,a[2]*x+b[2]*y]};
+    const once=(a,b,t)=>{const k=t===0?'v'+a:t===f?'v'+b:a<b?a+'_'+b+'_'+t:b+'_'+a+'_'+(f-t);return seen.has(k)?false:!!seen.add(k)};
+    for(const[a,b,c]of F)for(let i=0;i<=f;i++){const p=sl(V[a],V[b],i/f),q=sl(V[a],V[c],i/f);for(let j=0;j<=i;j++){
+      if(j===0?!once(a,b,i):j===i?!once(a,c,i):i===f&&!once(b,c,j))continue;
+      const s=i?sl(p,q,j/i):p;P.push(Math.asin(Math.max(-1,Math.min(1,s[2])))/rad,Math.atan2(s[1],s[0])/rad);M.push((i+j)%3?1:0)}}
+    return[P,M]};
+  // dots: [lat, lon, country] three by three; thin: 1 for the two dots in three that fade near the edge
+  const unpack=d=>{const[P,M]=grid(d.f),dots=[],thin=[];let i=0;
+    for(let r=0;r<d.runs.length;r+=3){i+=d.runs[r];for(let k=d.runs[r+1];k--;i++){dots.push(P[2*i],P[2*i+1],d.runs[r+2]);thin.push(M[i])}}
+    for(let k=0;k<d.ex.length;k++)dots.push(d.ex[k]);
+    return{f:d.f,cc:d.cc,names:d.names,lines:d.lines,dots,thin}};
+  // opened as a plain file, or the lists did not load: a coarse map with no countries, 240x120 cells of 1.5 degrees, one bit each
   const LAND='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj/z////3EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/++f///wcAAPADgAEAAOADAAAAAAAAAAAAAAAg3N4f/v///wcAAB8AAAAAAAA4AAAAAAAAAAAAAAADAOAH/P///wcAAA4AAAAAAAAwAAAAAAAAAAAAAAC8cQwBAP///wcAAAAAAIAHAMD/DwDwAAAAAAAAAOAAAAAAAPz//wMAAAAAAGAAAPz/AQAAAAAAAAAAAOBdc/MDAPj//wEAAAAAABjAwP///z9gAAAAA4AAAED8A/P/AOD//wEAAAAAADjg/v///z//HwCAAPj/A0/8X4PwB/D//wAAAOA/AADh/v///////wM+A/7///8Pw56BB+D/DwAAAPz/Y+zf/f//////////N/D///////+Bf/D/AQAAAP7/x////v//////////GP7//////7/wJ+AfAH4AAD9++P//////////////AOD//////88GH8AfAAwAwJ////////////////9/APz//////wNxDIAPAAAA8M///////////////98/APzf/////wHwAwAGAAAA+M///////////////+ADAPAB+P///wHwMwAAAAAA8A//////////////ZBgAAIACgP///wPgfwAAAAAQAAf///////////8fAA4AACAAAP///z/gfwAAAAAwYMf///////////8PAB8AAAQAAP7////5/wMAAABoQOj///////////8DAA8AAAAAgPz////5/wcAAADs+P////////////9/AAcAAAAAAPj////7/wMAAADg+f////////////9/AAEAAAAAAPj/////zwAAAAAw/v////////////+/AAAAAAAAAPD/////Gw4AAACg//////////////8fAAAAAAAAAOD/////HxAAAADA//////////////8fAAAAAAAAAOD//////wAAAACA//9P/vj///////8PAAAAAAAAAOD/////EwAAAACA//wHfPz////////HAAAAAAAAAOD/////AQAAAAD8g/EH8Pj////////gAAAAAAAAAOD/////AAAAAAD8Aebn+fH//////z8AAAAAAAAAAOD///9/AAAAAAD8AGT8//H//////xpgAAAAAAAAAMD///8/AAAAAAD8AMT8//H/////fzggAAAAAAAAAID///8fAAAAAABwdAD8/////////zE4AAAAAAAAAID///8fAAAAAACwfwBD/////////zA/AAAAAAAAAAD+//8PAAAAAAD4fwAA/////////wAHAAAAAAAAAAD8//8DAAAAAAD8/2OA/////////4EAAAAAAAAAAADo//8DAAAAAAD8/+///////////wEAAAAAAAAAAADo/wkCAAAAAAD+//////z//////wEAAAAAAAAAAADYfwACAAAAAID///8///n//////wEAAAAAAAAAAACgfwAWAAAAAMD///9//+H//////wAAAAAAAAAAAAAgfwAAAAAAAMD///9//jPg////fwAAAAAAAAAAAAAAfgAAAAAAAOD//////H/A////PwEAAAAAAAAAAAAAfAAIAAAAAOD//////f/A/+f/BwAAAAAAAAAAAAAAfDBwAAAAAOD/////+X8A/sN/AAAAAAAAAAAAAAAA+DgAAwAAAOD/////+T8A/oB/AwAAAAAAAAAAAAAA4B8AAAAAAOD/////8x8AfoB/AAMAAAAAAAAAAAAAgPwAAAAAAOD/////8wcAPoD+AAEAAAAAAAAAAAAAAPgBAAAAAOD/////7wEAHAD+AQEAAAAAAAAAAAAAAMAAAAAAAOD/////PwAAHAD8AQQAAAAAAAAAAAAAAICAAgAAAMD/////HwMAGADgAAoAAAAAAAAAAAAAAADBfgAAAID//////wMAGABAAAAAAAAAAAAAAAAAAADy/wAAAID//////wEAIAAGAAwAAAAAAAAAAAAAAADw/wEAAAD//////wEAIAAIAAgAAAAAAAAAAAAAAADw/x8AAAD8+P///wAAAAAZYAAAAAAAAAAAAAAAAADg/z8AAAAAwP///wAAAAAbMAAAAAAAAAAAAAAAAADw/z8AAAAAwP//fwAAAAAWfAAAAAAAAAAAAAAAAAD4/38AAAAAwP//HwAAAAAcficAAAAAAAAAAAAAAAD8//8BAAAAwP//DwAAAAAYPiABAAAAAAAAAAAAAAD8//8DAAAAwP//BwAAAAA4vgEaAAAAAAAAAAAAAAD8//8/AAAAgP//BwAAAABwEBL+AAAAAAAAAAAAAAD8////AAAAAP//AwAAAABgAADwAQAAAAAAAAAAAAD8////AQAAAP//AwAAAADABADyAwEAAAAAAAAAAAD4////AQAAAP7/AwAAAAAAHADwBgQAAAAAAAAAAADw////AAAAAP7/BwAAAAAAAAQADAAAAAAAAAAAAADw//9/AAAAAP7/BwAAAAAAAAAAAAAAAAAAAAAAAADg//9/AAAAAP7/BwAAAAAAAICHAAAAAAAAAAAAAADg//8/AAAAAP//BwEAAAAAANDHAAAAAAAAAAAAAADA//8/AAAAAP//hwMAAAAAAPjHAQAAAAAAAAAAAAAA//8/AAAAAP//4QEAAAAAAPzfAQAAAAAAAAAAAAAA/v8/AAAAAP//4AEAAAAAAP7/AwAAAAAAAAAAAAAA/v8fAAAAAP5/wAAAAAAAgP//ByAAAAAAAAAAAAAA/v8fAAAAAP7/4AAAAAAA4P//D0AAAAAAAAAAAAAA/v8HAAAAAPz/4AAAAAAA8P//HwAAAAAAAAAAAAAA/v8AAAAAAPx/YAAAAAAA8P//PwAAAAAAAAAAAAAA/v8AAAAAAPw/AAAAAAAA8P//PwAAAAAAAAAAAAAA/v8AAAAAAPw/AAAAAAAA8P//PwAAAAAAAAAAAAAA/38AAAAAAPgfAAAAAAAA4P//PwAAAAAAAAAAAAAA/z8AAAAAAPAPAAAAAAAA4P//PwAAAAAAAAAAAAAA/x8AAAAAAPAHAAAAAAAA4B/+PwAAAAAAAAAAAAAA/w8AAAAAAPABAAAAAAAA4Af0HwAAAAAAAAAAAAAA/wMAAAAAAAAAAAAAAAAAAADwDwAIAAAAAAAAAACA/wMAAAAAAAAAAAAAAAAAAADgDwAQAAAAAAAAAACA/wEAAAAAAAAAAAAAAAAAAADAAgBwAAAAAAAAAACAfwAAAAAAAAAAAAAAAAAAAAAAAAAwAAAAAAAAAACAHwAAAAAAAAAAAAAAAAAAAAAABgAQAAAAAAAAAACAHwAAAAAAAAAAAAAAAAAAAAAABgAMAAAAAAAAAADADwAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAAAAAADABwAAAAAAAAAAAAAAAAAAAAAAAIADAAAAAAAAAADADwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADABwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAgwEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACABwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAAAAAAAAAAADwAAAR4Pv4HAAAAAAAAAAAAAAAACAAAAAAAAAAA4P8/4P//////BwAAAAAAAAAAAAAAPwAAAAAAAADg//8//P///////wMAAAAAAAAAAACAewAAAADI/v////8///////////8BAAAAAAAAABAAeAAAAID///////////////////8DAAAAAAAe4P//fwAAAMD//////////////////38AAADA////////BwAAAPz//////////////////x8AAEDz//////8/AAAA8P///////////////////x8AABj///////8PAIAH/////////////////////38AAADA//////8/gPAD4P///////////////////wcAAAD+////////P4Dx/////////////////////w8AAAD8//////////////////////////////////8A/wMA/v//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////';
-  const pts=[];{const bin=atob(LAND);for(let i=0;i<240*120;i++)if(bin.charCodeAt(i>>3)>>(i&7)&1){const x=i%240,y=i/240|0;pts.push(v(90-(y+.5)*1.5,-180+(x+.5)*1.5,2.01))}}
-  const ptM=new THREE.PointsMaterial({color:0x18f0ff,size:.032,transparent:true,opacity:.75});
-  grp.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(pts),ptM));
-  let holo=false;
+  const coarse=()=>{const bin=atob(LAND),dots=[];for(let i=0;i<240*120;i++)if(bin.charCodeAt(i>>3)>>(i&7)&1)dots.push(90-((i/240|0)+.5)*1.5,-180+(i%240+.5)*1.5,NONE);return{f:42,cc:[],names:[],lines:[],dots,thin:[]}};
+
+  /* ---- shared by all the shaders ---- */
+  const NONE=255,E=8,vec=(x,y,z,w)=>Array.from({length:E},()=>new T.Vector4(x,y,z,w)),evP=vec(0,0,0,-99),evC=vec(0,0,0,-1);let ei=0;
+  const U={gap:{value:3},pv:{value:.2},t:{value:0},px:{value:PR},evP:{value:evP},evC:{value:evC},sel:{value:-1},sweep:{value:0},pulse:{value:1},ac:{value:new T.Color('#18f0ff')},lo:{value:new T.Color(.13,.42,.5)}};
+  const FR='varying vec4 c;void main(){float d=length(gl_PointCoord-.5)*2.;if(d>1.)discard;gl_FragColor=vec4(c.rgb,c.a*(1.-smoothstep(.55,1.,d)));}';
+  const FE='varying vec4 c,z;varying vec3 e;void main(){vec2 q=(gl_PointCoord-.5)*vec2(z.w,-z.w);float r=dot(q,e.xy),s=dot(q,vec2(-e.y,e.x));gl_FragColor=vec4(c.rgb,c.a*z.z*exp(-.5*(r*r*z.x+s*s*z.y)));}';
+  const geo=(p,at)=>{const b=new T.BufferGeometry();b.setAttribute('position',new T.Float32BufferAttribute(p,3));for(const k in at)b.setAttribute(k,new T.Float32BufferAttribute(at[k],1));return b};
+  const pts=(p,at,vs,u={},fr=FR)=>{const o=new T.Points(geo(p,at),new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{...U,...u},
+    vertexShader:Object.keys(at).map(k=>`attribute float ${k};`).join('')+'uniform float t,px,sel,sweep,pulse;uniform vec3 ac,lo;varying vec4 c;'+vs,fragmentShader:fr}));o.frustumCulled=false;return o};
+
+  /* ---- body: a dark ball and a hairline of light on the edge ---- */
+  const rim={value:new T.Color('#18f0ff')},lineM=new T.LineBasicMaterial({color:0x18f0ff,transparent:true,opacity:.1});
+  grp.add(new T.Mesh(new T.SphereGeometry(1.99,96,64),new T.ShaderMaterial({uniforms:{rim},vertexShader:'varying vec3 n,p;void main(){n=normalize(normalMatrix*normal);vec4 m=modelViewMatrix*vec4(position,1.);p=m.xyz;gl_Position=projectionMatrix*m;}',
+    fragmentShader:'uniform vec3 rim;varying vec3 n,p;void main(){float f=1.-max(0.,dot(normalize(n),normalize(-p)));gl_FragColor=vec4(vec3(.022,.024,.038)+rim*.46*pow(f,7.),1.);}'})));
+  // the more a country attacks, the more of its dots are lit, and the brighter
+  const tx=new Uint8Array(256*4),tex=new T.DataTexture(tx,256,1,T.RGBAFormat);tex.magFilter=tex.minFilter=T.NearestFilter;
+  const dotsO=pts([],{ci:[],rn:[]},`varying vec3 e;uniform float gap,pv;varying vec4 z;uniform sampler2D tex;uniform vec4 evP[${E}],evC[${E}];void main(){float h=texture2D(tex,vec2((ci+.5)/256.,.5)).r;
+   vec3 k=h<.55?mix(lo,ac,h/.55):mix(ac,vec3(1.),(h-.55)/.45);float a=(h>0.?.42+.58*h:.42)*step(rn,h>0.?1.:.1)*pulse,s=0.;
+   for(int i=0;i<${E};i++){if(abs(evC[i].w-ci)>.5)continue;float q=t-evP[i].w-distance(position,evP[i].xyz)*.9;if(q<0.||q>2.)continue;float w=exp(-q*2.6);k=mix(k,evC[i].rgb,w);a=max(a,w);s+=w*.5;}
+   if(abs(ci-sel)<.5){a=max(a,.75+.25*sin(t*4.));}
+   float b=mod(sweep-atan(position.z,-position.x),6.2831853),w=exp(-b*5.);k=mix(k,mix(ac,vec3(1.),.6),w*.5);a+=w*.28*step(.001,a);
+   vec4 m=modelViewMatrix*vec4(position,1.);float f=max(0.,dot(normalize(normalMatrix*normalize(position)),normalize(-m.xyz)));a=min(a,1.)*smoothstep(.02,.3,f)*mix(1.,smoothstep(.58,.86,f),step(.1,rn));c=vec4(k,a);
+   // each dot is a soft spot, never thinner than a pixel, that keeps the same light wherever it falls between pixels: no moire
+   e=vec3(normalize(normalize(normalMatrix*normalize(position)).xy+1e-5),max(.3,f));float D=gap*.3+px*s*.4,vr=D*D*e.z*e.z*.25+pv,vs=D*D*.25+pv;z=vec4(1./vr,1./vs,min(1.,D*D*e.z*.5/sqrt(vr*vs)),ceil(sqrt(vs)*5.6)+1.);gl_PointSize=a<.01?0.:z.w;gl_Position=projectionMatrix*m;}`,{tex:{value:tex}},FE);
+  const linesO=new T.LineSegments(new T.BufferGeometry(),lineM);
+  // columns: stacks of tiny dots, one per country
+  const colsO=pts([],{cc:[],cy:[],ct:[]},`uniform vec4 evP[${E}],evC[${E}];void main(){vec3 k=mix(ac,vec3(1.),ct*.8);float a=.18+.5*cy*cy+ct*.4,s=ct*.9;
+   for(int i=0;i<${E};i++){if(abs(evC[i].w-cc)>.5)continue;float q=t-evP[i].w;if(q<0.||q>2.2)continue;float w=exp(-pow((cy-q*1.3)*5.,2.))+ct*exp(-pow((q-.9)*2.6,2.));k=mix(k,evC[i].rgb,min(1.,w));a=max(a,w);s+=w*.9;}
+   c=vec4(k,min(1.,a));gl_PointSize=px*(1.15+s);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`);
+  grp.add(dotsO,linesO,colsO);
+  let W0={cc:[],names:[],dots:[],f:66},VD=[],best=[],cnt=[],top=[],tips=[],seenN='';const at=new Map(); // at: country code -> index
+  const swap=(o,b)=>{o.geometry.dispose();o.geometry=b};
+  const setLand=w=>{
+    W0=w;VD=[];at.clear();w.cc.forEach((c,i)=>at.set(c,i));const pos=[],ci=[],rn=[],by=w.cc.map(()=>[]),mid=w.cc.map(()=>new T.Vector3());
+    for(let i=0;i<w.dots.length/3;i++){const p=v(w.dots[i*3],w.dots[i*3+1],2.006),c=w.dots[i*3+2];VD.push(p);pos.push(p.x,p.y,p.z);ci.push(c);rn.push((w.thin[i]||0)/3);if(by[c]){by[c].push(i);mid[c].add(p)}}
+    best=by.map((l,c)=>{const m=mid[c].normalize();return l.length?VD[l.reduce((a,b)=>VD[b].dot(m)>VD[a].dot(m)?b:a)]:null});
+    swap(dotsO,geo(pos,{ci,rn}));
+    const lp=[];for(const l of w.lines)for(let i=0;i<l.length-2;i+=2)if(Math.abs(l[i+1]-l[i+3])<90)lp.push(v(l[i],l[i+1],2.001),v(l[i+2],l[i+3],2.001));
+    swap(linesO,new T.BufferGeometry().setFromPoints(lp));seenN='';show(-1);globeData();size()};
+  const nameOf=c=>(S.countries[W0.cc[c]]||{}).name||W0.names[c]||'';
+  globeData=()=>{
+    cnt=W0.cc.map(c=>(S.countries[c]||{}).n||0);const key=cnt.join();if(key===seenN)return;seenN=key;
+    const mx=Math.max(1,...cnt);tx.fill(0);
+    for(let c=0;c<cnt.length;c++)if(cnt[c])tx[c*4]=255*(.1+.9*Math.log(1+cnt[c])/Math.log(1+mx)*(.3+.7*Math.sqrt(cnt[c]/mx)));
+    tex.needsUpdate=true;$('gMax').textContent=num(mx);$('gKey').hidden=!cnt.some(Boolean);
+    const cp=[],cc=[],cy=[],ct=[];tips=[];
+    cnt.forEach((n,c)=>{if(!n||!best[c])return;const h=.04+.5*Math.sqrt(n/mx),k=Math.max(2,Math.round(h/.0165)),d=best[c].clone().normalize();
+      for(let i=1;i<=k;i++){const p=d.clone().multiplyScalar(2.006+h*i/k);cp.push(p.x,p.y,p.z);cc.push(c);cy.push(i/k);ct.push(i===k?1:0);tips[c]=p}});
+    swap(colsO,geo(cp,{cc,cy,ct}));top=cnt.map((n,c)=>[n,c]).filter(([n,c])=>n&&tips[c]).sort((a,b)=>b[0]-a[0]).slice(0,7);
+    if(sel>=0)show(sel)};
+  // the density follows the real pixels of the box: a much bigger or smaller box loads another list
+  let level=-1,waitL=0;
+  const density=()=>{const r=Math.min(g.clientWidth,g.clientHeight)*PR/2.72,f=1.107*r/3.1;return f>=174?3:f>=132?2:f>=88?1:0};
+  const loadLand=async()=>{
+    if(g.clientWidth<50)return;const l=density();if(l===level)return;level=l;
+    let w;try{const r=await fetch(`globe/${l}.json`);if(!r.ok)throw 0;w=unpack(await r.json())}catch{w=VD.length?null:coarse()}
+    if(l===level&&w)setLand(w)};
+
+  /* ---- home: a mast under a small dome of dots ---- */
+  const base=new T.Group(),DR=.18,inv=new T.Quaternion(),hits=Array.from({length:5},()=>new T.Vector4(0,1,0,-99)),uG={gulp:{value:0},hits:{value:hits}};let hN=new T.Vector3(0,1,0),hP=hN,hi=0;grp.add(base);
+  {const p=[];for(let i=0;i<440;i++){const y=1-(i+.5)/620,r=Math.sqrt(1-y*y),a=i*2.399963;p.push(r*Math.cos(a)*DR,y*DR,r*Math.sin(a)*DR)}
+  base.add(pts(p,{},`uniform vec4 hits[5];void main(){vec3 o=normalize(position),k=vec3(.62,.95,1.);vec4 m=modelViewMatrix*vec4(position,1.);float f=1.-abs(dot(normalize(normalMatrix*o),normalize(-m.xyz))),a=.13+.75*pow(f,2.5),s=0.;
+   for(int i=0;i<5;i++){float q=t-hits[i].w;if(q<0.||q>1.8)continue;float d=acos(clamp(dot(o,hits[i].xyz),-1.,1.)),w=(exp(-pow((d-q*1.7)*6.,2.))+(1.-smoothstep(0.,.4,d)))*exp(-q*1.9);k=mix(k,vec3(1.,.165,.373),min(1.,w));a+=w;s+=w*.8;}
+   c=vec4(k,min(1.,a));gl_PointSize=px*(1.05+s);gl_Position=projectionMatrix*m;}`,uG))}
+  {const p=[],my=[];for(let i=0;i<=16;i++){p.push(0,i/16*.13,0);my.push(i/16)}base.add(pts(p,{my},'uniform float gulp;void main(){float e=step(.99,my);c=vec4(mix(vec3(1.),vec3(.706,.42,1.),min(1.,gulp*1.5)),.5+.5*my);gl_PointSize=px*(1.3+e*1.6+gulp*(.3+e*1.6));gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',uG))}
+  const frameM=[],circ=(r,a=0,b=2*PI,n=160)=>{const p=[];for(let i=0;i<=n;i++){const x=a+(b-a)*i/n;p.push(new T.Vector3(Math.cos(x)*r,Math.sin(x)*r,0))}return new T.BufferGeometry().setFromPoints(p)},
+    hair=(b,o,col,K=T.Line)=>{const m=new T.LineBasicMaterial({color:col||0x18f0ff,transparent:true,opacity:o,depthWrite:false});if(!col)frameM.push(m);return new K(b,m)};
+  {const c=hair(circ(DR),.55,0x9ff6ff);c.rotation.x=PI/2;base.add(c);const d=hair(circ(DR*1.45),.16,0xf6ff3a);d.rotation.x=PI/2;d.position.y=.06;base.add(d)}
+  /* ---- instrument frame: hairlines only ---- */
+  const ticks=(r,n,l,big)=>{const p=[];for(let i=0;i<n;i++){const a=i/n*2*PI,k=i%big?l:l*2.6;p.push(new T.Vector3(Math.cos(a)*r,Math.sin(a)*r,0),new T.Vector3(Math.cos(a)*(r+k),Math.sin(a)*(r+k),0))}return new T.BufferGeometry().setFromPoints(p)};
+  const f1=hair(ticks(2.42,240,.018,20),.42,0,T.LineSegments),f2=new T.Group();for(const[a,b]of[[.2,.95],[2.3,2.75],[3.4,4.5],[5.5,5.8]])f2.add(hair(circ(2.52,a,b),.6));sc.add(f1,f2);
+
+  /* ---- skins, unlocked with the levels: [dots, dim dots, lines, line opacity] ---- */
   setSkin=(id,u)=>{
-    if(u&&u.extra){holo=false;wireM.color.set(u.extra);wireM.opacity=.35;ptM.color.set(u.color);ptM.size=.034;
-      wireM.blending=ptM.blending=THREE.NormalBlending;wireM.needsUpdate=ptM.needsUpdate=true;return}
-    holo=id==='hologlobe';
-    wireM.color.set(holo?0xb46bff:0x18f0ff);wireM.opacity=holo?.3:.12;wireM.blending=ptM.blending=holo?THREE.AdditiveBlending:THREE.NormalBlending;
-    ptM.color.set(holo?0xff7be5:0x18f0ff);ptM.size=holo?.04:.032;wireM.needsUpdate=ptM.needsUpdate=true};
-  let home=v(...HOME,2.02);
-  const hm=new THREE.Mesh(new THREE.SphereGeometry(.07,16,16),new THREE.MeshBasicMaterial({color:0xf6ff3a}));grp.add(hm);
-  const ring=new THREE.Mesh(new THREE.RingGeometry(.1,.13,32),new THREE.MeshBasicMaterial({color:0xf6ff3a,side:2,transparent:true}));grp.add(ring);
-  setHome=(la,lo)=>{home=v(la,lo,2.02);hm.position.copy(home);ring.position.copy(home);ring.lookAt(home.clone().multiplyScalar(2));grp.rotation.y=Math.PI/2-(lo+180)*Math.PI/180};
+    const[a,l,w,o]=u&&u.extra?[u.color,null,u.extra,.5]:id==='hologlobe'?['#ff7be5',null,'#b46bff',.3]:['#18f0ff',[.13,.42,.5],'#18f0ff',.1];
+    U.ac.value.set(a);if(l)U.lo.value.setRGB(...l);else U.lo.value.set(a).multiplyScalar(.42);
+    rim.value.set(w);lineM.color.set(w);lineM.opacity=o;for(const m of frameM)m.color.set(a);holo=id==='hologlobe';g.style.setProperty('--gc',a)};
+  let holo=false;
+
+  /* ---- comets, orbits, sparks ---- */
+  const MAXP=161,idle=[],comets=[],SP=120,sp=Array.from({length:SP},()=>({t:9,p:new T.Vector3(),v:new T.Vector3()})),spA=new Float32Array(SP*3),spL=new Float32Array(SP),OB=[],obA=new Float32Array(24*9*3),obL=new Float32Array(24*9);let si=0;
+  const live=(a,l,col)=>{const b=new T.BufferGeometry();b.setAttribute('position',new T.BufferAttribute(a,3));b.setAttribute('l',new T.BufferAttribute(l,1));
+    const o=new T.Points(b,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{px:U.px,k:{value:new T.Color(col)}},vertexShader:'attribute float l;uniform float px;uniform vec3 k;varying vec4 c;void main(){c=vec4(k,l);gl_PointSize=px*(.8+1.3*l);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:FR}));o.frustumCulled=false;base.add(o);return o};
+  const spO=live(spA,spL,'#ff6b8d'),obO=live(obA,obL,'#f6ff3a');
+  // a comet's drawing is used again when it ends: a time-lapse launches hundreds of them
+  const newComet=()=>{const u={h:{value:0},fade:{value:1},k:{value:new T.Color()},len:{value:.4}},m=pts(new Float32Array(MAXP*3),{u:new Float32Array(MAXP)},'uniform float h,fade,len;uniform vec3 k;void main(){float w=smoothstep(h-len,h,u)*step(u,h),e=smoothstep(h-.02,h,u)*step(u,h);c=vec4(mix(k,vec3(1.),e*.6),(w*w*.9+.13*step(u,h))*fade);gl_PointSize=px*(.95+w*.35+e*1.3);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',u);return{m,u}};
+  const drop=o=>{grp.remove(o.m);idle.push(o)};
+  const launch=(a,st,fast,dim)=>{
+    const tan=a.clone().sub(hP).projectOnPlane(hN);if(tan.lengthSq()<1e-4)tan.set(1,0,0).projectOnPlane(hN);tan.normalize();let dl=null,end;
+    if(st===3){const e=.45+Math.random()*.5;dl=hN.clone().multiplyScalar(Math.sin(e)).addScaledVector(tan,Math.cos(e)).normalize();end=hP.clone().addScaledVector(dl,DR)}else if(st===2)end=hP.clone().addScaledVector(hN,.13);else end=hP.clone().addScaledVector(hN,.06).addScaledVector(tan,DR*1.45);
+    const d=a.distanceTo(end),A=Math.min(.75,d*.24),m=a.clone().add(end).multiplyScalar(.5);if(m.length()<.3)m.y+=1;
+    const cv=new T.CubicBezierCurve3(a,a.clone().lerp(m,.4).setLength(2+A),end.clone().lerp(m,.4).setLength(end.length()+A),end),n=fast?40:Math.max(30,Math.min(MAXP-1,Math.round(cv.getLength()/.02)));
+    const o=idle.pop()||newComet(),P=o.m.geometry.attributes.position,Q=o.m.geometry.attributes.u;
+    (fast?cv.getPoints(n):cv.getSpacedPoints(n)).forEach((q,i)=>{P.setXYZ(i,q.x,q.y,q.z);Q.setX(i,i/n)});P.needsUpdate=Q.needsUpdate=true;o.m.geometry.setDrawRange(0,n+1);
+    o.u.h.value=0;o.u.k.value.set(COL[st]);o.u.len.value=Math.min(.45,.7/d);o.u.fade.value=o.lit=dim?.35:1;
+    Object.assign(o,{end,st,dl,t:0,done:0,dur:fast?.4:.9+d*.36});grp.add(o.m);comets.push(o);while(comets.length>arcCap)drop(comets.shift())};
+  const land=o=>{o.done=NOW;
+    if(o.st===3){const l=o.dl.clone().applyQuaternion(inv);hits[hi++%5].set(l.x,l.y,l.z,NOW);for(let i=0;i<16;i++){const s=sp[si++%SP];s.t=0;s.p.copy(l).multiplyScalar(DR);s.v.copy(l).multiplyScalar(.25+Math.random()*.35).add(new T.Vector3(Math.random()-.5,Math.random()-.3,Math.random()-.5).multiplyScalar(.4))}}
+    else if(o.st===2)uG.gulp.value=1;
+    else{const e=o.end.clone().sub(hP).applyQuaternion(inv);OB.push({a:Math.atan2(e.z,e.x),t:0,r:DR*1.45,y:.06});if(OB.length>24)OB.shift()}};
+
+  /* ---- events ---- */
+  let NOW=0,focus=null,sel=-1;const lk=$('gLock');
+  const wave=(a,st,c)=>{const k=new T.Color(COL[st]);evP[ei%E].set(a.x,a.y,a.z,NOW);evC[ei++%E].set(k.r,k.g,k.b,c)};
+  const nearest=(p,max)=>{let b=-1;for(let i=0;i<VD.length;i++){const d=VD[i].distanceToSquared(p);if(d<max){max=d;b=i}}return b<0?-1:W0.dots[b*3+2]};
+  const stageOf=s=>Math.min(3,Math.max(1,+s||1));
+  let lastWave=-9;
+  addArc=(la,lo,stage,ghost)=>{ // a replayed attack: no crosshair, and the globe does not turn to it
+    if(la==null||lo==null)return;const a=v(la,lo,2.006),st=stageOf(stage),fast=arcCap>14;launch(a,st,fast,ghost);
+    if(fast&&NOW-lastWave>.12){const c=nearest(a,.02);if(c>=0&&c!==NONE){lastWave=NOW;wave(a,st,c)}}};
+  attack=e=>{
+    const st=stageOf(e.stage);g.style.setProperty('--lc',COL[st]);
+    if(e.lat==null||e.lon==null)return;
+    const c=at.get(e.cc)??-1,a=v(e.lat,e.lon,2.006);wave(a,st,c<0?NONE:c);launch(a,st);focus=e.lon;
+    lk.at=a;lk.c=c;lk.style.color=COL[st];lk.classList.remove('on');void lk.offsetWidth;lk.classList.add('on');
+    // the public page names the country, without coordinates
+    lk.querySelector('p').replaceChildren(`${e.country||'Unknown'} / ${LAB[st]}`,...(PUBLIC?[]:[tag('small',`${Math.abs(e.lat).toFixed(1)}${e.lat<0?'S':'N'} ${Math.abs(e.lon).toFixed(1)}${e.lon<0?'W':'E'}`)]))};
+  const show=c=>{ // the panel of one country
+    if(c===NONE)c=-1;sel=c;U.sel.value=c;const box=$('gInfo');box.hidden=c<0;if(c<0)return;
+    const tot=Object.values(S.countries).reduce((n,x)=>n+x.n,0);box.querySelector('h3').textContent=nameOf(c);
+    box.querySelector('p').replaceChildren(...(cnt[c]?[tag('b',num(cnt[c])),cnt[c]===1?' attack':' attacks',document.createElement('br'),tag('b',(cnt[c]/tot*100).toFixed(1)+'%'),' of the total, no. ',tag('b',Object.values(S.countries).filter(x=>x.n>cnt[c]).length+1)]:['No attacks from here yet.']))};
+  $('gClose').onclick=()=>show(-1);
+
+  /* ---- turning ---- */
+  const yawOf=lo=>PI/2-(lo+180)*rad,near=(a,b)=>{const d=(b-a)%(2*PI);return d>PI?d-2*PI:d<-PI?d+2*PI:d};let yaw=0,pit=.42,vy=0,vp=0,hold=0,dg=null;
+  const ray=new T.Raycaster(),ball=new T.Mesh(new T.SphereGeometry(2,64,48),new T.MeshBasicMaterial());ball.visible=false;grp.add(ball);
+  const under=e=>{const r=g.getBoundingClientRect(),h=[];ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},cam);ball.raycast(ray,h);return h.length?nearest(grp.worldToLocal(h[0].point.clone()),.006):-1};
+  globeCanvas.onpointerdown=e=>{dg={x:e.clientX,y:e.clientY,m:0};globeCanvas.setPointerCapture(e.pointerId);g.classList.add('drag')};
+  globeCanvas.onpointermove=e=>{if(!dg)return;const dx=e.clientX-dg.x,dy=e.clientY-dg.y;dg.x=e.clientX;dg.y=e.clientY;dg.m+=Math.abs(dx)+Math.abs(dy);vy=dx*.005;vp=dy*.004;yaw+=vy;pit+=vp;hold=NOW+6};
+  globeCanvas.onpointerup=e=>{if(dg&&dg.m<6){vy=vp=0;show(under(e))}dg=null;g.classList.remove('drag')};globeCanvas.onpointercancel=()=>{dg=null;g.classList.remove('drag')};
+  setHome=(la,lo)=>{hN=v(la,lo,1).normalize();hP=hN.clone().multiplyScalar(2.004);base.position.copy(hP);base.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),hN);inv.copy(base.quaternion).invert();yaw=yawOf(lo)};
   setHome(...HOME);
-  const arcs=[];
-  addArc=(la,lo,stage,ghost=false)=>{
-    if(la==null||lo==null)return;
-    const a=v(la,lo,2.02),m=a.clone().add(home).multiplyScalar(.5),d=a.distanceTo(home);
-    if(m.length()<.01)m.set(0,1,0);
-    m.setLength(2+d*.45);
-    const cv=new THREE.QuadraticBezierCurve3(a,m,home);
-    const col=[0,0xf6ff3a,0xb46bff,0xff2a5f][stage];
-    const ln=new THREE.Line(new THREE.BufferGeometry().setFromPoints(cv.getPoints(50)),new THREE.LineBasicMaterial({color:col,transparent:true,opacity:ghost?.3:.8}));
-    const dt=new THREE.Mesh(new THREE.SphereGeometry(.04,8,8),new THREE.MeshBasicMaterial({color:col}));
-    grp.add(ln,dt);arcs.push({cv,ln,dt,t:0,sp:arcCap>14?.05:.012});
-    while(arcs.length>arcCap){const o=arcs.shift();grp.remove(o.ln,o.dt);o.ln.geometry.dispose()}
-  };
-  const size=()=>{const w=g.clientWidth,h=g.clientHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()};
-  const ro=new ResizeObserver(size);ro.observe(g);size();
-  const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
-  const loop=()=>{
-    if(!still)grp.rotation.y+=.0015;
-    if(holo)ptM.opacity=.6+.25*Math.sin(performance.now()/400);
-    const k=1+(performance.now()/600%1)*1.5;ring.scale.set(k,k,k);ring.material.opacity=1-(k-1)/1.5;
-    for(const a of arcs){a.t=Math.min(a.t+a.sp,1);a.dt.position.copy(a.cv.getPoint(a.t));a.ln.material.opacity=Math.max(.15,a.ln.material.opacity-a.sp/4)}
-    R.render(sc,cam);if(globeFrame)globeFrame();requestAnimationFrame(loop)};
-  globeCanvas=R.domElement;
-  loop();
-}
+  const size=()=>{const w=g.clientWidth,h=g.clientHeight;if(w<50)return;R.setSize(w,h,false);cam.aspect=w/h;cam.position.z=2.72/Math.sin(Math.atan(Math.tan(16*rad)*Math.min(1,w/h)));cam.updateProjectionMatrix();
+    U.gap.value=1.107*Math.min(w,h)*PR/2.72/W0.f;U.px.value=PR*Math.max(.85,Math.min(1.15,Math.min(w,h)/620))};
+  new ResizeObserver(()=>{size();clearTimeout(waitL);waitL=setTimeout(loadLand,level<0?0:600)}).observe(g);size();
+
+  /* ---- names over the seven busiest countries: hidden rather than on top of each other ---- */
+  const LB=Array.from({length:7},()=>{const d=tag('div','');d.className='lb';$('gNames').append(d);return d}),W=new T.Vector3();
+  const proj=p=>{W.copy(p);grp.localToWorld(W);const f=W.clone().normalize().dot(cam.position.clone().sub(W).normalize())>.05;W.project(cam);return[(W.x+1)/2*g.clientWidth,(1-W.y)/2*g.clientHeight,f]};
+  const labels=()=>{
+    const box=[],cw=g.clientWidth,far=x=>x<4||x>cw-4,I=$('gInfo');if(!I.hidden)box.push([I.offsetLeft,I.offsetTop,I.offsetWidth,I.offsetHeight]);
+    if(lk.at){const[x,y,f]=proj(lk.at),on=f&&!tlRun&&!far(x),l=x>cw-190;lk.hidden=!on;lk.classList.toggle('l',l);lk.style.transform=`translate(${x}px,${y}px)`;if(on)box.push([l?x-190:x-12,y-26,205,40])}
+    LB.forEach((d,i)=>{const r=top[i];if(!r){d.style.opacity=0;return}
+      const[n,c]=r,[x,y,f]=proj(tips[c]),k=c+'_'+n;if(d._k!==k){d._k=k;d.replaceChildren(nameOf(c)+' ',tag('span',num(n)));d._w=d.offsetWidth}
+      const own=!lk.hidden&&lk.c===c,X=x+6,Z=y-6,ok=f&&!own&&X+d._w<=cw-4&&!box.some(b=>X<b[0]+b[2]&&b[0]<X+d._w&&Z<b[1]+b[3]&&b[1]<Z+14);
+      d.style.transition=own?'none':'';d.style.opacity=ok?1:0;if(ok)box.push([X,Z,d._w,14]);d.style.transform=`translate(${X}px,${Z}px)`})};
+
+  let last=0,seen=true;new IntersectionObserver(es=>{seen=es[es.length-1].isIntersecting}).observe(g);
+  const loop=ms=>{
+    requestAnimationFrame(loop);const dt=Math.min(.05,(ms-last)/1000||0),mv=CALMED?0:1;last=ms;NOW+=dt;U.t.value=NOW;
+    if(!dg){yaw+=vy;pit+=vp;vy*=.93;vp*=.93;
+      if(NOW>hold&&mv){if(focus==null||tlRun)yaw-=dt*.05;else{const d=((focus-HOME[1]+540)%360)-180;yaw+=near(yaw,yawOf(HOME[1]+d*.5))*Math.min(1,dt*1.1)}pit+=(.42-pit)*Math.min(1,dt)}}
+    pit=Math.max(-1.3,Math.min(1.3,pit));grp.rotation.set(pit,yaw,0);
+    U.sweep.value=mv?NOW*.55%(2*PI):-1e3;U.pulse.value=holo&&mv?.85+.15*Math.sin(NOW*2.5):1;f1.rotation.z+=dt*.012*mv;f2.rotation.z-=dt*.05*mv;uG.gulp.value=Math.max(0,uG.gulp.value-dt*1.2);
+    for(let i=comets.length;i--;){const o=comets[i];if(!o.done){o.t=Math.min(1,o.t+dt/o.dur);o.u.h.value=o.st===1?1-Math.pow(1-o.t,2):o.t*o.t*(1.6-.6*o.t);if(o.t>=1)land(o)}else{const z=(NOW-o.done)/.9;o.u.h.value=1+z*o.u.len.value;o.u.fade.value=o.lit*Math.max(0,1-z);if(z>1){drop(o);comets.splice(i,1)}}}
+    sp.forEach((s,i)=>{s.t+=dt;if(s.t<1.1){s.v.y-=dt*.5;s.p.addScaledVector(s.v,dt);s.p.toArray(spA,i*3)}spL[i]=Math.max(0,1-s.t/1.1)});spO.geometry.attributes.position.needsUpdate=spO.geometry.attributes.l.needsUpdate=true;
+    obL.fill(0);for(let i=OB.length;i--;){const o=OB[i];o.t+=dt;o.a+=dt*mv*(.5-.2*Math.min(1,o.t/14));if(o.t>16){OB.splice(i,1);continue}for(let k=0;k<9;k++){const a=o.a-k*.045;obA.set([Math.cos(a)*o.r,o.y,Math.sin(a)*o.r],(i*9+k)*3);obL[i*9+k]=(k?.45*(1-k/9):1)*Math.min(1,(16-o.t)/2)}}obO.geometry.attributes.position.needsUpdate=obO.geometry.attributes.l.needsUpdate=true;
+    if(seen||globeFrame){grp.updateMatrixWorld();labels();R.render(sc,cam)}
+    if(globeFrame)globeFrame()};
+  requestAnimationFrame(loop);
+}}
 
 /* ---------- pannelli ---------- */
 const it=n=>Number(n||0).toLocaleString('en-GB');
@@ -952,6 +1110,7 @@ const countTo=(el,v,fmt,calm)=>{
   el._raf=requestAnimationFrame(step);
 };
 const draw=()=>{
+  globeData();
   countTo($('kNow'),S.now,itr,CALM.now);ringSet('kNow',+S.now||0,itr);
   countTo($('kTime'),S.seconds,hrs,CALM.time);ringSet('kTime',(+S.seconds||0)/3600,h=>it(h)+' h');
   countTo($('kBan'),S.bans,itr,CALM.bans);ringSet('kBan',+S.bans||0,itr);
@@ -988,8 +1147,10 @@ setInterval(()=>{
 },4000);
 const onEvent=(e,count)=>{
   line(e);
-  $('last').textContent=e.country||'—';
-  addArc(e.lat,e.lon,e.stage);if(e.lat!=null&&e.lon!=null)remember(e.lat,e.lon,e.stage);
+  if(!e.kind){ // a report or an unban is our own move: it does not fly over the globe
+    $('last').textContent=e.country||'—';
+    attack(e);if(e.lat!=null&&e.lon!=null)remember(e.lat,e.lon,e.stage);
+  }
   fx(e.stage);
   if(count&&!e.kind){ // kinded events (report, unban, error) are ours, not attacks
     S.stages[e.stage-1]++;
@@ -2097,7 +2258,7 @@ const live=st=>{
   $('stat').textContent=`LIVE · ${name}`;
   $('note').textContent='';
   [...(S.feed||[])].reverse().forEach(line);
-  for(const e of [...(S.feed||[])].reverse())if(e.lat!=null&&e.lon!=null&&e.t&&Date.now()-Date.parse(e.t)<36e5){RECENT.push([Date.parse(e.t),e.lat,e.lon,e.stage]);if(RECENT.length>300)RECENT.shift()}
+  for(const e of [...(S.feed||[])].reverse())if(!e.kind&&e.lat!=null&&e.lon!=null&&e.t&&Date.now()-Date.parse(e.t)<36e5){RECENT.push([Date.parse(e.t),e.lat,e.lon,e.stage]);if(RECENT.length>300)RECENT.shift()}
   if(S.feed&&S.feed[0])$('last').textContent=S.feed[0].country;
   draw();
   if(st.game){G=st.game;drawGame()}

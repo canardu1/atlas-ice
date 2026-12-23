@@ -1187,6 +1187,8 @@ func (b *brain) routes() http.Handler {
 	pubIndex, pubCharts := servePage(indexHTML, true), servePage(chartsHTML, true)
 	privIndex, privCharts, privLab := servePage(indexHTML, false), servePage(chartsHTML, false), servePage(labHTML, false)
 	privMachine, privPerimeter := servePage(machineHTML, false), servePage(perimeterHTML, false)
+	mux.HandleFunc("/globe/", auth(globeDots))
+	mux.HandleFunc("/public/globe/", publicOn(globeDots))
 	mux.HandleFunc("/public/", publicOn(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/public/charts" || r.URL.Path == "/public/charts.html" {
 			pubCharts(w, r)
