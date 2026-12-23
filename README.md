@@ -1,6 +1,6 @@
 # ATLAS//ICE
 
-**Bot traps for Ubuntu servers, Plesk included.** An SSH tarpit, a fake shell answered by an LLM, and CrowdSec bans on every port, with a live cyberpunk dashboard. Installed with one command, updated automatically from GitHub releases. No Docker.
+**Bot traps for Ubuntu servers, Plesk included.** An SSH tarpit, a fake shell answered by an LLM, and CrowdSec bans on every port, with a live cyberpunk dashboard, a lab to study new attacks and a monitor of the server's real security. Installed with one command, updated automatically from GitHub releases. No Docker.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh | sudo bash
@@ -9,6 +9,23 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 ![The ATLAS//ICE dashboard: a 3D globe with incoming attacks and the live counters, next to the fake shell replaying the last session](docs/images/dashboard-globe.png)
 
 <sub>The dashboard in demo mode, with simulated traffic and an achievement just unlocked.</sub>
+
+## What is inside
+
+- **[Decoys](#decoys):** a tarpit, an AI shell, a second fake server behind it, a fake router, open databases, a crypto wallet, mail, FTP and more, each on its own port.
+- **[Traps for AI attackers](#traps-for-ai-attackers):** breadcrumbs, a token burner and a free GPU for the agents that attack servers on their own.
+- **[Dashboard](#the-dashboard):** a 3D globe, the fake shell live, a [dossier](#attacker-dossier) for every attacker, [botnet families](#botnet-families), a [bestiary](#bestiary) and a [game](#gamification) on top.
+
+| Page | Path | What it answers |
+|------|------|-----------------|
+| Main deck | `/atlas-ice/` | Who is attacking now, and what are they typing? |
+| [Signal deck](#signal-deck) | `/atlas-ice/charts` | When, from where and on which traps, in seven charts |
+| [Machine deck](#machine-deck) | `/atlas-ice/machine` | How is the server doing while it takes the attacks? |
+| [Perimeter deck](#perimeter-deck) | `/atlas-ice/perimeter` | Are the **real** systems safe: SSH, firewall tools, antivirus, updates, certificates? |
+| [Lab](#lab) | `/atlas-ice/lab` | What is new here, how does it work, and has it come back? |
+
+- **[Weekly report](#weekly-report)** in Markdown, and reports to [AbuseIPDB](#reporting-to-abuseipdb), [URLhaus and providers](#iocs-urlhaus-and-abuse-mailboxes).
+- **[Public page](#public-showcase)**, anonymized, off by default.
 
 ---
 
@@ -23,7 +40,7 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
    tarpit                  Beelzebub                       decoys
    endless banner,         AI shell, fake router,          maze, WordPress, bait files,
    slower when they        fake MCP server                 Elasticsearch, Ethereum, Redis, Docker API,
-   come back                                               WebLogic, Pulsar, Bitcoin Core, mail/FTP,
+   come back               + a second server behind it     WebLogic, Pulsar, Bitcoin Core, mail/FTP,
                                                            ADB, AI traps (+ Galah, go-pot)
       │ logs                  │ logs                         │ logs
       └───────────────────────┼──────────────────────────────┘
@@ -37,7 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 | Stage | What happens to the bot |
 |-------|-------------------------|
 | **1. Tarpit** | It connects to the fake SSH port and waits for a banner that never ends. Bots stay stuck for minutes or hours, and longer each time they come back (quicksand). |
-| **2. Decoys** | It "guesses" a weak password and lands in a convincing Ubuntu shell run by an LLM, or in one of the other decoys: a fake router, an infinite archive, a WordPress login that answers one byte a second, `.env` files with canary keys, open databases, an unlocked wallet, an MCP server for AI agents. Everything it does is logged. |
+| **2. Decoys** | It "guesses" a weak password and lands in a convincing Ubuntu shell run by an LLM, with a second fake server behind it, or in one of the other decoys: a fake router, an infinite archive, a WordPress login that answers one byte a second, `.env` files with canary keys, open databases, an unlocked wallet, an MCP server for AI agents. Everything it does is logged. |
 | **3. Ban** | After `BAN_AFTER_CMDS` commands, or when the session ends, the brain asks CrowdSec to ban the IP everywhere. CrowdSec also bans SSH brute force on your real SSH (and, if you want, tarpit scanners) on its own, and shares what it sees with the CrowdSec community. |
 
 Everything is defensive: the traps waste the attackers' time and record what they do. They never attack back. Most attacking IPs are themselves infected machines, so ATLAS//ICE only reports and blocks.
@@ -83,7 +100,7 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 
 1. Downloads the latest release for your CPU and checks its SHA-256.
 2. Installs CrowdSec and its iptables firewall bouncer from the official repository, if they are missing. A fresh CrowdSec gets its local API on `127.0.0.1:8099`, so it never collides with Plesk. An existing CrowdSec is reused as it is.
-3. Creates the `atlas-ice` system user and three hardened systemd services: read-only system, no root, memory limits.
+3. Creates the `atlas-ice` system user and the hardened systemd services (the brain, the tarpit, the shell, the decoys and, if turned on, Galah and go-pot): read-only system, no root, memory limits. A few small helpers do run as root, each for one job: updates, settings, closing connections, port redirects and reading the security logs for the [Perimeter deck](#perimeter-deck).
 4. Registers the brain with CrowdSec, creates the `atlas-ice` allowlist and, with `TARPIT_BAN=true`, adds the tarpit log to CrowdSec.
 5. On Plesk, if you gave a domain: adds the dashboard to that domain's nginx directives, then checks the config and rolls back if nginx rejects it.
 6. Turns on the allowlist sync (every 5 minutes) and the daily update check.
@@ -96,7 +113,8 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 | `/etc/atlas-ice/beelzebub/ssh-ai.yaml` | the AI fake shell and its prompt: edit freely, upgrades keep it, except two managed spots they refresh: the block between `BEGIN/END ATLAS-ICE RECON` (fixed, instant answers to scanners' first questions — `uname`, `ps`, `top`, `nvidia-smi`, `/proc/cpuinfo`, network and the first MySQL checks — so the LLM is not spent on them and cannot contradict itself) and the prompt lines between "The current user is root" and `NOTES_FOR_AUTOMATION.md` (the machine profile it must stay consistent with). The prompt also describes a fake `billing` database, with fixed tables and rows so every connection sees the same bait |
 | `/etc/atlas-ice/beelzebub/ssh-static.yaml` | the canned-answers shell used with `AI_PROVIDER=none` |
 | `/var/log/atlas-ice/` | trap logs (14 days) |
-| `/var/lib/atlas-ice/` | dashboard state |
+| `/var/lib/atlas-ice/` | dashboard state, lab notes, reports and samples: include it in your backups |
+| `/var/lib/atlas-ice-perimeter/` | what the Perimeter deck reads; only root can write it |
 
 ## Decoys
 
@@ -104,7 +122,7 @@ Besides the tarpit and the AI shell, ATLAS//ICE runs a set of decoys. The instal
 
 ![The Traps armed panel: one tile per trap, with its counters, what it keeps and a lit header when it is busy, the hidden baits included, and the traps not armed on this server listed below](docs/images/decoys.png)
 
-The **Traps armed** panel has one tile per trap, with what matters (logins, heists, grabs…) as the big number and every interaction as the small one. The traps hit in the last day come first. It only shows the traps that really run on this server, read from `LURES`, `GALAH` and `GOPOT`. A decoy the installer left out (mail and FTP on a box that runs its own, say) goes in one line below the grid, *Not armed on this server*, instead of a tile that waits forever. An armed trap nobody has touched yet reads *armed, waiting*.
+The **Traps armed** panel has one tile per trap, with what matters (logins, heists, grabs…) as the big number and every interaction as the small one. The traps hit in the last day come first. It only shows the traps that really run on this server, read from `LURES`, `GALAH` and `GOPOT`. A decoy the installer left out (mail and FTP on a box that runs its own, say) goes in one line below the grid, *Not armed on this server*, instead of a tile that waits forever. An armed trap nobody has touched yet reads *armed, waiting*. **Review**, at the bottom of a tile, lists its latest 30 counted actions: time, address, country and what was done, with a link to the dossier.
 
 The baits hidden inside other traps have tiles of their own: **Bitcoin wallet**, **Cloud keys**, **AI key files**, **Git & tokens**, **.env & configs**, **SSH keys & passwords** and **Customer data**. Each one counts the fake shell commands and the web downloads that touch its files: a `cat`, a copy, a `grep` or a dump is a *grab*, a plain `ls` only a touch. Every grab in the shell also writes a line in the feed (*went for the Bitcoin wallet in the shell*). Planting a key in `authorized_keys` is persistence, not theft, and does not count.
 
@@ -126,7 +144,7 @@ The baits hidden inside other traps have tiles of their own: **Bitcoin wallet**,
 | `weblogic` | 7001 | A WebLogic 12.2.1.4 admin console. Exploit scanners find the traversal and `wls-wsat` paths they came for; console logins answer one byte a second | The CVE paths they tried, their console passwords, *Dropper* cards |
 | `pulsar` | 8080 | An Apache Pulsar admin API with one cluster, one tenant, two fake functions; the bait files and the WordPress login answer here too when `bait` and `wp` are on | Function uploads and deletes (code execution), *Squatter* cards |
 | `btc` | 8332 | A Bitcoin Core RPC with a 4.73 BTC wallet — the same `bitcoind` the shell finds in `ps` and `/root/.bitcoin`. Only the `rpcuser`/`rpcpassword` from the fake shell's `bitcoin.conf` get in, like a real `bitcoind`. The wallet is encrypted: only the passphrases in the shell's `~/wallet_password.txt` unlock it, after a slow key derivation. A send then works for a few seconds and fails the way a real node fails (no change address, fee too low); `dumpprivkey`/`dumpwallet` answer as on a descriptor wallet. No txid is ever invented. The shell also holds `~/.electrum/wallets/default_wallet` (encrypted), `~/Documents/backup_seed.txt` (a BIP39 seed made per install, empty on chain) and `~/wallet_password.txt`, all findable with `find`, `grep -r` and `locate`. **`~/.bitcoin/wallet.dat` burns GPU**: it is a real Bitcoin Core descriptor wallet (SQLite) whose master key is encrypted like Core does it (SHA-512, 150,000–260,000 rounds, AES-256), with a 64-character passphrase made per install and written nowhere — not even in the password note. `cat wallet.dat \| base64`, `base64 wallet.dat` and `sha256sum` hand out its exact bytes, so `bitcoin2john` and hashcat (mode 11300) take it and never finish. It holds no keys and no funds, and differs on every install (patch 0010) | Their RPC credential guesses, the addresses they drained into, *Heist Crew* cards |
-| `smtp` | 25 | A Postfix that refuses the first `AUTH` attempts (see `SHELL_ADMIT_AFTER`) and accepts every `RCPT`. **No mail is ever delivered or relayed**: the DATA block is logged and dropped; a `RCPT` for another domain is logged as a relay attempt | The credential sprays, the spam they tried to push through, *Spammer* cards |
+| `smtp` | 25 | A Postfix that refuses the first `AUTH` attempts (see `SHELL_ADMIT_AFTER`) and accepts every `RCPT`. **No mail is ever delivered or relayed**: the DATA block is logged and dropped; a `RCPT` for another domain is logged as a relay attempt | The credential sprays, the spam they tried to push through |
 | `pop3` | 110 | A POP3 mailbox with two canned messages (a cron backup report, a nagios warning) | Their `USER`/`PASS` guesses, and the first bytes of whoever speaks something else |
 | `imap` | 143 | A Dovecot with the same read-only INBOX | Their `LOGIN` and `AUTHENTICATE` guesses, `APPEND` uploads (dropped, logged) |
 | `ftp` | 21 | A ProFTPD with a `/backups` share holding `prod-secrets.json` and a `/www` with `wp-config.php` | Their `USER`/`PASS` guesses, whatever they `STOR` (kept only in the log) and `DELE` |
@@ -139,6 +157,8 @@ Two third-party honeypots can join the same dashboard (they are **not** in `LURE
 > **Why not Glutton?** [Glutton](https://github.com/mushorg/glutton) is the "catch everything on every port" honeypot: it binds one socket per port and speaks a little of many protocols (SMB, RDP, SIP, MQTT…). ATLAS//ICE deliberately runs a curated set instead — every decoy is convincing enough to keep a bot talking (full SMTP dialogue, a real ADB handshake, a shell that answers), not a banner that ends the conversation. If you want the long tail too, Glutton can run alongside: feed its log file to the brain the way the Galah and go-pot integrations do.
 
 Nothing a bot sends is ever run or forwarded: the decoys only answer with canned data and write a log line. Bots that take a bait file, leave a ransom note, try to drain the wallet, write anything to the open Elasticsearch or Redis (an index write or delete, a `SET`/`DEL`/`SAVE`, `EVAL`, `CONFIG SET`, a module, a flush), run a container, probe a WebLogic exploit path, upload or delete a Pulsar function, send bitcoin or dump the fake wallet's keys, try to relay spam through the SMTP decoy, upload or delete anything over FTP/IMAP/POP3, call an MCP tool, run a command or push a file on the fake ADB, or hammer WordPress, the WebLogic console, the Bitcoin RPC or the mail/FTP logins more than 10 times are banned (`LURE_BAN=false` to only watch). Reads — `GET`, `KEYS`, `_cat`, `_search`, `INFO`, `RETR`, `FETCH` — stay free, so scrapers keep visiting.
+
+Known research scanners (Shadowserver, Censys and similar) are recognised by who owns their network: they show on the dashboard, but they are never banned or reported to AbuseIPDB automatically.
 
 ## Traps for AI attackers
 
@@ -177,6 +197,15 @@ The tarpit remembers every IP for a week. The first visit gets a line every 10 s
 
 Change the steps with `TARPIT_STEPS=10s,30s,60s` in `/etc/atlas-ice/atlas-ice.env`, or turn quicksand off with `QUICKSAND=false`, then `sudo atlas-ice restart`.
 
+### Stealing their time
+
+A minute spent here is a minute not spent on someone else, so other traps slow visitors down too:
+
+- **Downloads crawl.** In the fake shell a `wget` or `curl` takes from 8 to 45 seconds, then the file lands and the bot goes on. On the fake router the progress bar creeps, freezes and times out. No connection is ever made.
+- **A backup archive that never ends.** `/var/backups/nas` holds folders inside folders, always the same for the same path. Only typed sessions see it grow: a script that counts files finds an empty mount.
+
+The dashboard adds it all up as **Time stolen today**, per trap, with the most patient visitor.
+
 ### Should the tarpit ban?
 
 The tarpit and the AI shell are separate ports, so a bot stuck in the tarpit does not stop others from reaching the shell. A ban, though, closes **every** port to that IP: if tarpit scanners are banned, a bot that knocks on the tarpit first never gets to see the fake shell.
@@ -202,7 +231,7 @@ To switch later, run `sudo atlas-ice reconfigure`. Only the commands typed by at
 
 Every trap describes the **same machine**: a physical Supermicro server on a real datacenter IP with two Xeon Gold CPUs (64 threads), 252 GB of RAM and two idle NVIDIA A100-80GB cards — the kind of box a crew stops for. One file, `config/machine.json`, holds that identity; `scripts/gen-machine.py` regenerates from it the recon answers (`config/beelzebub/ssh-recon.yaml`), the prompt's consistency facts (`config/beelzebub/ssh-facts.txt`, spliced into `ssh-ai.yaml`) and `lures/machine_gen.go`, so the Docker API, Redis INFO, the fake shell and the prompt never disagree. To change the machine — a different CPU, more GPUs, another host — edit `machine.json`, run the generator and commit the outputs together.
 
-The recon answers are instant and free: about 190 fixed replies cover `uname`, `ps`, `top`, `nvidia-smi`, `lscpu`, `cat /proc/cpuinfo`, `free`, `df`, `ip`, `ifconfig`, `w`/`who`/`last`, `env`, `docker ps`, the speed tests and the first database checks, before the command ever reaches the LLM. What must differ per connection is filled in by a small patch to Beelzebub (`patches/beelzebub/0002-ssh-session-templates.patch`): `{{ip}}`/`{{port}}`/`{{tty}}` carry the attacker's own address and terminal, `w` and `who` show them logged in, `/proc/uptime` ticks with real elapsed time, `{{sleep:N}}` makes an answer take seconds, and `{{m1}}` mirrors a target back in `ping`/`traceroute`/`wget` output. `ping` to any host works, `curl ipinfo.io` returns the fake IP's own ASN and city, downloads print a fast progress meter (the fake network is quick), `curl ... | sh` sleeps and prints nothing, and outbound `ssh`/`scp`/`nc` hang then time out — nothing ever leaves the box.
+The recon answers are instant and free: about 190 fixed replies cover `uname`, `ps`, `top`, `nvidia-smi`, `lscpu`, `cat /proc/cpuinfo`, `free`, `df`, `ip`, `ifconfig`, `w`/`who`/`last`, `env`, `docker ps`, the speed tests and the first database checks, before the command ever reaches the LLM. What must differ per connection is filled in by a small patch to Beelzebub (`patches/beelzebub/0002-ssh-session-templates.patch`): `{{ip}}`/`{{port}}`/`{{tty}}` carry the attacker's own address and terminal, `w` and `who` show them logged in, `/proc/uptime` ticks with real elapsed time, `{{sleep:N}}` makes an answer take seconds, and `{{m1}}` mirrors a target back in `ping`/`traceroute`/`wget` output. `ping` to any host works, `curl ipinfo.io` returns the fake IP's own ASN and city, downloads crawl at a slow mirror's speed (see [Stealing their time](#stealing-their-time)), `curl ... | sh` sleeps and prints nothing, and outbound `ssh`/`scp`/`nc` hang then time out — nothing ever leaves the box.
 
 The shell also **keeps state** (`patches/beelzebub/0003-ssh-fake-filesystem.patch`): every attacker gets a fake filesystem keyed to its address, so what it plants stays planted across connections. `rm -rf .ssh && mkdir .ssh && echo ssh-rsa … >> authorized_keys` works and the key survives `cat ~/.ssh/authorized_keys` on the next visit; `wget`, `busybox wget` and `curl -o` write real files into `/tmp`, `/var/.c` or wherever they point, so `chmod +x` and launching them works, and a payload that "runs" shows up in `ps`, `top`, `jobs` and dies to `kill`/`killall`. Compound lines (`;`, `&&`, `||`), pipes through `grep`/`head`/`wc`, redirects, heredoc-free `cat >` and `dd of=` all land on the fake disk; `/root/.ssh/id_ed25519` and `id_rsa` hold throwaway **canary keys** the installer generates fresh per machine (`/etc/atlas-ice/canary`, override with `ATLAS_CANARY_DIR`), so a "stolen" key is unique to this honeypot. Nothing real is ever downloaded or executed: the bytes are invented locally, and anything the fake FS does not own still falls through to the fixed answers or the LLM. On the brain side every planted SSH key is fingerprinted like `ssh-keygen -lf` (`SHA256:…`), listed in the dossier with the dropped and launched file paths, and used as a family trait — two bots installing the same key are the same crew.
 
@@ -369,8 +398,6 @@ Defending a server is more fun as a game. Every bot that falls into a trap earns
 | An IP gets banned | 25 |
 | An attack from a country never seen before | 40 |
 | First activity of the day | 5 per streak day, up to 50 |
-| You study a find in the lab | 20 |
-| You link two attacks in the lab | 30 at the first fragment you try, 10 after that |
 | A strain you named comes back | 60, once a day per strain |
 | An achievement | 150 |
 | A weekly challenge | 200 to 400 |
