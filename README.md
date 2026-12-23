@@ -278,6 +278,12 @@ The page behaves like a console: each section draws its frame and decodes its ti
 
 **What they were after.** The brain reads the goals in the commands each attacker types, with plain rules and no AI: customer data, AI API keys, database credentials, system passwords and SSH keys, persistence, download and run, crypto mining, botnet, covering tracks, reconnaissance, checking for a honeypot (known honeypot names and paths such as `/opt/cowrie`). An attacker can have several. They show in the live panel, in the dossier, and in the weekly report as the number of attackers per goal.
 
+## The globe
+
+Every country is drawn with small dots: the more attacks it sends, the more of its dots light up, and the brighter they get. A column of dots stands on each attacking country, and the seven busiest carry their name and count. When an attack arrives, a wave in the color of its stage crosses the country, a crosshair marks where it came from, and a comet flies to your server: a tarpit catch goes into orbit around the dome, a decoy visit goes into the mast, a ban breaks on the dome. Click a country for its count and its share of the total; drag to turn the globe. On the public page the crosshair names the country only, without coordinates.
+
+The page picks one of four dot densities from the real pixels of your screen (`/globe/0.json` to `/globe/3.json`, 125 to 160 KB each). Opened as a plain file, it draws a coarser map without countries. With *reduce motion* turned on, the globe stays still and only the attacks move.
+
 ## Time-lapse
 
 **Time-lapse** on the globe replays the attacks in 30 seconds, from the first one recorded up to 7 days back, with the date and a running count. Busy minutes are spread over the next frames, so no attack is left out. **Record video** does the same and downloads it as a 1280×720 video (MP4 where the browser can make one, WebM otherwise), ready for LinkedIn or a blog post. The brain keeps the positions of the last week in `/var/lib/atlas-ice/timelapse.json`.
