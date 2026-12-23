@@ -159,8 +159,8 @@ canvas.chart{display:block;width:100%;height:var(--h,240px)}
 
 <section class="wrap"><div class="grid">
   <div class="box g7 cwrap">
-    <div class="sub"><h2>Temporal <em>grid</em></h2><span class="small">Hour of day, last 7 days, log scale. The reticle is now.</span></div>
-    <canvas class="chart" role="img" id="heat" style="--h:300px" aria-label="Attack heatmap by hour and day"></canvas>
+    <div class="sub"><h2>Temporal <em>grid</em></h2><span class="small">This week, Monday to Sunday, log scale. The reticle is now; the hours after it are still empty.</span></div>
+    <canvas class="chart" role="img" id="heat" style="--h:300px" aria-label="Attack heatmap of this week by hour and day"></canvas>
     <div class="read" id="heatRead"></div>
   </div>
   <div class="box g5 cwrap">
@@ -367,28 +367,30 @@ const drawWave=()=>animate($('wave'),(x,w,h,p)=>{
 
 /* rows run back from today, so the reticle is always in the top row */
 const drawHeat=()=>animate($('heat'),(x,w,h,p)=>{
-  const pad={l:38,r:2,t:4,b:20},iw=w-pad.l-pad.r,ih=h-pad.t-pad.b,now=new Date(),cd=now.getDay(),chh=now.getHours();
+  const pad={l:38,r:2,t:4,b:20},iw=w-pad.l-pad.r,ih=h-pad.t-pad.b,now=new Date(),cd=(now.getDay()+6)%7,chh=now.getHours(); // rows: 0 is Monday
+  const mon=new Date(now.getFullYear(),now.getMonth(),now.getDate()-cd)/1000;
   const c=Array.from({length:7},()=>new Array(24).fill(0));
-  for(const e of TL.events){const d=new Date(e[0]*1000);c[d.getDay()][d.getHours()]++}
+  for(const e of TL.events){if(e[0]<mon)continue;const d=new Date(e[0]*1000);c[(d.getDay()+6)%7][d.getHours()]++}
   const mx=Math.max(1,...c.flat()),lo=Math.min(mx,...c.flat().filter(v=>v)),cw=iw/24,ch=ih/7,hit=[];
   const L=v=>mx===lo?1:(Math.log(v)-Math.log(lo))/(Math.log(mx)-Math.log(lo));
   for(let r=0;r<7;r++){
-    const d=(cd-r+7)%7,Y=pad.t+r*ch;
+    const d=DOW[(r+1)%7],Y=pad.t+r*ch;
     for(let hh=0;hh<24;hh++){
-      const v=c[d][hh],X=pad.l+hh*cw,q=Math.max(0,Math.min(1,p*2-(hh/24+r/7)*.5));
+      const v=c[r][hh],later=r>cd||r===cd&&hh>chh,X=pad.l+hh*cw,q=Math.max(0,Math.min(1,p*2-(hh/24+r/7)*.5));
       cutBox(x,X+1,Y+1,cw-2,ch-2,Math.min(5,cw*.3));
-      x.fillStyle=TRACK;x.globalAlpha=.55;x.fill();
+      x.globalAlpha=.55;
+      if(later){x.globalAlpha=.3;x.strokeStyle=DIM;x.lineWidth=1;x.stroke()}else{x.fillStyle=TRACK;x.fill()}
       if(v){const f=L(v);
         x.globalAlpha=(.08+.92*f**1.8)*q;x.fillStyle=f>.96?INK:CY;if(f>.96)glow(x,CY,12);x.fill();x.shadowBlur=0}
       x.globalAlpha=1;
-      hit.push({x:X,y:Y,w:cw,h:ch,html:`${val(v,CY)} attacks · ${DOW[d]} ${String(hh).padStart(2,'0')}:00`});
+      hit.push({x:X,y:Y,w:cw,h:ch,html:`${later?'Still to come':val(v,CY)+' attacks'} · ${d} ${String(hh).padStart(2,'0')}:00`});
     }
-    x.fillStyle=r?DIM:YL;x.font=(r?'':'600 ')+'11px '+MONO;x.textAlign='right';x.fillText(DOW[d],pad.l-8,Y+ch/2+4);
+    x.fillStyle=r===cd?YL:DIM;x.font=(r===cd?'600 ':'')+'11px '+MONO;x.textAlign='right';x.fillText(d,pad.l-8,Y+ch/2+4);
   }
   x.font='11px '+MONO;x.textAlign='center';
   for(let hh=0;hh<24;hh+=3){x.fillStyle=DIM;x.fillText(String(hh).padStart(2,'0'),pad.l+(hh+.5)*cw,h-5)}
   // target reticle on the current hour
-  const X=pad.l+chh*cw-1,Y=pad.t-1,W=cw+2,H=ch+2,s=Math.min(7,cw*.35);
+  const X=pad.l+chh*cw-1,Y=pad.t+cd*ch-1,W=cw+2,H=ch+2,s=Math.min(7,cw*.35);
   x.strokeStyle=YL;x.lineWidth=2;glow(x,YL,8);x.beginPath();
   for(const[a,b,i,j]of[[X,Y,1,1],[X+W,Y,-1,1],[X,Y+H,1,-1],[X+W,Y+H,-1,-1]]){x.moveTo(a+i*s,b);x.lineTo(a,b);x.lineTo(a,b+j*s)}
   x.stroke();x.shadowBlur=0;
