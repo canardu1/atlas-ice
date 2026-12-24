@@ -22,6 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 | [Signal deck](#signal-deck) | `/atlas-ice/charts` | When, from where and on which traps, in seven charts |
 | [Machine deck](#machine-deck) | `/atlas-ice/machine` | How is the server doing while it takes the attacks? |
 | [Perimeter deck](#perimeter-deck) | `/atlas-ice/perimeter` | Are the **real** systems safe: SSH, firewall tools, antivirus, updates, certificates? |
+| [Cover deck](#cover-deck) | `/atlas-ice/cover` | Do they still believe the fake server, and what gives it away? |
 | [Lab](#lab) | `/atlas-ice/lab` | What is new here, how does it work, and has it come back? |
 
 - **[Weekly report](#weekly-report)** in Markdown, and reports to [AbuseIPDB](#reporting-to-abuseipdb), [URLhaus and providers](#iocs-urlhaus-and-abuse-mailboxes).
@@ -368,6 +369,21 @@ sudo atlas-ice perimeter ok   # it was me
 The brain, which faces the internet, gets no new permissions. A separate helper (`scripts/perimeter.py`) runs as root once a minute in a sandbox that cannot write to the system or reach anything but localhost, and leaves a summary in `/var/lib/atlas-ice-perimeter`. The brain can read it but not change it: someone who broke into the dashboard could not silence an alarm. It never bans or changes anything, and hosted sites appear only as counts. The page is private, with no public version. Set `PERIMETER=false` to turn it off.
 
 It helps you notice early; it is not a guarantee. An intruder who becomes root can fool any monitor that runs on the same server.
+
+## Cover deck
+
+A trap works while they believe it. **Cover deck**, at `/atlas-ice/cover`, reads what attackers typed in the fake SSH shell and what it answered, and shows where the disguise is thin.
+
+![The cover deck: a spectrogram of the commands typed second by second, the cracks found, how attackers test the shell, visits cut short, what they did not find and which programs came back](docs/images/cover-deck.png)
+
+- **Polygraph:** a spectrogram of the last two weeks. All visits start together at the first command; each line is a command, brighter the more often it was typed at that second, with a red × where our answer was wrong. Pick a program to see its print alone, or press **Listen** to hear it. A thin strip below counts visits and wrong answers per day.
+- **Cracks:** answers a real Linux would never give, such as a missing `/proc/meminfo` or an `ls -la` that prints nothing. *Open*: it still happens. *Waiting*: nobody has asked again since the last update. *Mended*: asked again, and answered well.
+- **Interrogation:** how they test the shell (honeypot names, batteries of checks, virtual machine checks, a random password after getting in) and whether they carry on afterwards.
+- **Walkouts:** each visit against the usual length of the same program. A short one is a clue, not proof: the line may just have dropped.
+- **Wish list:** files and programs they asked for and did not find, and the web paths no trap answers.
+- **Comebacks:** programs that return from other addresses, day by day.
+
+Only a crack changes the line at the top. The rules are fixed (`brain/cover.go`), with no AI, so a new kind of mistake shows only once someone writes a rule for it. The page is private, with no public version: it would tell attackers what to check. It starts from the logs still on disk and keeps 90 days in `/var/lib/atlas-ice/cover.json`, attacker addresses included; the commands behind the spectrogram, with passwords masked, only 15 days.
 
 ## Lab
 

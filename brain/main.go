@@ -43,6 +43,9 @@ var machineHTML []byte
 //go:embed public/perimeter.html
 var perimeterHTML []byte
 
+//go:embed public/cover.html
+var coverHTML []byte
+
 var version = "dev"
 
 // ---------- config ----------
@@ -304,6 +307,9 @@ type brain struct {
 	labToks       map[string]map[string]bool
 	labLogs       sync.Mutex // one reading of the logs at a time
 	labDirty      bool
+	cover         coverState // how well the disguise holds (cover.go), in cover.json
+	coverOpen     map[string]*coverVisit
+	coverDirty    bool
 	labBroken     bool // lab.json could not be read and was set aside
 	wk            *Week
 	prevWk        *Week
@@ -333,6 +339,7 @@ func newBrain(cfg config) *brain {
 	b.machine = newMachine("", cfg.DataDir)
 	b.weekLoad()
 	b.labLoad()
+	b.coverLoad()
 	if b.S.Countries == nil {
 		b.S.Countries = map[string]*Country{}
 	}
@@ -366,6 +373,7 @@ func (b *brain) save() {
 	b.machine.save()
 	b.weekSave()
 	b.labSave()
+	b.coverSave()
 }
 
 func (b *brain) nowOpen() int {
@@ -820,10 +828,16 @@ func (b *brain) onShell(line string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	defer b.muteWeek(ip)()
+	if e.Protocol == "SSH" && e.Command != "" && !b.allowed(ip) {
+		b.coverCmd(time.Now(), ip, shellHost(e.Metadata["host"]), e.Command, e.CommandOutput)
+	}
 	switch e.Status {
 	case "Stateless":
 		if e.User != "" {
 			b.bestLogin(ip, e.User, e.Password, e.Client)
+			if e.Protocol == "SSH" && !b.allowed(ip) {
+				b.coverLogin(time.Now(), ip, e.Password)
+			}
 			if e.Protocol == "TELNET" {
 				b.profile(ip).Tags["iot"] = true
 			}
@@ -1161,6 +1175,7 @@ func (b *brain) routes() http.Handler {
 	b.weeklyRoutes(mux, auth)
 	mux.HandleFunc("/api/machine", auth(b.machineAPI))     // no public twin, on purpose
 	mux.HandleFunc("/api/perimeter", auth(b.perimeterAPI)) // nor for this one
+	mux.HandleFunc("/api/cover", auth(b.coverAPI))         // least of all here: it says where the disguise is thin
 	b.labRoutes(mux, auth)
 	mux.HandleFunc("/api/events", auth(b.stream(false)))
 	publicOn := func(h http.HandlerFunc) http.HandlerFunc {
@@ -1186,7 +1201,7 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/public/api/events", publicOn(b.stream(true)))
 	pubIndex, pubCharts := servePage(indexHTML, true), servePage(chartsHTML, true)
 	privIndex, privCharts, privLab := servePage(indexHTML, false), servePage(chartsHTML, false), servePage(labHTML, false)
-	privMachine, privPerimeter := servePage(machineHTML, false), servePage(perimeterHTML, false)
+	privMachine, privPerimeter, privCover := servePage(machineHTML, false), servePage(perimeterHTML, false), servePage(coverHTML, false)
 	mux.HandleFunc("/globe/", auth(globeDots))
 	mux.HandleFunc("/public/globe/", publicOn(globeDots))
 	mux.HandleFunc("/public/", publicOn(func(w http.ResponseWriter, r *http.Request) {
@@ -1211,6 +1226,10 @@ func (b *brain) routes() http.Handler {
 		}
 		if r.URL.Path == "/perimeter" || r.URL.Path == "/perimeter.html" {
 			privPerimeter(w, r)
+			return
+		}
+		if r.URL.Path == "/cover" || r.URL.Path == "/cover.html" {
+			privCover(w, r)
 			return
 		}
 		if r.URL.Path == "/lab" || r.URL.Path == "/lab.html" {
@@ -1292,6 +1311,7 @@ func main() {
 	go b.oldURLs()
 
 	b.labBackfill(cfg.BeelzebubLog, cfg.LuresLog)
+	b.coverBackfill(cfg.BeelzebubLog)
 
 	tTarpit := newTailer(b.newestTarpitLog, b.onTarpit)
 	tShell := newTailer(func() string { return cfg.BeelzebubLog }, b.onShell)
