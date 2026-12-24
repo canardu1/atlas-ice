@@ -244,14 +244,14 @@ func (b *brain) onLure(line string) {
 	case "redis/payload":
 		p.Tags["squatter"] = true
 		p.Sample = addUnique(p.Sample, "redis SET payload: "+cut(d, 90), 6)
-		p.trackCmd("redis> SET " + d) // the planted key or cron line is an IOC like a shell's
+		p.trackAs("redis> ", "SET "+d) // the planted key or cron line is an IOC like a shell's
 		b.addXP("lures", 15)
 		b.event(2, ip, "planted a payload in Redis")
 		b.lureBan(e.Trap, ip, "planted a payload in Redis")
 	case "redis/set", "redis/write":
 		p.Tags["squatter"] = true
 		p.Sample = addUnique(p.Sample, "redis> "+cut(d, 100), 6)
-		p.trackCmd("redis> " + d)
+		p.trackAs("redis> ", d)
 		b.addXP("lures", 10)
 		b.event(2, ip, "wrote to the fake Redis ("+cut(d, 50)+")")
 		b.lureBan(e.Trap, ip, "wrote to Redis")
@@ -270,7 +270,7 @@ func (b *brain) onLure(line string) {
 	case "redis/cmd":
 		p.Cmds++
 		p.Sample = addUnique(p.Sample, "redis> "+cut(d, 100), 6)
-		p.trackCmd("redis> " + d)
+		p.trackAs("redis> ", d)
 	case "eth/rpc":
 		if p.EthProbe == 0 {
 			b.event(2, ip, "probed the Ethereum node ("+cut(d, 30)+")")
@@ -604,13 +604,18 @@ func (b *brain) onLure(line string) {
 	case "adb/open":
 		b.event(2, ip, "opened "+cut(d, 40)+" on the fake ADB")
 	case "adb/exec":
-		p.Tags["botnet"] = true
+		p.Tags["recon"] = true
+		if adbRecruits(d) {
+			p.Tags["botnet"] = true
+		}
 		p.Cmds++
 		p.Sample = addUnique(p.Sample, "adb> "+cut(d, 100), 6)
-		p.trackCmd("adb> " + d)
+		p.trackAs("adb> ", d)
 		b.addXP("lures", 30)
 		b.event(2, ip, "ran a command on the fake ADB: "+cut(d, 60))
-		b.lureBan(e.Trap, ip, "ADB remote exec")
+		if !adbHarmless(d) { // after a mere check, wait for what comes next
+			b.lureBan(e.Trap, ip, "ADB remote exec")
+		}
 	case "adb/push":
 		p.Tags["dropper"] = true
 		p.Sample = addUnique(p.Sample, "adb push "+cut(d, 80), 6)
@@ -666,7 +671,7 @@ func (b *brain) onMCP(ip, call string) {
 	p.Tags["agent"] = true
 	p.Cmds++
 	p.Sample = addUnique(p.Sample, cut(tool+" "+args, 120), 6)
-	p.trackCmd("mcp> " + tool + " " + args)
+	p.trackAs("mcp> ", tool+" "+args)
 	g := b.game()
 	g.Agents++
 	b.addXP("lures", 50)

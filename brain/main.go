@@ -335,6 +335,9 @@ func newBrain(cfg config) *brain {
 	}
 	readJSON(filepath.Join(cfg.DataDir, "state.json"), &b.S)
 	readJSON(filepath.Join(cfg.DataDir, "geo.json"), &b.geo)
+	for _, p := range b.S.Profiles {
+		p.dropLabelPayloads()
+	}
 	b.tlLoad()
 	b.machine = newMachine("", cfg.DataDir)
 	b.weekLoad()
