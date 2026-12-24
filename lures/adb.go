@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -109,6 +110,10 @@ func adbOut(service, cmd string) string {
 	return pkt(1, out) + pkt(3, "\x00")
 }
 
+// reADBEcho is an echo of plain words, or of one quoted text: the usual way to see
+// whether the device answers. Options and anything the shell would expand are left out.
+var reADBEcho = regexp.MustCompile(`^echo((?: +[\w./:=,@%+][\w./:=,@%+-]*)*| +'[\w ./:=,@%+-]*'| +"[\w ./:=,@%+-]*")$`)
+
 // adbShellOut fakes the few probes a human tries; bots never check the answer.
 func adbShellOut(cmd string) string {
 	switch strings.TrimSpace(cmd) {
@@ -124,6 +129,12 @@ func adbShellOut(cmd string) string {
 		return "Hi3798MV200\n"
 	case "getprop ro.product.cpu.abi":
 		return "armeabi-v7a\n"
+	}
+	if m := reADBEcho.FindStringSubmatch(strings.TrimSpace(cmd)); m != nil {
+		if q := strings.TrimSpace(m[1]); q != "" && (q[0] == '\'' || q[0] == '"') {
+			return q[1:len(q)-1] + "\n"
+		}
+		return strings.Join(strings.Fields(m[1]), " ") + "\n"
 	}
 	if strings.HasPrefix(strings.TrimSpace(cmd), "getprop ") {
 		return "\n"
@@ -169,7 +180,7 @@ func adbConn(c net.Conn) {
 			case strings.HasPrefix(service, "shell:"): // shell:<cmd>
 				cmd = service[6:]
 			case strings.HasPrefix(service, "shell,"): // shell,v2,raw:<cmd>
-				if i := strings.LastIndex(service, ":"); i >= 0 {
+				if i := strings.Index(service, ":"); i >= 0 {
 					cmd = service[i+1:]
 				}
 			}

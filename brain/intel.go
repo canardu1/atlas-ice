@@ -100,8 +100,28 @@ func fileIOC(p string) (string, bool) {
 	return p, true
 }
 
+const cmdlogMax = 80
+
+// payloadsIn lists the files a command writes or launches.
+func payloadsIn(cmd string) []string {
+	var out []string
+	for _, re := range []*regexp.Regexp{reDropped, reRan, reInterp} {
+		for _, m := range re.FindAllStringSubmatch(cmd, -1) {
+			if f, ok := fileIOC(m[1]); ok {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
 // trackCmd keeps the attacker's commands in order and the hosts it downloads from.
-func (p *Profile) trackCmd(cmd string) {
+func (p *Profile) trackCmd(cmd string) { p.trackAs("", cmd) }
+
+// trackAs is trackCmd with a label such as "adb> ", which is only for the log: read as
+// part of the command, its ">" would be a redirection.
+func (p *Profile) trackAs(label, cmd string) {
+	logged := cut(label+cmd, 200)
 	full := cut(cmd, 4000) // takeover IOCs (markers, keys) sit late on long one-liners
 	cmd = cut(cmd, 200)
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -129,10 +149,10 @@ func (p *Profile) trackCmd(cmd string) {
 			p.chpwKind = "chpasswd"
 		}
 	}
-	if n := len(p.Cmdlog); n == 0 || p.Cmdlog[n-1] != cmd {
-		p.Cmdlog = append(p.Cmdlog, cmd)
-		if len(p.Cmdlog) > 80 {
-			p.Cmdlog = p.Cmdlog[len(p.Cmdlog)-80:]
+	if n := len(p.Cmdlog); n == 0 || p.Cmdlog[n-1] != logged {
+		p.Cmdlog = append(p.Cmdlog, logged)
+		if len(p.Cmdlog) > cmdlogMax {
+			p.Cmdlog = p.Cmdlog[len(p.Cmdlog)-cmdlogMax:]
 		}
 	}
 	var hosts []string
@@ -172,12 +192,8 @@ func (p *Profile) trackCmd(cmd string) {
 			p.beat(now, "planted an SSH key ("+fp+")")
 		}
 	}
-	for _, re := range []*regexp.Regexp{reDropped, reRan, reInterp} {
-		for _, m := range re.FindAllStringSubmatch(cmd, -1) {
-			f, ok := fileIOC(m[1])
-			if !ok || slices.Contains(p.Payloads, f) {
-				continue
-			}
+	for _, f := range payloadsIn(cmd) {
+		if !slices.Contains(p.Payloads, f) {
 			p.Payloads = addUnique(p.Payloads, f, 20)
 			p.beat(now, "dropped "+f)
 		}
