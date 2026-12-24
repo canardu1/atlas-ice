@@ -547,7 +547,7 @@ const drawSpec=()=>animate($('spec'),(x,w,h,p)=>{
 [['wave','waveRead'],['heat','heatRead'],['funnel','funnelRead'],['ctry','ctryRead'],['spec','specRead']].forEach(a=>hover(...a));
 
 /* a crew is a chain of hexes, one per address; under it, what gave them away */
-const TRAIT_C={host:YL,pw:RD,script:CY,image:PU,key:GRN,sshkey:GRN,setpw:AMBER,marker:BLUE,user:CY,mac:CY,dns:CY};
+const TRAIT_C={host:YL,pw:RD,script:CY,image:PU,key:GRN,sshkey:GRN,setpw:AMBER,marker:BLUE,tool:PINK,user:CY,mac:CY,dns:CY};
 const drawFam=()=>{
   const fs=(S.families||[]).slice(0,6);
   if(!fs.length){$('fam').innerHTML='<div class="empty">no families linked yet</div>';return}

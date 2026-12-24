@@ -25,7 +25,7 @@ func armedTraps(c config) []string {
 	if c.Lures == "" {
 		return nil
 	}
-	out := []string{"ssh", "aiop", "wallet", "cloudkeys", "aikeyfiles", "gittokens", "envcfg", "sshkeys", "custdata"} // the shell and its bait files are always there
+	out := []string{"ssh", "aiop", "wallet", "sessions", "cloudkeys", "aikeyfiles", "gittokens", "envcfg", "sshkeys", "custdata"} // the shell and its bait files are always there
 	for _, l := range strings.Split(strings.ToLower(c.Lures), ",") {
 		switch l = strings.TrimSpace(l); l {
 		case "", "none":

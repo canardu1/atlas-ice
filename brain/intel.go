@@ -352,6 +352,9 @@ func familyKeys(p *Profile) []string {
 	for _, mk := range p.Markers {
 		k = append(k, "marker:"+mk)
 	}
+	for _, t := range p.Tools {
+		k = append(k, "tool:"+t)
+	}
 	return k
 }
 
@@ -492,7 +495,7 @@ func (b *brain) computeFamilies() []*Family {
 	return out
 }
 
-var traitLabel = map[string]string{"host": "same dropper host", "pw": "same rare password", "script": "same opening script", "image": "same Docker image", "key": "same planted SSH key", "sshkey": "same planted SSH key", "setpw": "same password it set", "marker": "same script marker"}
+var traitLabel = map[string]string{"host": "same dropper host", "pw": "same rare password", "script": "same opening script", "image": "same Docker image", "key": "same planted SSH key", "sshkey": "same planted SSH key", "setpw": "same password it set", "marker": "same script marker", "tool": "same known program"}
 
 func familiesView(fs []*Family, public bool) []map[string]any {
 	out := make([]map[string]any, 0, len(fs))
@@ -502,7 +505,7 @@ func familiesView(fs []*Family, public bool) []map[string]any {
 			tr := map[string]any{"kind": t.Kind, "label": traitLabel[t.Kind], "n": t.N}
 			if !public {
 				tr["value"] = t.Value
-			} else if t.Kind == "image" {
+			} else if t.Kind == "image" || t.Kind == "tool" {
 				tr["value"] = sanitize(t.Value)
 			}
 			traits = append(traits, tr)
@@ -639,7 +642,7 @@ func (b *brain) dossier(ip string) map[string]any {
 		"country": p.Country, "cc": p.CC, "first": p.First, "last": p.Last, "traps": p.Traps, "tarpitSec": p.TarpitSec,
 		"logins": p.Logins, "cmds": p.Cmds, "passwords": pw, "commands": maskSetPWLines(cmds), "transcript": b.transcript(ip),
 		"hosts": p.Hosts, "images": p.Images, "keys": p.Keys, "payloads": p.Payloads, "downloaders": p.Downloaders, "samples": b.samplesOf(p.IP),
-		"setpw": p.SetPW, "markers": p.Markers, "fwAllowed": p.FwAllowed,
+		"setpw": p.SetPW, "markers": p.Markers, "tools": p.Tools, "fwAllowed": p.FwAllowed,
 		"urls": p.URLs, "urlInfo": b.urlViews(p), "urlhausKey": b.cfg.URLhausKey != "", "emails": p.Emails,
 		"galah": p.GalahPaths, "gopot": p.GoPotPaths, "gopotHeld": p.GoPotHeld,
 		"client": p.Client, "tags": tags, "timeline": tl, "banned": b.banned[ip] || b.pushed[ip],
@@ -754,6 +757,7 @@ func abuseReport(p *Profile) ([]int, string) {
 	add("dropper", []int{15}, "downloaded and ran a payload")
 	add("squatter", []int{15}, "tried to plant persistence")
 	add("thief", []int{15}, "went for credentials")
+	add("sessions", []int{15}, "stole a messaging session or text messages")
 	add("eraser", []int{15}, "tried to erase logs")
 	add("hijacker", []int{15, 20}, "abused an exposed Docker API")
 	add("hammer", []int{18, 21}, "WordPress login brute force")

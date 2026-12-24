@@ -49,6 +49,7 @@ type Profile struct {
 	Markers      []string `json:"markers,omitempty"`      // __TOKEN__ banners it echoed
 	Payloads     []string `json:"payloads,omitempty"`     // files it dropped or ran
 	Downloaders  []string `json:"downloaders,omitempty"`  // curl/wget renamed to dodge rules (cd1, wd1)
+	Tools        []string `json:"tools,omitempty"`        // known programs it runs (tools.go)
 	SecondHost   bool     `json:"secondHost,omitempty"`   // got onto the second fake server
 	FwAllowed    []string `json:"fwAllowed,omitempty"`    // addresses it let in through the fake firewall
 	FwLocked     bool     `json:"fwLocked,omitempty"`     // closed that firewall to everyone else
@@ -101,6 +102,7 @@ var species = []speciesDef{
 	{"hijacker", "Container Hijacker", "rare", "Took over the open Docker API", nil},
 	{"eraser", "Trace Eraser", "rare", "Covers its tracks", regexp.MustCompile(`(?i)history -[cw]|unset histfile|histfile=/dev/null|hist(file)?size=0|set \+o history|rm -rf /var/log|shred |> ?/var/log|/dev/null.*\.bash_history`)},
 	{"squatter", "Squatter", "rare", "Wants to move in for good", regexp.MustCompile(`(?i)crontab|authorized_keys|useradd|adduser|chpasswd|rc\.local|systemctl enable|\.bashrc`)},
+	{"sessions", "Session Thief", "rare", "Took a logged-in Telegram or the SMS codes", nil},
 	{"thief", "Credential Thief", "rare", "Goes straight for passwords and keys", regexp.MustCompile(`(?i)/etc/shadow|/etc/passwd|id_rsa|\.ssh/|bank_credentials|wallet|\.env\b|\.aws|\.git-credentials`)},
 	{"miner", "Crypto Miner", "uncommon", "Wants your CPU for monero", regexp.MustCompile(`(?i)xmrig|minerd|cpuminer|stratum|c3pool|monero|nicehash|\bminer\b`)},
 	{"botnet", "Botnet Recruiter", "uncommon", "Signs your server up for a botnet", regexp.MustCompile(`(?i)busybox|tftp|chmod \+?7{3}|\.(arm|arm7|mips|mpsl|x86)\b|/bin/busybox|mirai|ECCHI`)},
@@ -275,6 +277,7 @@ func (b *brain) bestCommand(ip, cmd string, injection bool) {
 	p.trackCmd(cmd)
 	b.keysIn(ip, cmd)
 	b.shellBaits(ip, cmd)
+	b.noteTools(p)
 	if ids := intentsIn(cmd); len(ids) > 0 {
 		p.Intents = addIntents(p.Intents, ids...)
 		for _, id := range ids {

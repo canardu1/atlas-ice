@@ -124,7 +124,7 @@ Besides the tarpit and the AI shell, ATLAS//ICE runs a set of decoys. The instal
 
 The **Traps armed** panel has one tile per trap, with what matters (logins, heists, grabs…) as the big number and every interaction as the small one. The traps hit in the last day come first. It only shows the traps that really run on this server, read from `LURES`, `GALAH` and `GOPOT`. A decoy the installer left out (mail and FTP on a box that runs its own, say) goes in one line below the grid, *Not armed on this server*, instead of a tile that waits forever. An armed trap nobody has touched yet reads *armed, waiting*. **Review**, at the bottom of a tile, lists its latest 30 counted actions: time, address, country and what was done, with a link to the dossier.
 
-The baits hidden inside other traps have tiles of their own: **Bitcoin wallet**, **Cloud keys**, **AI key files**, **Git & tokens**, **.env & configs**, **SSH keys & passwords** and **Customer data**. Each one counts the fake shell commands and the web downloads that touch its files: a `cat`, a copy, a `grep` or a dump is a *grab*, a plain `ls` only a touch. Every grab in the shell also writes a line in the feed (*went for the Bitcoin wallet in the shell*). Planting a key in `authorized_keys` is persistence, not theft, and does not count.
+The baits hidden inside other traps have tiles of their own: **Bitcoin wallet**, **Telegram and SMS**, **Cloud keys**, **AI key files**, **Git & tokens**, **.env & configs**, **SSH keys & passwords** and **Customer data**. Each one counts the fake shell commands and the web downloads that touch its files: a `cat`, a copy, a `grep` or a dump is a *grab*, a plain `ls` only a touch. Every grab in the shell also writes a line in the feed (*went for the Bitcoin wallet in the shell*). Planting a key in `authorized_keys` is persistence, not theft, and does not count.
 
 | Decoy | Port | What bots find | What you get |
 |-------|------|----------------|--------------|
@@ -242,6 +242,8 @@ The shell answers like a real Ubuntu box **deterministically** (`patches/beelzeb
 Takeovers work like the real thing. `passwd` (interactive, piped `echo -e "old\nnew\nnew" | passwd`, or `passwd user` as root), `chpasswd` from a pipe or heredoc, `usermod -p`, `chattr -i`/`lsattr` and a missing `lockr` (`command not found`) all behave byte-for-byte as Ubuntu 22.04, and the password the attacker plants becomes that user's real one: `ATLAS_STATE_DIR` persists the fake accounts, and with `SHELL_PASSWORD_REALISM` (`true` by default) the crew that changed a password finds a real box: the last password it set opens the shell from any address (so a second machine of the same crew is linked at once), the passwords it set before are refused, and so is anything else it tries from the addresses that changed it, after sshd's two-second pause. Other bots keep the normal admission rules, so one takeover never locks every later brute-forcer out of root. A password set as a hash (`usermod -p`) cannot be checked against what is typed, so it changes nothing. Uptime runs from one boot time kept in `ATLAS_STATE_DIR`, the same in every session and after restarts. The brain mines all of it: planted passwords, SSH keys and script markers (`echo ___END___`-style tokens) become `setpw:`/`sshkey:`/`marker:` family keys — stronger than shared brute-force tries — shown in the dossier (passwords masked, never in reports).
 
 Each attacker's filesystem is bounded (256 KiB a file, 4 MiB and 4096 entries in all, patch 0005). What it **writes** there — a payload typed with `echo -ne`, `printf`, `cat >`, `dd of=` or `base64 -d` — is kept as a **sample** (patch 0008): one file per attacker and path in `/var/lib/atlas-ice/shell/samples/`, mode 0600, never executable, 64 MB in all, with `index.jsonl` recording path, SHA-256 and size. The dossier lists them under "Payloads it wrote, kept as samples". Downloads are not samples: their bytes are invented, nothing is ever fetched.
+
+Some thieves look for **Telegram accounts and text messages**. The fake disk has both: a Telegram Desktop profile in `/home/accounting/.local/share/TelegramDesktop/tdata`, with the names, sizes and checksums the real program writes, and an SMS gateway (`/dev/ttyGSM0`, `smsd`, `/var/spool/sms`) that texts the nightly backup report and holds a few expired codes. All of it is invented: what looks encrypted is noise made fresh on each server, so nothing ever opens it, the services do not exist and the numbers come from the ranges reserved for fiction. `tar`, `base64`, `cat` and `scp -O` copy the files byte for byte. (Newer `scp` clients use SFTP by default, which the fake shell does not offer.)
 
 ## The dashboard
 
@@ -466,11 +468,11 @@ Every attacker becomes a collectible card, with a generated name such as *Hungry
 |--------|---------|
 | Legendary | AI Operator, Human Operator, Rogue Agent |
 | Epic | Ransomer, Heist Crew, Prompt Whisperer |
-| Rare | Container Hijacker, Trace Eraser, Squatter, Credential Thief, Secret Hunter, LLMjacker, Vector Raider |
+| Rare | Container Hijacker, Trace Eraser, Squatter, Session Thief, Credential Thief, Secret Hunter, LLMjacker, Vector Raider |
 | Uncommon | Crypto Miner, Botnet Recruiter, Tarpit Sleeper, Maze Crawler |
 | Common | Dropper, Recon Drone, Login Hammer, Password Sprayer, Door Knocker |
 
-An attacker that does several things counts for every species it shows; its card wears the rarest. Each new species earns XP, and finding 8 of the 22 unlocks *Zoologist*.
+An attacker that does several things counts for every species it shows; its card wears the rarest. Each new species earns XP, and finding 8 of the 23 unlocks *Zoologist*.
 
 Thousands of bots pass through every week, so the bestiary keeps counts, not every bot:
 
@@ -490,7 +492,8 @@ Bots rarely work alone: the same crew hits you from dozens of infected machines.
 - the same **Docker image** (except plain base images such as `alpine`);
 - the same **password it set** (`setpw:`) with `passwd`, `chpasswd` or `usermod -p`, whatever the account: the strongest link there is, because a crew reuses its own password; short or common ones (`123456`, `root123`) don't count;
 - the same **SSH key it planted** (`sshkey:`, the `SHA256:` fingerprint `ssh-keygen -lf` prints);
-- the same **script marker** (`marker:`), a progress token such as `echo __RP_A__` anywhere on the line; generic ones like `__EOF__` or `__END__` don't count.
+- the same **script marker** (`marker:`), a progress token such as `echo __RP_A__` anywhere on the line; generic ones like `__EOF__` or `__END__` don't count;
+- the same **known program** (`tool:`): a bot recognized by its own commands (`brain/tools.go`), whatever address or password it uses. *Telegram & SIM Scout*, for one, looks for logged-in Telegram accounts and modems that receive codes. The dossier names it too.
 
 Planted passwords are shown masked (`Rp-9…`) in the dossier, in its command log and in the text you copy from it, and never go into an AbuseIPDB report.
 
@@ -675,7 +678,7 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `ABUSEIPDB_AUTO` / `ABUSEIPDB_DAILY` | `false` / `200` | report every banned attacker automatically, at most this many a day |
 | `URLHAUS_KEY` / `URLHAUS_DAILY` | empty / `100` | URLhaus Auth-Key (secrets file), needed to check and report URLs from a dossier; at most this many URLs sent a day |
 | `QUICKSAND` | `true` | slower tarpit for returning bots |
-| `SHELL_ADMIT_AFTER` | `3` | the fake shell lets in, whatever the password, the n-th attempt of the same IP or the n-th time the same password is tried from any IP (botnets spread one list over many IPs); `0`: only the passwords in its list. The fake SMTP, POP3 and IMAP logins follow the same count (`0`: they never let in) |
+| `SHELL_ADMIT_AFTER` | `3` | the fake shell lets in, whatever the password, the n-th attempt of the same IP or the n-th time the same password is tried from any IP (botnets spread one list over many IPs); once in, an IP gets back in only with the passwords that worked for it, until it stays away for an hour; `0`: only the passwords in its list. The fake SMTP, POP3 and IMAP logins follow the same count (`0`: they never let in) |
 | `SHELL_PASSWORD_REALISM` | `true` | after an attacker changes a user's password, that password opens the shell and its older ones are refused; the addresses that changed it get nothing else in. Other bots keep the `SHELL_ADMIT_AFTER` rules. `false`: changed passwords never decide a login. Trade-off: on, a crew sees its takeover stick and comes back with its own password (best for linking); off, it may notice its old password still works |
 | `TARPIT_BAN` | `false` | also ban IPs that scan the tarpit (see Quicksand) |
 | `AI_PROVIDER` / `AI_MODEL` | `deepseek` / `deepseek-chat` | the model behind the fake shell; change with `sudo atlas-ice reconfigure` |
