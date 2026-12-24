@@ -274,7 +274,7 @@ func TestCoverBackfillAndLive(t *testing.T) {
 func TestCoverIsPrivate(t *testing.T) {
 	b, h := routeBrain(t, "tok")
 	b.cfg.Public = true
-	for _, p := range []string{"/cover", "/cover.html", "/api/cover"} {
+	for _, p := range []string{"/cover", "/cover.html", "/api/cover", "/api/cover/briefing"} {
 		if w := do(h, "GET", p, ""); w.Code != 401 {
 			t.Errorf("%s without password: %d", p, w.Code)
 		}

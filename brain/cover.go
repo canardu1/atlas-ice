@@ -52,6 +52,7 @@ type coverCrack struct {
 	ID    string          `json:"id"`
 	Cmd   string          `json:"cmd"`
 	Said  string          `json:"said"`
+	Line  string          `json:"line,omitempty"` // the whole line it was part of, for the briefing
 	N     int             `json:"n"`
 	First int64           `json:"first"`
 	Bad   int64           `json:"bad"`  // last wrong answer
@@ -87,7 +88,8 @@ var (
 	reCoverNoCmd  = regexp.MustCompile(`^(?:-?(?:ba)?sh: )?(?:line \d+: )?([\w./+-]{1,40}): (?:command )?not found$`)
 	reCoverNoFile = regexp.MustCompile(`^(?:-?bash|[\w.-]{1,20}): (?:line \d+: )?(?:cannot (?:access|open|stat|statx) )?(?:'([^']{1,120})'|([^:'\s]{1,120})):? .*No such file or directory\)?$|^([\w.-]{1,20}): (?:cannot \w+ )?'?([^:']{1,120})'?: No such file or directory$`)
 	reCoverNotArg = regexp.MustCompile(`^(?:%.*|[<>|]|-\w+)$`)
-	reCoverSecret = regexp.MustCompile(`(?i)((?:pass(?:word|wd)?|pwd|secret|token|api_?key)["']?\s*[=:]\s*["']?|\bsshpass -p ?["']?|\bmysql(?:dump)?\b.* -p)[^\s"'&;|]+`)
+	reCoverSecret = regexp.MustCompile(`(?i)((?:pass(?:word)?|pwd|secret|token|api_?key)["']?\s*[=:]\s*["']?|passwd["']?\s*=\s*["']?|\bsshpass -p ?["']?|\bmysql(?:dump)?\b.* -p)[^\s"'&;|]+`)
+	reCoverPiped  = regexp.MustCompile(`(\becho\s+(?:-\w+\s+)*)[^'"|;&\s][^|;&\n]*?(\s*\|\s*(?:sudo\s+)?(?:/\S*/)?(?:ch)?passwd\b)`) // echo NEW | passwd
 	reCoverPlain  = regexp.MustCompile("[;|&<>$`(){}\n]")
 	reCoverOwn    = regexp.MustCompile(`^(?:/tmp|/var/tmp|/dev/shm|/var/run|/run)/|^(?:\.|~)?/?[^/]*$`) // what they brought or left themselves
 )
@@ -473,7 +475,7 @@ func (b *brain) coverCmd(at time.Time, ip, host, cmd, out string) {
 		}
 		k.N++
 		if now >= k.Bad {
-			k.Bad, k.Cmd, k.Said = now, coverShow(x.cmd, 100), coverShow(x.said, 140)
+			k.Bad, k.Cmd, k.Said, k.Line = now, coverShow(x.cmd, 100), coverShow(x.said, 140), coverLine(cmd, x.cmd)
 		}
 		if len(k.Addr) < coverMaxAddr {
 			k.Addr[ip] = true
@@ -554,9 +556,14 @@ func looksRandom(pw string) bool {
 	return turns >= 4 && len(seen) >= 2 && turns*3 >= len(pw)
 }
 
+// coverMask hides the passwords and keys of a line or script.
+func coverMask(s string) string {
+	s = maskKeys(strings.Join(maskSetPWLines(strings.Split(s, "\n")), "\n"))
+	return reCoverSecret.ReplaceAllString(reCoverPiped.ReplaceAllString(s, "$1…$2"), "$1…")
+}
+
 func coverShow(s string, n int) string {
-	s = maskKeys(strings.Join(maskSetPWLines([]string{s}), " "))
-	return cut(reCoverSecret.ReplaceAllString(s, "$1…"), n)
+	return cut(coverMask(s), n)
 }
 
 // ---------- the page ----------
@@ -621,6 +628,29 @@ type coverViewT struct {
 	Web      []coverWish      `json:"web"`
 }
 
+func wishOrder(a, z coverWish) int {
+	return cmp.Or(z.Addr-a.Addr, strings.Compare(a.Name, z.Name))
+}
+
+// coverWishes lists what the visits asked for and did not find, by number of addresses.
+func coverWishes(vs []*coverVisit) []coverWish {
+	who := map[string]map[string]bool{}
+	for _, v := range vs {
+		for _, m := range v.Miss {
+			if who[m] == nil {
+				who[m] = map[string]bool{}
+			}
+			who[m][v.IP] = true
+		}
+	}
+	out := []coverWish{}
+	for name, ips := range who {
+		out = append(out, coverWish{name, len(ips), name == "lockr"})
+	}
+	slices.SortFunc(out, wishOrder)
+	return out
+}
+
 // coverView must be called with b.mu held.
 func (b *brain) coverView(now time.Time) coverViewT {
 	c := &b.cover
@@ -633,7 +663,7 @@ func (b *brain) coverView(now time.Time) coverViewT {
 	}
 	ips := map[string]bool{}
 	probes := map[string]*coverProbeView{}
-	probeIPs, missIPs := map[string]map[string]bool{}, map[string]map[string]bool{}
+	probeIPs := map[string]map[string]bool{}
 	mark := func(m map[string]map[string]bool, k, ip string) {
 		if m[k] == nil {
 			m[k] = map[string]bool{}
@@ -671,9 +701,6 @@ func (b *brain) coverView(now time.Time) coverViewT {
 			} else {
 				p.End++
 			}
-		}
-		for _, m := range x.Miss {
-			mark(missIPs, m, x.IP)
 		}
 		if key, name := x.program(); key != "" {
 			g := groups[key]
@@ -718,16 +745,12 @@ func (b *brain) coverView(now time.Time) coverViewT {
 		return cmp.Or(len(z.Visits)-len(a.Visits), strings.Compare(a.Name+a.Open, z.Name+z.Open))
 	})
 	v.Programs = v.Programs[:min(len(v.Programs), 8)]
-	for name, who := range missIPs {
-		v.Wish = append(v.Wish, coverWish{name, len(who), name == "lockr"})
-	}
-	byAddr := func(a, z coverWish) int { return cmp.Or(z.Addr-a.Addr, strings.Compare(a.Name, z.Name)) }
-	slices.SortFunc(v.Wish, byAddr)
+	v.Wish = coverWishes(shown)
 	v.Wish = v.Wish[:min(len(v.Wish), coverShown)]
 	for path, n := range b.wk.Misses {
 		v.Web = append(v.Web, coverWish{Name: coverShow(path, 60), Addr: n})
 	}
-	slices.SortFunc(v.Web, byAddr)
+	slices.SortFunc(v.Web, wishOrder)
 	v.Web = v.Web[:min(len(v.Web), 6)]
 
 	old := now.AddDate(0, 0, -coverCrackDays).Unix()
