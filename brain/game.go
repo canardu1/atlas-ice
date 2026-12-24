@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -47,6 +48,10 @@ type Game struct {
 	Lockouts    int               `json:"lockouts"`    // attackers who closed the fake firewall to the others
 	LabStrains  int               `json:"labStrains"`  // strains named in the lab
 	LabIPs      int               `json:"labIps"`      // most addresses one strain came from
+	DownReports int               `json:"downReports"` // addresses the operator reported
+	DownDark    int               `json:"downDark"`    // that went offline after it
+	DownHosts   int               `json:"downHosts"`   // whose provider was told
+	DownOpened  int               `json:"downOpened"`  // opened from under their encoding
 	LabTraps    int               `json:"labTraps"`    // most traps one strain was caught on
 	LabLinks    int               `json:"labLinks"`    // links standing at once on the trace board
 	LabCross    int               `json:"labCross"`    // 1 once a link joined two traps
@@ -200,6 +205,17 @@ var achievements = []achDef{
 	{"eternal_sleep", "Eternal sleep", "A bot stuck in the tarpit for 72 hours", 1, func(g *Game) float64 { return flag(g.MaxTrap >= 72*3600) }, true},
 	{"sisyphus", "Sisyphus", "One fake shell session lasted an hour", 1, func(g *Game) float64 { return flag(g.LongShell >= 3600) }, true},
 	{"bestiary_master", "Bestiary master", "20 species in the bestiary", 20, func(g *Game) float64 { return float64(g.speciesFound) }, true},
+	{"down_first", "First report", "Reported an address attackers download from", 1, func(g *Game) float64 { return float64(g.DownReports) }, false},
+	{"down_ten", "Regular caller", "Reported 10 addresses attackers download from", 10, func(g *Game) float64 { return float64(g.DownReports) }, false},
+	{"down_dark", "Lights out", "An address you reported went offline", 1, func(g *Game) float64 { return float64(g.DownDark) }, false},
+	{"down_dark_ten", "Blackout", "10 addresses you reported went offline", 10, func(g *Game) float64 { return float64(g.DownDark) }, false},
+	{"down_host", "Direct line", "Wrote to the provider that hosts the malware", 1, func(g *Game) float64 { return float64(g.DownHosts) }, false},
+	{"down_open", "Codebreaker", "Decrypted an address an attacker had hidden", 1, func(g *Game) float64 { return float64(g.DownOpened) }, false},
+}
+
+// pastAchievements are no longer offered, since the lab stopped giving names to
+// attacks: who has them keeps them.
+var pastAchievements = []achDef{
 	{"lab_first", "Name it", "Named your first strain in the lab", 1, func(g *Game) float64 { return float64(g.LabStrains) }, false},
 	{"lab_ten", "Taxonomist", "10 strains in the lab's catalog", 10, func(g *Game) float64 { return float64(g.LabStrains) }, false},
 	{"lab_ten_ips", "Pattern", "A strain you named came from 10 addresses", 10, func(g *Game) float64 { return float64(g.LabIPs) }, false},
@@ -385,7 +401,7 @@ func (b *brain) checkAchievements() {
 		}
 		g.gapAt = time.Now()
 	}
-	for _, a := range achievements {
+	for _, a := range slices.Concat(achievements, pastAchievements) {
 		if g.Unlocked[a.ID] != "" || a.Prog(g) < a.Target {
 			continue
 		}
@@ -523,7 +539,10 @@ func (b *brain) gameView() map[string]any {
 		}
 	}
 	achs := make([]map[string]any, 0, len(achievements))
-	for _, a := range achievements {
+	for _, a := range slices.Concat(achievements, pastAchievements) {
+		if g.Unlocked[a.ID] == "" && slices.ContainsFunc(pastAchievements, func(p achDef) bool { return p.ID == a.ID }) {
+			continue
+		}
 		if a.Secret && g.Unlocked[a.ID] == "" {
 			achs = append(achs, map[string]any{"id": a.ID, "name": "???", "desc": "???", "secret": true, "unlocked": false})
 			continue

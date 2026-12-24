@@ -23,7 +23,7 @@ curl -fsSL https://raw.githubusercontent.com/canardu1/atlas-ice/main/install.sh 
 | [Machine deck](#machine-deck) | `/atlas-ice/machine` | How is the server doing while it takes the attacks? |
 | [Perimeter deck](#perimeter-deck) | `/atlas-ice/perimeter` | Are the **real** systems safe: SSH, firewall tools, antivirus, updates, certificates? |
 | [Cover deck](#cover-deck) | `/atlas-ice/cover` | Do they still believe the fake server, and what gives it away? |
-| [Lab](#lab) | `/atlas-ice/lab` | What is new here, how does it work, and has it come back? |
+| [Lab](#lab) | `/atlas-ice/lab` | Which malware addresses should I report, and did they go offline? |
 
 - **[Weekly report](#weekly-report)** in Markdown, and reports to [AbuseIPDB](#reporting-to-abuseipdb), [URLhaus and providers](#iocs-urlhaus-and-abuse-mailboxes).
 - **[Public page](#public-showcase)**, anonymized, off by default.
@@ -389,29 +389,24 @@ Only a crack changes the line at the top. The rules are fixed (`brain/cover.go`)
 
 ## Lab
 
-**Lab** at the top of the dashboard opens `/atlas-ice/lab`, a private page that tells you, in plain words, about the attacks this server had never seen before. There is nothing to fill in.
+**Lab** at the top of the dashboard opens `/atlas-ice/lab`, a private page with one job: take the addresses attackers download their malware from, report them, and see whether they go dark.
 
-![The lab: new attacks explained in one sentence each, the servers their malware comes from, and the attacks already named](docs/images/lab.png)
+![The lab: the addresses to report, the one you are looking at with the command it came in, and how long each reported address stayed online](docs/images/lab.png)
 
-1. **Worth a look.** Attacks that brought malware, left a way back in, or hit more than one trap, latest first. Each one gets a sentence on what it does, how far it got, the servers it fetches files from, and how often it came back.
-2. **Malware servers.** All those servers in one list, with a button to copy it into your firewall. Services everybody uses, such as GitHub, stay out of it. Block the servers or look them up, but do not open them.
-3. **Known attacks.** Press **Name it** and the lab recognises that attack when it comes back, on any trap and from any address, and tells you. You can add notes and a source.
-4. **Small stuff.** New too, but nothing was downloaded and no way in was left. It stays in a closed drawer.
+1. **To report.** One row for each address, not for each attacker. The ones [URLhaus](https://urlhaus.abuse.ch) does not know come first. *Left out* holds what needs nothing from you: too old, already offline, already told to the provider, or set aside by you.
+2. **Target.** The command with the address marked, why it matters, what URLhaus knows, and who to tell: URLhaus, the hosting provider or, when it looks like a hacked website, its owner. When attackers hid the address under Base64, Hex, URL encoding or Gzip, **Decrypt** takes the layers off one by one.
+3. **Takedowns.** What you reported, from the day it was found to the day URLhaus saw it offline. With five reports or more it becomes a chart. After a week still online, it suggests a reminder.
+4. **Known attacks.** The attacks you named in earlier versions, still counted when they come back.
 
-**Not interested** removes an attack for good; you can undo it right after.
+**Sending.** Right before every report the brain asks URLhaus again. If somebody listed the address in the meantime no duplicate goes out, and if URLhaus does not answer nothing is sent. Only addresses an attacker used in the last 48 hours can go: URLhaus takes only what still works, and may close the account of who keeps sending the rest. The same rules hold for the dossier. Mails to providers and owners are only written for you: you read them and send them yourself.
 
-**How it decides.** When an attacker goes quiet for 30 minutes, the brain compares what they typed, in the fake shell and on the decoys, with everything seen before on that trap. It ignores what changes from one victim to the next (addresses, numbers, keys, passwords, made-up file names) and the commands that only look around. The sentences come from fixed rules, with no AI: it costs nothing, and an attacker's text cannot talk its way past it. Encoded steps are opened first when they can be. If a step is not recognised, the page says so.
+**Automatic check** is off until you turn it on. Then the brain asks URLhaus by itself about new addresses, and once a day about the ones you reported, 30 questions a day at most. It never sends a report.
 
-**Same hands?** Attacks that share a malware server, an SSH key, a made-up folder name or an address are put together, and the page says why. It is a solid clue, not proof of who is behind them: scripts get copied.
+**What the numbers mean.** Online and offline are what URLhaus says: nothing here ever opens those addresses. *Offline after the report* counts only the addresses you reported that were still seen working afterwards. It is a clue that the report helped, not proof. *Probably a hacked site* is a guess from the folder the file is in.
 
-**Show the commands** opens the script step by step, with the [MITRE ATT&CK](https://attack.mitre.org) technique of each. There you also find:
+**Finding the provider** happens only on your click. For an IP address the public registries answer; a name has to be looked up first, and whoever runs it may notice.
 
-- **Decode**, for a step still written in code: pick a tool (Base64, Hex, URL, Gzip or a one-byte XOR) and one layer comes off. Nothing is ever run, and passwords are masked.
-- **Compare with another attack**: two scripts side by side. Click a word they share, and the lab checks the logs still on disk to see who else uses it. If nobody does, the two are linked.
-
-"New" means new to your server, not to the world: search the web before you call something unknown. The lab only reads: it bans nobody, runs nothing and never appears on the public page.
-
-At most 3 finds a day come from one address and 20 in all, so a flood cannot bury the rest. The first start fills the lab from the logs still on disk. Finds, names, notes and links are in `/var/lib/atlas-ice/lab.json`: include it in your backups, the notes are your own work.
+The page needs `URLHAUS_KEY` to check and send. It bans nobody, runs nothing and never appears on the public page. The addresses are kept with the rest of the state in `/var/lib/atlas-ice/state.json`; the attacks collected by earlier versions stay in `/var/lib/atlas-ice/lab.json`.
 
 ## Gamification
 
@@ -424,7 +419,7 @@ Defending a server is more fun as a game. Every bot that falls into a trap earns
 | An IP gets banned | 25 |
 | An attack from a country never seen before | 40 |
 | First activity of the day | 5 per streak day, up to 50 |
-| A strain you named comes back | 60, once a day per strain |
+| An address you reported goes offline | 60 |
 | An achievement | 150 |
 | A weekly challenge | 200 to 400 |
 
@@ -560,7 +555,7 @@ The brain collects indicators of compromise per attacker: full download URLs, pl
   - *Known malware*: URLhaus lists it.
   - *Suspicious*: the script downloads it and runs it, or it is a file on a bare IP address.
   - *Unclear*: look at it yourself. Not listed does not mean safe.
-- **URLhaus**: **Check with URLhaus** asks [abuse.ch](https://urlhaus.abuse.ch) what it knows; **Report selected** sends the URLs you tick, each one once, at most `URLHAUS_DAILY` a day. Both work only on a click and need `URLHAUS_KEY` (free at auth.abuse.ch, asked by the installer, kept in the secrets file). Your account name is hidden on their public pages. URLhaus accepts only addresses that still serve malware, and may close the account of who keeps sending others. Nothing ever connects to the malware URLs themselves, so that part is your call.
+- **URLhaus**: **Check with URLhaus** asks [abuse.ch](https://urlhaus.abuse.ch) what it knows; **Report selected** sends the URLs you tick, each one once, at most `URLHAUS_DAILY` a day, and asks URLhaus again before it does. Both work only on a click and need `URLHAUS_KEY` (free at auth.abuse.ch, asked by the installer, kept in the secrets file). Your account name is hidden on their public pages. URLhaus accepts only addresses that still serve malware, and may close the account of who keeps sending others: what no attacker used in the last 48 hours cannot be sent. Nothing ever connects to the malware URLs themselves, so that part is your call.
 - **Abuse contact**: the brain looks up who owns each attacker's network — RDAP (through rdap.org), with the Abusix DNS zone as a fallback when RDAP names no mailbox — in the background, one query every 4 s at most, cached for 7 days **per network** so one lookup covers every address of the same provider. The dossier's **Report** section shows the provider, its country, whether it is hosting/cloud or a home/mobile access network and its abuse mailbox, and **Prepare report to provider** opens your mail app with a neutral, factual report (UTC times, what the address did, a short excerpt, defanged URLs, nothing about your server): you read it and send it yourself. **Copy the report text** does the same for a web form.
 - **Weekly report by provider**: the weekly report adds *Abuse contacts by provider*, the week's attackers grouped by network owner with how many addresses each had and the email to write to: one report per provider instead of one per IP.
 

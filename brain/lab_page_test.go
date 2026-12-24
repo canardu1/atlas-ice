@@ -1,8 +1,6 @@
 package main
 
 import (
-	"encoding/json"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -14,7 +12,7 @@ func TestLabPage(t *testing.T) {
 		if w := do(h, "GET", p, ""); w.Code != 401 {
 			t.Errorf("%s without a password: %d", p, w.Code)
 		}
-		if w := do(h, "GET", p, basicPW); w.Code != 200 || !strings.Contains(w.Body.String(), "Worth a look") {
+		if w := do(h, "GET", p, basicPW); w.Code != 200 || !strings.Contains(w.Body.String(), "Who to tell") {
 			t.Errorf("%s: %d", p, w.Code)
 		}
 	}
@@ -25,22 +23,30 @@ func TestLabPage(t *testing.T) {
 }
 
 // The conversion lives on the server, where passwords are masked, and nowhere else.
-func TestLabPageDecodesOnTheServer(t *testing.T) {
+// The page never links to, or loads, an address an attacker left.
+func TestLabPageNeverOpensAnAddress(t *testing.T) {
 	page := string(labHTML)
-	if !strings.Contains(page, "api/lab/decode") {
-		t.Error("no decode bench")
-	}
-	for _, x := range []string{"atob(", "DecompressionStream"} {
+	for _, x := range []string{"atob(", "DecompressionStream", "s.source,", "href:", "window.open", "location.href"} {
 		if strings.Contains(page, x) {
-			t.Errorf("lab.html converts text by itself: %s", x)
+			t.Errorf("lab.html has %s", x)
+		}
+	}
+	for _, x := range []string{"We never open these addresses ourselves", "not proof", "never by opening the address"} {
+		if !strings.Contains(page, x) {
+			t.Errorf("lab.html: no %q", x)
 		}
 	}
 }
 
-func TestLabPageCompares(t *testing.T) {
-	for _, x := range []string{"api/lab/trace", "not proof of who they are", "in the logs still on disk", "Compare"} {
-		if !strings.Contains(string(labHTML), x) {
-			t.Errorf("lab.html: no %q", x)
+// Every state the brain can give has its words on the page.
+func TestLabPageNamesEveryState(t *testing.T) {
+	names := regexp.MustCompile(`const NAME=\{(.+)\};`).FindSubmatch(labHTML)
+	if names == nil {
+		t.Fatal("no names")
+	}
+	for _, x := range []string{"new", "wait", "known", "unsure", "covered", "old", "gone", "skip", "sent", "up", "down", "unknown"} {
+		if !strings.Contains(string(names[1]), x+":'") {
+			t.Errorf("no words for %q", x)
 		}
 	}
 }
@@ -51,34 +57,5 @@ func TestLabLinkIsHiddenOnPublicPages(t *testing.T) {
 		if !regexp.MustCompile(`<a class="navlink" id="labLink" href="lab" hidden>`).Match(page) {
 			t.Errorf("%s: no hidden link to the lab", name)
 		}
-	}
-}
-
-func labPageJSON(t *testing.T, name string, into any) {
-	t.Helper()
-	page, err := os.ReadFile("public/lab.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`(?m)^const ` + name + `=(.+);$`).FindSubmatch(page)
-	if m == nil {
-		t.Fatalf("no %s in the page", name)
-	}
-	if err := json.Unmarshal(m[1], into); err != nil {
-		t.Fatal(name, err)
-	}
-}
-
-func TestLabGuideExplainsEveryTechnique(t *testing.T) {
-	what := map[string]string{}
-	labPageJSON(t, "WHAT", &what)
-	for _, x := range labTechs {
-		if what[x.ID] == "" {
-			t.Errorf("%s has no explanation", x.ID)
-		}
-		delete(what, x.ID)
-	}
-	if len(what) > 0 {
-		t.Errorf("explained, but not a technique: %v", what)
 	}
 }

@@ -197,6 +197,7 @@ type Cmd struct {
 
 type State struct {
 	URLInfo      map[string]*urlNote     `json:"urlInfo,omitempty"` // what is known of each download URL
+	URLAuto      urlAuto                 `json:"urlAuto"`           // the lab's automatic check with URLhaus
 	Seconds      float64                 `json:"seconds"`
 	Bans         int                     `json:"bans"`
 	AI           int                     `json:"ai"`
@@ -1352,6 +1353,7 @@ func main() {
 	go b.pollDecisions()
 	every(10*time.Second, b.pollDecisions)
 	every(5*time.Second, b.rdapTick)
+	every(time.Minute, func() { b.downTick(context.Background(), time.Now()) })
 	every(30*time.Second, b.save)
 	b.machine.tick(time.Now())
 	every(machineStep, func() { b.machine.tick(time.Now()) })

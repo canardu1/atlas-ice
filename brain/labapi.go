@@ -45,7 +45,8 @@ func (b *brain) labView() map[string]any {
 	if links == nil {
 		links = []labLink{}
 	}
-	return map[string]any{"cases": b.labCases(), "servers": b.labServers(), "finds": finds, "strains": strains, "links": links, "techs": labTechs,
+	urls, stats := b.downViews(time.Now())
+	return map[string]any{"urls": urls, "stats": stats, "auto": b.downAutoView(), "cases": b.labCases(), "servers": b.labServers(), "finds": finds, "strains": strains, "links": links, "techs": labTechs,
 		"dropped": b.lab.Dropped[time.Now().UTC().Format("2006-01-02")], "broken": b.labBroken}
 }
 
@@ -82,6 +83,8 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 		IDs, Chain                   []string
 		Step                         int
 		Preview                      bool
+		URL, What                    string
+		On                           bool
 	}
 	// do is called without b.mu
 	postFree := func(do func(ctx context.Context, q body) (any, error)) http.HandlerFunc {
@@ -126,6 +129,44 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 		j, _ := json.Marshal(b.labView())
 		b.mu.Unlock()
 		say(w, http.StatusOK, j)
+	}))
+	// one address of the queue: every answer is the address as it is now
+	mux.HandleFunc("/api/lab/check", postFree(func(ctx context.Context, q body) (any, error) {
+		if _, err := b.downOne(q.URL); err != nil {
+			return nil, err
+		}
+		if _, err := b.downAsk(ctx, q.URL); err != nil {
+			return nil, err
+		}
+		return b.downOne(q.URL)
+	}))
+	mux.HandleFunc("/api/lab/send", postFree(func(ctx context.Context, q body) (any, error) {
+		// once started it is finished, even if the page is closed: a report must not go out unrecorded
+		if err := b.downSend(context.WithoutCancel(ctx), q.URL); err != nil {
+			return nil, err
+		}
+		return b.downOne(q.URL)
+	}))
+	mux.HandleFunc("/api/lab/host", postFree(func(ctx context.Context, q body) (any, error) {
+		if err := b.downHost(ctx, q.URL); err != nil {
+			return nil, err
+		}
+		return b.downOne(q.URL)
+	}))
+	mux.HandleFunc("/api/lab/mark", postFree(func(_ context.Context, q body) (any, error) {
+		b.mu.Lock()
+		err := b.downMark(q.URL, q.What, q.On)
+		b.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return b.downOne(q.URL)
+	}))
+	mux.HandleFunc("/api/lab/auto", postFree(func(_ context.Context, q body) (any, error) {
+		b.downAuto(q.On)
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return map[string]any{"auto": b.downAutoView()}, nil
 	}))
 	mux.HandleFunc("/api/lab/name", post(func(q body) (any, error) {
 		st, err := b.labName(q.IDs, q.Name, q.Into)
