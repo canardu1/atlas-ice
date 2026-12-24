@@ -39,6 +39,27 @@ type urlNote struct {
 	Listed  string `json:"listed,omitempty"`  // online, offline or unknown, when URLhaus lists it
 	Malware string `json:"malware,omitempty"` // its name for it
 	Sent    string `json:"sent,omitempty"`
+
+	// what the lab follows, see takedown.go
+	First  string            `json:"first,omitempty"` // when an attacker first and last used it
+	Used   string            `json:"used,omitempty"`
+	Traps  []string          `json:"traps,omitempty"`
+	Cmd    string            `json:"cmd,omitempty"`    // the command it was in
+	Tried  string            `json:"tried,omitempty"`  // a question URLhaus did not answer
+	Added  string            `json:"added,omitempty"`  // when URLhaus listed it
+	LastOn string            `json:"lastOn,omitempty"` // and last saw it online
+	Up     string            `json:"up,omitempty"`     // our last check that found it online
+	Larted bool              `json:"larted,omitempty"` // the provider was told, says URLhaus
+	Took   int               `json:"took,omitempty"`   // seconds from its listing to offline
+	Told   map[string]string `json:"told,omitempty"`   // host, owner: when the operator wrote to them
+	Nudge  string            `json:"nudge,omitempty"`  // the last of those mails
+	Skip   string            `json:"skip,omitempty"`   // set aside: not malware
+	Opened string            `json:"opened,omitempty"` // its encoding was opened in the lab
+	Paid   string            `json:"paid,omitempty"`   // its XP was given
+	Host   *urlHost          `json:"host,omitempty"`   // who hosts it
+
+	layers []downLayer // what downLayers found in Cmd
+	peeled bool
 }
 
 // urlView is one URL as the dossier shows it.
@@ -171,10 +192,11 @@ func (b *brain) seeURLs(trap, ip, text string) {
 	if len(found) > 0 {
 		b.profile(ip)
 	}
-	b.keepURLs(ip, text, found)
+	b.keepURLs(time.Now(), trap, ip, text, found)
 }
 
-func (b *brain) keepURLs(ip, text string, found map[string]urlNote) {
+// keepURLs books the URLs of a text typed at that time. Caller holds b.mu.
+func (b *brain) keepURLs(at time.Time, trap, ip, text string, found map[string]urlNote) {
 	p := b.S.Profiles[ip]
 	if p == nil {
 		return
@@ -182,7 +204,7 @@ func (b *brain) keepURLs(ip, text string, found map[string]urlNote) {
 	if b.S.URLInfo == nil {
 		b.S.URLInfo = map[string]*urlNote{}
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := at.UTC().Format(time.RFC3339)
 	for u, n := range found {
 		if p.URLs = addUnique(p.URLs, u, 20); !slices.Contains(p.URLs, u) {
 			continue
@@ -190,9 +212,10 @@ func (b *brain) keepURLs(ip, text string, found map[string]urlNote) {
 		k := b.S.URLInfo[u]
 		if k == nil {
 			for len(b.S.URLInfo) >= urlInfoMax {
-				old := ""
+				old := "" // the oldest, a reported one only when there is nothing else
 				for x, y := range b.S.URLInfo {
-					if old == "" || y.Seen < b.S.URLInfo[old].Seen {
+					if o := b.S.URLInfo[old]; o == nil || (y.reported() == "") != (o.reported() == "") && y.reported() == "" ||
+						(y.reported() == "") == (o.reported() == "") && y.Seen < o.Seen {
 						old = x
 					}
 				}
@@ -201,7 +224,16 @@ func (b *brain) keepURLs(ip, text string, found map[string]urlNote) {
 			k = &urlNote{Hidden: n.Hidden}
 			b.S.URLInfo[u] = k
 		}
-		k.Seen, k.Run = now, k.Run || n.Run
+		if k.Cmd == "" || n.Run && !k.Run {
+			if c := downCmd(text, u); c != "" {
+				k.Cmd, k.peeled = c, false
+			}
+		}
+		if k.First == "" || now < k.First {
+			k.First = now
+		}
+		k.Traps = addUnique(k.Traps, trap, 12)
+		k.Seen, k.Used, k.Run = max(k.Seen, now), max(k.Used, now), k.Run || n.Run
 	}
 	for _, u := range p.URLs { // downloaded before, started now
 		if k := b.S.URLInfo[u]; k != nil && !k.Run && !strings.Contains(text, "://") {
@@ -216,23 +248,24 @@ func (b *brain) keepURLs(ip, text string, found map[string]urlNote) {
 // came in. Only attackers still remembered get anything.
 func (b *brain) oldURLs() {
 	type seen struct {
-		ip, text string
-		found    map[string]urlNote
+		at             time.Time
+		trap, ip, text string
+		found          map[string]urlNote
 	}
 	var all []seen
-	labEachLog(b.cfg.BeelzebubLog, b.cfg.LuresLog, func(_ time.Time, trap, ip, text string) {
+	labEachLog(b.cfg.BeelzebubLog, b.cfg.LuresLog, func(at time.Time, trap, ip, text string) {
 		if trap == "smtp" || trap == "pop3" || trap == "imap" || len(all) >= 5000 {
 			return
 		}
 		if f := urlsUnder(text); len(f) > 0 {
-			all = append(all, seen{ip, text, f})
+			all = append(all, seen{at, trap, ip, text, f})
 		}
 	})
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, s := range all {
 		if !b.allowed(s.ip) {
-			b.keepURLs(s.ip, s.text, s.found)
+			b.keepURLs(s.at, s.trap, s.ip, s.text, s.found)
 		}
 	}
 	b.bestiaryDirty = true
@@ -241,6 +274,10 @@ func (b *brain) oldURLs() {
 // Sites that host good and bad files alike: running one of theirs proves little.
 var urlKnownSites = []string{"github.com", "githubusercontent.com", "gitlab.com", "debian.org", "ubuntu.com", "centos.org", "alpinelinux.org",
 	"docker.com", "npmjs.org", "pypi.org", "pythonhosted.org", "golang.org", "go.dev", "google.com", "googleapis.com", "microsoft.com", "apache.org", "ipinfo.io", "ifconfig.me"}
+
+func urlKnownSite(host string) bool {
+	return slices.ContainsFunc(urlKnownSites, func(s string) bool { return host == s || strings.HasSuffix(host, "."+s) })
+}
 
 // urlViews says what is known about each URL of an attacker. Caller holds b.mu.
 func (b *brain) urlViews(p *Profile) []urlView {
@@ -258,7 +295,6 @@ func (b *brain) urlViews(p *Profile) []urlView {
 			host = strings.ToLower(pu.Hostname())
 		}
 		v := urlView{URL: u, Hidden: n.Hidden, Sent: n.Sent, Label: "unclear"}
-		site := slices.ContainsFunc(urlKnownSites, func(s string) bool { return host == s || strings.HasSuffix(host, "."+s) })
 		switch {
 		case n.Listed != "":
 			v.Label, v.Why = "malware", "URLhaus lists it"
@@ -266,7 +302,7 @@ func (b *brain) urlViews(p *Profile) []urlView {
 				v.Why += " as " + n.Malware
 			}
 			v.Why += map[string]string{"online": ", still active", "offline": ", no longer active"}[n.Listed] + "."
-		case site:
+		case urlKnownSite(host):
 			v.Why = "A well-known site, with good and bad files: look at it first."
 		case n.Run:
 			v.Label, v.Why = "suspicious", "The script downloads it and runs it."
@@ -282,7 +318,10 @@ func (b *brain) urlViews(p *Profile) []urlView {
 				v.Why += " URLhaus does not list it, which does not prove it is safe."
 			}
 		}
-		v.CanSend = shareable(u) && n.Listed == "" && n.Sent == ""
+		if n.Listed == "" && n.Sent == "" && !n.fresh(time.Now()) {
+			v.Why += " Not used in the last 48 hours: too old for URLhaus, which takes only what still works."
+		}
+		v.CanSend = n.canSend(u, time.Now())
 		out = append(out, v)
 	}
 	return out
@@ -303,7 +342,7 @@ func (b *brain) checkURLhaus(ctx context.Context, ip string) error {
 	}
 	b.mu.Unlock()
 	if key == "" {
-		return errors.New("set the URLhaus Auth-Key in the settings first")
+		return errNoKey
 	}
 	if len(todo) == 0 {
 		return errors.New("no public download URL to check")
@@ -313,22 +352,9 @@ func (b *brain) checkURLhaus(ctx context.Context, ip string) error {
 	failed := 0
 	var last error
 	for _, u := range todo {
-		listed, malware, err := lookURLhaus(ctx, u, key)
-		if err != nil {
+		if _, err := b.downAsk(ctx, u); err != nil {
 			failed, last = failed+1, err
-			continue
 		}
-		b.mu.Lock()
-		if b.S.URLInfo == nil {
-			b.S.URLInfo = map[string]*urlNote{}
-		}
-		n := b.S.URLInfo[u]
-		if n == nil {
-			n = &urlNote{Seen: time.Now().UTC().Format(time.RFC3339)}
-			b.S.URLInfo[u] = n
-		}
-		n.Checked, n.Listed, n.Malware = time.Now().UTC().Format(time.RFC3339), listed, malware
-		b.mu.Unlock()
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d of %d not checked: %w", failed, len(todo), last)
@@ -336,21 +362,42 @@ func (b *brain) checkURLhaus(ctx context.Context, ip string) error {
 	return nil
 }
 
-func lookURLhaus(ctx context.Context, u, key string) (listed, malware string, err error) {
+// urlAnswer is what URLhaus knows of one URL. Listed is empty when it does not
+// know it, or online, offline or unknown.
+type urlAnswer struct {
+	Listed, Malware, Added, LastOn string
+	Larted                         bool
+	Took                           int
+}
+
+// hausTime reads the dates of URLhaus, "" when there is none.
+func hausTime(s string) string {
+	t, err := time.Parse("2006-01-02 15:04:05", strings.TrimSuffix(strings.TrimSpace(s), " UTC"))
+	if err != nil {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func lookURLhaus(ctx context.Context, u, key string) (urlAnswer, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, env("URLHAUS_API", "https://urlhaus-api.abuse.ch/v1/")+"url/", strings.NewReader(url.Values{"url": {u}}.Encode()))
 	if err != nil {
-		return "", "", err
+		return urlAnswer{}, err
 	}
 	req.Header.Set("content-type", "application/x-www-form-urlencoded")
 	req.Header.Set("Auth-Key", key)
 	resp, err := urlhausClient.Do(req)
 	if err != nil {
-		return "", "", errors.New("URLhaus did not answer")
+		return urlAnswer{}, errors.New("URLhaus did not answer")
 	}
 	defer resp.Body.Close()
 	var j struct {
 		Query    string `json:"query_status"`
 		Status   string `json:"url_status"`
+		Added    string `json:"date_added"`
+		LastOn   string `json:"last_online"`
+		Larted   any    `json:"larted"`                // "true" today, written as text
+		Took     any    `json:"takedown_time_seconds"` // a number, or nothing
 		Payloads []struct {
 			Signature string `json:"signature"`
 		} `json:"payloads"`
@@ -358,86 +405,47 @@ func lookURLhaus(ctx context.Context, u, key string) (listed, malware string, er
 	bad := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&j)
 	switch {
 	case resp.StatusCode == 200 && j.Query == "no_results":
-		return "", "", nil
+		return urlAnswer{}, nil
 	case resp.StatusCode != 200 || bad != nil || j.Query != "ok":
-		return "", "", fmt.Errorf("URLhaus answered %d %s", resp.StatusCode, cut(j.Query, 60))
+		return urlAnswer{}, fmt.Errorf("URLhaus answered %d %s", resp.StatusCode, cut(j.Query, 60))
 	}
-	if j.Status != "online" && j.Status != "offline" {
-		j.Status = "unknown"
+	a := urlAnswer{Listed: j.Status, Added: hausTime(j.Added), LastOn: hausTime(j.LastOn), Larted: fmt.Sprint(j.Larted) == "true"}
+	if a.Listed != "online" && a.Listed != "offline" {
+		a.Listed = "unknown"
+	}
+	if n, ok := j.Took.(float64); ok && n > 0 {
+		a.Took = int(n)
 	}
 	for _, x := range j.Payloads {
 		if x.Signature != "" {
-			malware = cut(x.Signature, 40)
+			a.Malware = cut(x.Signature, 40)
 			break
 		}
 	}
-	return j.Status, malware, nil
+	return a, nil
 }
 
 // reportURLhaus submits the URLs picked in a dossier: never automatically, each
-// one once. It returns them with what URLhaus said, which its documentation
-// does not describe.
+// one once, and only after asking URLhaus again. It returns those that went out
+// with what URLhaus said, which its documentation does not describe.
 func (b *brain) reportURLhaus(ip string, urls []string) ([]string, string, error) {
 	b.mu.Lock()
-	key, today, count := b.cfg.URLhausKey, time.Now().UTC().Format("2006-01-02"), 0
-	for _, n := range b.S.URLInfo {
-		if strings.HasPrefix(n.Sent, today) {
-			count++
+	var mine []string
+	if p := b.findProfile(ip); p != nil {
+		for _, u := range p.URLs {
+			if slices.Contains(urls, u) {
+				mine = append(mine, u)
+			}
 		}
-	}
-	daily := b.cfg.URLhausDaily
-	if daily <= 0 {
-		daily = 100
-	}
-	var todo []string
-	for _, v := range b.urlViews(b.findProfile(ip)) {
-		if v.CanSend && slices.Contains(urls, v.URL) && !b.urlhausBusy[v.URL] {
-			todo = append(todo, v.URL)
-		}
-	}
-	var err error
-	switch {
-	case key == "":
-		err = errors.New("set the URLhaus Auth-Key in the settings first")
-	case len(todo) == 0:
-		err = errors.New("pick at least one URL that was not sent yet")
-	case count+len(b.urlhausBusy)+len(todo) > daily:
-		err = fmt.Errorf("the daily limit of %d is reached", daily)
-	}
-	if err != nil {
-		b.mu.Unlock()
-		return nil, "", err
-	}
-	if b.urlhausBusy == nil {
-		b.urlhausBusy = map[string]bool{}
-	}
-	for _, u := range todo {
-		b.urlhausBusy[u] = true
 	}
 	b.mu.Unlock()
-
-	said, err := postURLhaus(todo, key)
-
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, u := range todo {
-		delete(b.urlhausBusy, u)
+	sent, said, err := b.sendURLs(context.Background(), mine)
+	if len(sent) > 0 {
+		b.mu.Lock()
+		b.eventK(3, ip, fmt.Sprintf("sent %d download URL(s) to URLhaus", len(sent)), "report")
+		b.mu.Unlock()
 	}
-	if err != nil {
-		return nil, "", err
-	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	if b.S.URLInfo == nil {
-		b.S.URLInfo = map[string]*urlNote{}
-	}
-	for _, u := range todo {
-		if b.S.URLInfo[u] == nil {
-			b.S.URLInfo[u] = &urlNote{Seen: now}
-		}
-		b.S.URLInfo[u].Sent = now
-	}
-	b.eventK(3, ip, fmt.Sprintf("sent %d download URL(s) to URLhaus", len(todo)), "report")
-	return todo, said, nil
+	return sent, said, err
 }
 
 func postURLhaus(urls []string, key string) (string, error) {

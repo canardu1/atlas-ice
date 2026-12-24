@@ -2119,7 +2119,7 @@ document.addEventListener('click',async e=>{
     if(!await ask('Report to URLhaus',`Send ${urls.length===1?'this address':`these ${urls.length} addresses`} to URLhaus (abuse.ch)? They become public.<br>${urls.map(u=>`<code style="overflow-wrap:anywhere">${esc(u)}</code>`).join('<br>')}`,'Send'))return;
     b.disabled=true;$('dosUrlMsg').textContent='Sending to URLhaus…';
     if(DOS.abuse&&DOS.abuse.demo){$('dosUrlMsg').textContent='Demo mode: nothing was sent.';return}
-    try{const j=await dosPost('api/urlhaus',{ip,urls});urlFresh(ip,j,`Sent ${j.sent.length}.${j.said?` URLhaus said: "${j.said}"`:''}`)}
+    try{const j=await dosPost('api/urlhaus',{ip,urls});urlFresh(ip,j,j.sent.length?`Sent ${j.sent.length}.${j.said?` URLhaus said: "${j.said}"`:''}`:'Nothing sent: URLhaus already lists it.')}
     catch(err){urlFresh(ip,err.data,'Not sent: '+err.message)}
     return}
   if(e.target.id==='dosUrlCheck'&&DOS){

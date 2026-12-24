@@ -976,7 +976,7 @@ func (b *brain) intelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http
 	}
 	mux.HandleFunc("/api/urlhaus", urlhaus(func(_ *http.Request, ip string, urls []string) (map[string]any, error) {
 		sent, said, err := b.reportURLhaus(ip, urls)
-		return map[string]any{"sent": sent, "said": said}, err
+		return map[string]any{"sent": append([]string{}, sent...), "said": said}, err
 	}))
 	mux.HandleFunc("/api/urlhaus/check", urlhaus(func(r *http.Request, ip string, _ []string) (map[string]any, error) {
 		return nil, b.checkURLhaus(r.Context(), ip)
