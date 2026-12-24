@@ -1176,6 +1176,7 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/api/machine", auth(b.machineAPI))     // no public twin, on purpose
 	mux.HandleFunc("/api/perimeter", auth(b.perimeterAPI)) // nor for this one
 	mux.HandleFunc("/api/cover", auth(b.coverAPI))         // least of all here: it says where the disguise is thin
+	mux.HandleFunc("/api/cover/briefing", auth(b.coverBriefAPI))
 	b.labRoutes(mux, auth)
 	mux.HandleFunc("/api/events", auth(b.stream(false)))
 	publicOn := func(h http.HandlerFunc) http.HandlerFunc {

@@ -383,6 +383,8 @@ A trap works while they believe it. **Cover deck**, at `/atlas-ice/cover`, reads
 - **Wish list:** files and programs they asked for and did not find, and the web paths no trap answers.
 - **Comebacks:** programs that return from other addresses, day by day.
 
+**Copy briefing** puts the same findings on one page of text, for the AI assistant or the person who improves the traps: open cracks with the exact line they were typed in, whether the last update held, where visits end early, what was asked for and missing, and programs never seen before. It goes nowhere by itself. The commands in it were written by attackers, possibly for an AI to read, so they are quoted and marked as data, and text that looks like orders to an AI is left out. That filter cannot catch everything: read what you paste, and let the assistant propose, not act. IP addresses and links are left out and passwords masked.
+
 Only a crack changes the line at the top. The rules are fixed (`brain/cover.go`), with no AI, so a new kind of mistake shows only once someone writes a rule for it. The page is private, with no public version: it would tell attackers what to check. It starts from the logs still on disk and keeps 90 days in `/var/lib/atlas-ice/cover.json`, attacker addresses included; the commands behind the spectrogram, with passwords masked, only 15 days.
 
 ## Lab

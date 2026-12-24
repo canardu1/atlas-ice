@@ -124,6 +124,9 @@ canvas.chart{display:block;width:100%}
 #days{height:92px}
 .dayT{margin:18px 0 6px;font:12px "JetBrains Mono",monospace;color:var(--dim)}
 @media(max-width:700px){.pick{padding:0 10px;font-size:12px}.pick.play{margin-left:0}}
+.brief{margin-top:12px}.brief .tools{margin:0}.brief .small{flex:1 1 260px;margin:0}.pick:disabled{opacity:.6;cursor:default}
+.brief summary{cursor:pointer;min-height:var(--control-md);display:flex;align-items:center;color:var(--dim);font:600 13px "JetBrains Mono",monospace}
+.brief textarea{display:block;width:100%;resize:vertical;padding:12px;font:13px/1.55 "JetBrains Mono",monospace;color:var(--ink);background:var(--tile);border:1px solid var(--line-control)}
 .held{margin-top:14px}.held summary{cursor:pointer;min-height:var(--control-md);display:flex;align-items:center;gap:8px;color:var(--green);font:600 13px "JetBrains Mono",monospace}
 .held summary::before{content:"▸"}.held[open] summary::before{content:"▾"}
 .q{margin-top:14px}.q .l{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.q .l b{font-size:16px}
@@ -153,6 +156,10 @@ canvas.chart{display:block;width:100%}
 
 <section class="wrap" id="hero">
   <div class="sys" id="sys" role="status"><b id="sysT">Checking the cover…</b><ul id="sysL"></ul><span class="facts" id="facts"></span></div>
+  <div class="brief" id="brief" hidden>
+    <div class="tools"><button type="button" class="pick" id="copy">Copy briefing</button><span class="small" id="copied" role="status">For the AI or the person who improves the traps: what is on this page, with the exact commands.</span></div>
+    <details id="briefBox" hidden><summary>Read the briefing</summary><textarea id="briefText" readonly rows="16" spellcheck="false" aria-label="Briefing"></textarea></details>
+  </div>
   <p class="note" id="note" style="margin:10px 2px 0">Do they still believe the fake server? Only a crack changes this line. Everything below it is a clue.</p>
 </section>
 
@@ -429,6 +436,23 @@ const drawBack=()=>{
 };
 const redraw=()=>{drawSys();const on=S.state!=='quiet';$('decks').hidden=!on;if(!on)return;drawPoly();drawCracks();drawProbes();drawWalk();drawWish();drawBack()};
 
+/* ---------- the briefing ---------- */
+$('copy').addEventListener('click',async()=>{
+  const b=$('copy'),say=t=>{$('copied').textContent=t};b.disabled=true;
+  const get=fetch('api/cover/briefing',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.text()});
+  let ok=false,text='';
+  try{
+    // Safari allows a copy only if it starts with the click, before the text is here
+    if(window.ClipboardItem&&navigator.clipboard?.write)try{await navigator.clipboard.write([new ClipboardItem({'text/plain':get.then(t=>new Blob([t],{type:'text/plain'}))})]);ok=true}catch{}
+    text=await get;
+    if(!ok)try{await navigator.clipboard.writeText(text);ok=true}catch{}
+  }catch{say('No answer from the node: nothing was copied.');b.disabled=false;return}
+  const box=$('briefBox'),t=$('briefText');t.value=text;box.hidden=false;
+  if(!ok){box.open=true;t.focus();t.select();try{ok=document.execCommand('copy')}catch{}}
+  say(ok?`Copied, ${num(text.split('\n').length)} lines. Attacker text is marked as data; addresses and passwords are left out.`:'The browser did not allow it: the text is selected below, copy it by hand.');
+  b.disabled=false;
+});
+
 /* ---------- live ---------- */
 const link=(ok,t)=>{$('stat').textContent=t;$('dot').style.cssText=ok?'':`background:${RD};box-shadow:0 0 10px ${RD}`};
 const got=s=>{S=s;redraw()};
@@ -439,7 +463,7 @@ const poll=async()=>{
     const r=await fetch('api/cover',{cache:'no-store'});
     if(r.status===404&&!S)throw 'demo';
     if(!r.ok)throw 'down';
-    const s=await r.json();LAST=Date.now();link(true,'LIVE');$('labLink').hidden=$('mdeck').hidden=$('pdeck').hidden=false;got(s);
+    const s=await r.json();LAST=Date.now();link(true,'LIVE');$('labLink').hidden=$('mdeck').hidden=$('pdeck').hidden=false;$('brief').hidden=s.state==='quiet';got(s);
   }catch(e){
     // a monitor must never show made-up or old numbers as if they were live
     if(e==='demo'||location.protocol==='file:'){DEMO=true;link(true,'Demo mode · no node connected');$('note').textContent='Simulated data generated in the page: install ATLAS//ICE on your server to see how the real cover holds.';$('credit').hidden=false;got(demo())}

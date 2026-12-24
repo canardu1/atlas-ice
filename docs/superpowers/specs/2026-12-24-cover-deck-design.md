@@ -72,3 +72,16 @@ Pagina `/cover`, a parte come le altre due. In alto una riga di stato: **Cover h
 - Trova le crepe previste dalle regole; una nuova va prima riconosciuta da qualcuno.
 - La risposta giusta la scrive la regola, non un server vero.
 - La seconda password a caso si conta da ora in poi: nei vecchi log si confonde con i tentativi a raffica.
+
+## Aggiunta: il riassunto per chi migliora le trappole
+
+Il pulsante **Copy briefing** copia una pagina di testo (`/api/cover/briefing`, privata) scritta con regole fisse, senza AI:
+crepe aperte con la riga in cui sono comparse, tenuta dell'ultimo aggiornamento, dove finiscono le visite brevi, cose
+cercate e assenti, programmi mai visti prima.
+
+- **Il testo è degli attaccanti e chi legge può essere un'AI.** I comandi sono citati su una riga, tagliati e dichiarati
+  dati; quelli che sembrano ordini a un'AI vengono tolti. Il filtro non può riconoscerli tutti: il riassunto propone,
+  decide il proprietario.
+- **Fuori** indirizzi IP e link; password mascherate.
+- **Con meno di tre casi** scrive che sono troppo pochi per decidere.
+- Nessun invio automatico.
