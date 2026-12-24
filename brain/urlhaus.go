@@ -44,6 +44,7 @@ type urlNote struct {
 	First  string            `json:"first,omitempty"` // when an attacker first and last used it
 	Used   string            `json:"used,omitempty"`
 	Traps  []string          `json:"traps,omitempty"`
+	IPs    []string          `json:"ips,omitempty"`    // who used it: their profiles are forgotten sooner
 	Cmd    string            `json:"cmd,omitempty"`    // the command it was in
 	Tried  string            `json:"tried,omitempty"`  // a question URLhaus did not answer
 	Added  string            `json:"added,omitempty"`  // when URLhaus listed it
@@ -195,21 +196,24 @@ func (b *brain) seeURLs(trap, ip, text string) {
 	b.keepURLs(time.Now(), trap, ip, text, found)
 }
 
-// keepURLs books the URLs of a text typed at that time. Caller holds b.mu.
+// keepURLs books the URLs of a text typed at that time. From an attacker already
+// forgotten it takes only what concerns URLs still known. Caller holds b.mu.
 func (b *brain) keepURLs(at time.Time, trap, ip, text string, found map[string]urlNote) {
 	p := b.S.Profiles[ip]
-	if p == nil {
-		return
-	}
 	if b.S.URLInfo == nil {
 		b.S.URLInfo = map[string]*urlNote{}
 	}
 	now := at.UTC().Format(time.RFC3339)
 	for u, n := range found {
-		if p.URLs = addUnique(p.URLs, u, 20); !slices.Contains(p.URLs, u) {
+		k := b.S.URLInfo[u]
+		if p == nil && k == nil {
 			continue
 		}
-		k := b.S.URLInfo[u]
+		if p != nil {
+			if p.URLs = addUnique(p.URLs, u, 20); !slices.Contains(p.URLs, u) {
+				continue
+			}
+		}
 		if k == nil {
 			for len(b.S.URLInfo) >= urlInfoMax {
 				old := "" // the oldest, a reported one only when there is nothing else
@@ -232,8 +236,11 @@ func (b *brain) keepURLs(at time.Time, trap, ip, text string, found map[string]u
 		if k.First == "" || now < k.First {
 			k.First = now
 		}
-		k.Traps = addUnique(k.Traps, trap, 12)
+		k.Traps, k.IPs = addUnique(k.Traps, trap, 12), addUnique(k.IPs, ip, 1000)
 		k.Seen, k.Used, k.Run = max(k.Seen, now), max(k.Used, now), k.Run || n.Run
+	}
+	if p == nil {
+		return
 	}
 	for _, u := range p.URLs { // downloaded before, started now
 		if k := b.S.URLInfo[u]; k != nil && !k.Run && !strings.Contains(text, "://") {

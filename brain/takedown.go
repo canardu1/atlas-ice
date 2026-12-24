@@ -321,7 +321,7 @@ func (b *brain) downView(u string, n *urlNote, attackers int, now time.Time) dow
 	if n.Hidden && !n.peeled {
 		n.layers, n.peeled = downLayers(n.Cmd, u), true
 	}
-	v := downView{URL: u, State: n.state(now), Kind: downKind(u), Attackers: max(attackers, 1), Traps: append([]string{}, n.Traps...),
+	v := downView{URL: u, State: n.state(now), Kind: downKind(u), Attackers: max(attackers, len(n.IPs), 1), Traps: append([]string{}, n.Traps...),
 		Run: n.Run, Hidden: n.Hidden, Cmd: n.Cmd, Layers: append([]downLayer{}, n.layers...), First: n.First, Used: n.Used,
 		Checked: n.Checked, Listed: n.Listed, Malware: n.Malware, Larted: n.Larted, Sent: n.Sent, Told: n.Told, Reported: n.reported(), Nudge: n.Nudge, Host: n.Host}
 	if v.First == "" {
