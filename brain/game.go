@@ -50,6 +50,7 @@ type Game struct {
 	LabIPs      int               `json:"labIps"`      // most addresses one strain came from
 	DownReports int               `json:"downReports"` // addresses the operator reported
 	DownDark    int               `json:"downDark"`    // that went offline after it
+	DownXP      int               `json:"downXP"`      // won with bounties and decisions
 	DownHosts   int               `json:"downHosts"`   // whose provider was told
 	DownOpened  int               `json:"downOpened"`  // opened from under their encoding
 	LabTraps    int               `json:"labTraps"`    // most traps one strain was caught on

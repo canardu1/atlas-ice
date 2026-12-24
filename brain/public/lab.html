@@ -137,6 +137,24 @@ summary{display:inline-flex;align-items:center;min-height:34px;padding:0 14px;fo
 .case h3{font-size:18px;line-height:1.35;margin:10px 0}.case p{margin:6px 0 0;font-size:14px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
 .case ol{margin:14px 0 0;padding:0;list-style:none}.case ol code{display:block;padding:8px 0;border-top:1px solid var(--line);font:13px/1.5 "JetBrains Mono",monospace;color:var(--code);white-space:pre-wrap;overflow-wrap:anywhere}
 @supports (corner-shape:bevel){.btn,summary{border-radius:0 0 var(--cut-s) 0;corner-shape:bevel}.gate{border-radius:0 0 var(--cut-m) 0;corner-shape:bevel}}
+/* bounties */
+.u{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:center}
+.pay{text-align:right;white-space:nowrap}.pay b{display:block;font:700 24px/1 "Chakra Petch",sans-serif;color:var(--yellow)}.pay b small{font:600 11px "JetBrains Mono",monospace;color:var(--dim)}
+.pay span{display:block;margin-top:6px}.pay .hot{color:var(--red);font-weight:600}
+.clk{--w:0;--b:var(--dim);display:block;width:72px;height:4px;margin:4px 0 0 auto;background:linear-gradient(90deg,var(--b) calc(var(--w)*1%),var(--track) 0)}
+.lock .pay b{color:var(--pink)}
+.bty{--k:var(--yellow);margin-top:16px;padding:12px 14px;background:var(--well);border:1px solid var(--k)}
+.bty.paid{--k:var(--green)}
+.bty .t{display:flex;align-items:flex-end;justify-content:space-between;gap:6px 16px;flex-wrap:wrap}
+.bty .t b{font:700 44px/1 "Chakra Petch",sans-serif;color:var(--k);text-shadow:0 0 20px color-mix(in srgb,var(--k) 50%,#0000)}.bty .t b small{font-size:18px}
+.bty .t span{font:12px/1.5 "JetBrains Mono",monospace;color:var(--dim);text-align:right}.bty .t .hot{color:var(--red)}
+.sum{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0;padding:0;list-style:none;font:12px/1.4 "JetBrains Mono",monospace;color:var(--dim)}
+.sum li{padding:4px 8px;background:var(--tile);border:1px solid var(--line)}.sum li b{color:var(--ink)}.sum .if{border-style:dashed;border-color:var(--line-control)}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:12px 0 0;padding:0;list-style:none;font:12px/1.4 "JetBrains Mono",monospace;color:var(--dim)}
+.steps li{padding-top:7px;border-top:4px solid var(--track)}.steps li b{display:block;color:var(--ink);font-weight:600}.steps .ok{border-color:var(--green)}.steps .on{border-color:var(--yellow)}
+.sys .btn{margin-left:auto}#flat{margin-bottom:12px;border-color:var(--green)}
+#facts b{color:var(--ink);font-size:inherit;text-shadow:none}
+@media(max-width:700px){.sys .btn{margin-left:0;width:100%}}
 </style>
 </head>
 <body>
@@ -145,7 +163,7 @@ summary{display:inline-flex;align-items:center;min-height:34px;padding:0 14px;fo
   <div class="me"><a class="navlink" href="charts">Signal deck</a><a class="navlink" href="machine.html">Machine deck</a><a class="navlink" href="perimeter.html">Perimeter deck</a><a class="navlink" href="cover.html">Cover deck</a><a class="navlink" href="index.html">Main deck</a></div>
 </div></header>
 
-<section class="wrap"><div class="sys" id="sys" role="status"><b id="sysT">Loading…</b><span class="facts" id="facts"></span></div><div class="gates" id="gates"></div></section>
+<section class="wrap"><div class="sys" id="flat" hidden role="status"></div><div class="sys" id="sys" role="status"><b id="sysT">Loading…</b><span class="facts" id="facts"></span></div><div class="gates" id="gates"></div></section>
 
 <section class="wrap" id="noteRow" hidden><p class="warn" id="note" role="status"></p></section>
 
@@ -235,18 +253,50 @@ const WHY={url:()=>'Browsers, firewalls and antivirus read this list. Once liste
 const late=c=>c.state==='up'&&!!c.told?.host&&days(c.nudge||c.told.host)>=7;
 const nag=c=>c.state==='up'&&days(c.nudge||c.reported)>=7&&!(c.larted&&!c.told?.host);
 
+/* ---------- bounties: the server counts, see bounty.go ---------- */
+const LIVE=48,FLAT=3000; // hours URLhaus takes an address for; how long the lights take to go out
+const PART={base:()=>'caught in your traps',crowd:p=>p.xp<50?plural(p.xp/5,'more attacker'):'10 or more others',run:()=>'runs the file',hidden:()=>'was hidden',new:()=>'new to URLhaus',flat:()=>'server went dark'};
+const left=c=>Math.max(0,LIVE-(Date.now()-new Date(c.used))/36e5);
+const hrs=n=>n>=1?`${Math.floor(n)} h left`:'last minutes';
+const offered=c=>TODO.includes(c.state)||['sent','up','unknown'].includes(c.state)||c.paid;
+let PLAY='',COUNT=null; // the address going dark on screen, and the XP counted so far
+const pay=c=>{if(!offered(c)||c.paid&&c.fresh)return null;const l=left(c),hot=l<8;
+  return el('span',{className:'pay'},b_(locked(c)?'?':String(c.worth),!locked(c)&&el('small',{},' XP')),
+    c.canSend?[el('span',{className:hot?'hot':''},hrs(l)),el('i',{className:'clk','--w':l/LIVE*100,'--b':hot?'var(--red)':'var(--yellow)'})]:el('span',{},c.paid?'paid':c.reported?'in play':'if you write'))};
+const bounty=c=>{if(!offered(c))return null;
+  const dying=PLAY===c.url,lk=locked(c),paid=c.paid&&!dying,done=!!c.reported,l=left(c);
+  const say=dying?'Losing signal…':paid?'Paid. The server went dark.':done?'In play. It pays when URLhaus sees it offline.':c.canSend?[el('span',{className:l<8?'hot':''},hrs(l)),el('br'),'before it is too old to report']:'Somebody listed it first. Write to the provider to put it in play.';
+  return el('div',{className:'bty'+(paid?' paid':'')},el('div',{className:'t'},b_(lk?'?':String(dying?0:COUNT??c.worth),el('small',{},' XP')),el('span',{},say)),
+    el('ul',{className:'sum','aria-label':'How the bounty adds up'},lk?el('li',{},'decrypt it to see the bounty'):[c.bounty.map(p=>el('li',{},b_('+'+p.xp),' '+(PART[p.why]?.(p)||p.why))),c.state==='wait'&&el('li',{className:'if'},b_('+30'),' if URLhaus does not know it')]),
+    el('ol',{className:'steps'},el('li',{className:done?'ok':'on'},b_('Decide'),'+5 XP, report it or set it aside (first 10 a day)'),el('li',{className:done?'ok':''},b_('In play'),'the bounty is locked in'),el('li',{className:paid?'ok':done?'on':''},b_('Flatline'),'the bounty is yours')))};
+const drawPurse=()=>{const busy=c=>PLAY===c.url||!!my(c.url).busy,F=D.urls.filter(c=>c.fresh&&!busy(c)),hid=D.urls.filter(c=>c.fresh||PLAY===c.url).reduce((n,c)=>n+c.worth,0);
+  $('facts').replaceChildren('won ',b_(Math.max(0,D.stats.won-hid)+' XP'),' · in play ',b_(D.stats.play+' XP')); // what was not watched yet is not given away
+  $('flat').hidden=!F.length;
+  if(F.length)$('flat').replaceChildren(b_(`${plural(F.length,'server')} went dark while you were away`),el('button',{type:'button',className:'btn',id:'watch',onclick:()=>flatline(F[0].url)},'Watch it go'))};
+// a reported server goes dark: the lights, the pulse, then the XP
+const flatline=async u=>{if(PLAY)return;const c=find(u);if(!c)return;
+  PLAY=u;SEL=u;start(c);c.fresh=false;
+  const saved=post('mark',{url:u,what:'seen',on:true});
+  drawTop();drawQueue();drawCase();$('case').scrollIntoView({behavior:'auto',block:'start'});
+  if(!STILL){await wait(600);OFF=performance.now();await wait(FLAT)}
+  await saved;const now=find(u);if(now)now.fresh=false;
+  PLAY='';if(!STILL)COUNT=0;
+  if(SEL===u){drawCase(true);
+    if(!STILL){await wait(450);const t0=performance.now();
+      for(let p=0;p<1&&SEL===u;){p=Math.min(1,(performance.now()-t0)/900);COUNT=Math.round(c.worth*(1-(1-p)**3));const n=document.querySelector('.bty .t b');if(n)n.firstChild.data=COUNT;await wait(30)}}}
+  COUNT=null;draw()};
+
 /* the bars: "run" has a length we choose, "wait" fills only when the answer is here */
 const bar=(kind,text,sub,col,t0,d=0)=>el('div',{className:'load '+kind,role:'status','--lc':`var(--${col})`,'--d':d+'ms','--dl':(t0?Math.min(0,t0-performance.now()):0)+'ms'},el('p',{},text),el('i'),sub&&el('small',{},sub));
 
 const row=c=>{const lk=locked(c);
   return el('button',{type:'button',className:'u '+(lk?'lock':c.state),data:{u:c.url},'aria-pressed':String(c.url===SEL),onclick:()=>pick(c.url,true)},
-    el('code',{},lk?'░▒▓ encoded address ▓▒░':short(c.url)),el('em',{},lk?'Needs decrypting':NAME[c.state]),` · ${plural(c.attackers,'attacker')} · ${c.run?'runs it':'only downloads'}`,el('br'),
-    (lk?plural(c.layers.length,'layer')+' of encoding':KIND[c.kind])+(c.reported?` · reported ${ago(c.reported)}`:` · last used ${ago(c.used)}`))};
+    el('span',{},el('code',{},lk?'░▒▓ encoded address ▓▒░':short(c.url)),el('em',{},lk?'Needs decrypting':NAME[c.state]),` · ${plural(c.attackers,'attacker')} · ${c.run?'runs it':'only downloads'}`,el('br'),
+    (lk?plural(c.layers.length,'layer')+' of encoding':KIND[c.kind])+(c.reported?` · reported ${ago(c.reported)}`:` · last used ${ago(c.used)}`)),pay(c))};
 const drawTop=()=>{const s=D.stats,left=s.waiting;
   $('sys').style.setProperty('--c',left?'var(--yellow)':'var(--green)');
   $('sysT').textContent=s.new?`${plural(s.new,'address','addresses')} new to URLhaus`:left?`${plural(left,'address','addresses')} waiting for you`:'Nothing left to report';
-  const last=D.urls.reduce((m,c)=>c.checked>m?c.checked:m,'');
-  $('facts').textContent=last?`last answer from URLhaus: ${since(last)}`:'URLhaus was not asked yet';
+  drawPurse();
   $('gates').replaceChildren(...[['new',left,'waiting for you'],['sent',s.reported,'reported by you'],['up',s.up,'still up after the report'],['down',s.down,'offline after the report']].map(g=>el('div',{className:'gate '+g[0]},b_(String(g[1])),g[2])))};
 const drawQueue=()=>{
   const had=document.activeElement?.dataset?.u,open=D.urls.filter(c=>!LEFT.includes(c.state)&&c.state!=='down'),left=D.urls.filter(c=>LEFT.includes(c.state));
@@ -308,16 +358,16 @@ const drawCase=hit=>{
   const c=find(SEL),had=document.activeElement?.id,inside=$('cb').contains(document.activeElement),caret=had==='msg'?$('msg').selectionStart:0;
   if(!c){$('tgt').hidden=true;$('cb').replaceChildren(el('p',{className:'note'},'No address to look at yet.'));return}
   const lk=locked(c),m=my(c.url);$('tgt').hidden=false;
-  $('tgt').className='tgt '+(lk?'lock':c.state);$('cu').textContent=lk?'Encoded address':short(c.url);
-  $('cp').replaceChildren(...(lk?[b_('Needs decrypting'),el('br'),'They hid the address on purpose']:[b_(NAME[c.state]),' · '+KIND[c.kind],el('br'),`Found ${ago(c.first)}, last used ${ago(c.used)}`]));
-  const s=$('stamp'),st={down:'OFFLINE',gone:'OFFLINE',sent:'REPORTED',up:'REPORTED',known:'LISTED',covered:'LISTED'}[c.state];
-  s.hidden=lk||!st;s.textContent=st||'';s.classList.remove('hit');if(hit&&st&&!STILL){void s.offsetWidth;s.classList.add('hit')}
+  const dying=PLAY===c.url;$('tgt').className='tgt '+(lk?'lock':dying?'up':c.state);$('cu').textContent=lk?'Encoded address':short(c.url);
+  $('cp').replaceChildren(...(lk?[b_('Needs decrypting'),el('br'),'They hid the address on purpose']:[b_(dying?'Losing signal':NAME[c.state]),' · '+KIND[c.kind],el('br'),`Found ${ago(c.first)}, last used ${ago(c.used)}`]));
+  const s=$('stamp'),st=dying?'':{down:c.paid?'FLATLINE':'OFFLINE',gone:'OFFLINE',sent:'REPORTED',up:'REPORTED',known:'LISTED',covered:'LISTED'}[c.state];
+  s.style.setProperty('--c',st==='FLATLINE'?'var(--green)':'');s.hidden=lk||!st;s.textContent=st||'';s.classList.remove('hit');if(hit&&st&&!STILL){void s.offsetWidth;s.classList.add('hit')}
   const typed=[el('h4',{},'What they typed',!lk&&c.layers.length>0&&el('span',{className:'ok'},' · decrypted')),command(c)],why=[el('h4',{},'Why it matters'),reasons(c)];
   m.fresh=false;
-  if(lk)$('cb').replaceChildren(...typed,el('div',{className:'dec'},m.busy?m.busy():el('button',{type:'button',className:'btn pk',id:'open',onclick:()=>decrypt(c.url)},'Decrypt')),...why,el('p',{className:'why'},'Decrypt it to see where it points and who to tell.'));
-  else if(c.state==='down')$('cb').replaceChildren(...typed,...why,el('h4',{},'Closed'),el('p',{className:'why'},c.after?`Reported ${ago(c.reported)}, last seen online ${ago(c.off)}: it took ${plural(took(c),'day')}. The report may have helped, but nothing proves it was the cause.`:'Offline, says URLhaus, and nobody saw it work after your report. It is not counted among the ones that went offline after it.'),
+  if(lk)$('cb').replaceChildren(...[bounty(c)].filter(Boolean),...typed,el('div',{className:'dec'},m.busy?m.busy():el('button',{type:'button',className:'btn pk',id:'open',onclick:()=>decrypt(c.url)},'Decrypt')),...why,el('p',{className:'why'},'Decrypt it to see where it points and who to tell.'));
+  else if(c.state==='down')$('cb').replaceChildren(...[bounty(c)].filter(Boolean),...typed,...why,el('h4',{},'Closed'),el('p',{className:'why'},c.after?`Reported ${ago(c.reported)}, last seen online ${ago(c.off)}: it took ${spell(c)}. The report may have helped, but nothing proves it was the cause.`:'Offline, says URLhaus, and nobody saw it work after your report. It is not counted among the ones that went offline after it.'),
     m.busy?m.busy():el('div',{className:'act'},el('button',{type:'button',className:'btn',id:'again',disabled:!D.auto.key,onclick:()=>ask(c.url)},'Check again'),el('span',{role:'status'},m.err||'checked '+since(c.checked))));
-  else $('cb').replaceChildren(...typed,...why,el('h4',{},'Does URLhaus know it?'),verdict(c),...tell(c).flat());
+  else $('cb').replaceChildren(...[bounty(c)].filter(Boolean),...typed,...why,el('h4',{},'Does URLhaus know it?'),verdict(c),...tell(c).flat());
   if(inside&&had){const f=$(had);f?.focus({preventScroll:true});if(had==='msg')f?.setSelectionRange(caret,caret)}
   if(STILL)scene(0)};
 
@@ -333,23 +383,27 @@ const during=async(u,text,sub,col,job)=>{const m=my(u),t0=performance.now();m.er
   const r=await job();
   if(!STILL&&!r.error){m.busy=()=>bar('full',text,sub,col);show(u);await wait(350)}
   m.busy=null;if(r.url)put(r.url);return r};
-const settle=async(u,before,r)=>{const m=my(u),c=find(u);
+const settle=async(u,before,r,had)=>{const m=my(u),c=find(u);
   if(r.error)m.err=r.error;
-  if(c&&c.state!==before){if(c.state==='down'&&before!=='down'){OFF=performance.now()}if(u===SEL&&(c.sent||c.listed))TAB='host'}
+  if(had!=null&&!had&&c?.decided)toast(`+${c.decided} XP`,'Reported. The bounty is locked and in play.');
+  if(c?.fresh&&u===SEL&&!PLAY){await flatline(u);await load();return}
+  if(c&&c.state!==before){if(u===SEL&&(c.sent||c.listed))TAB='host'}
   show(u,c&&c.state!==before);await load()};
 const ask=async u=>{if(my(u).busy)return;const was=find(u).state;
   settle(u,was,await during(u,'Asking URLhaus','the question goes to abuse.ch, never to the attacker’s server','accent',()=>post('check',{url:u})))};
-const send=async u=>{if(my(u).busy)return;const was=find(u).state;
+const send=async u=>{if(my(u).busy)return;const was=find(u).state,had=find(u).decided;
   let r=await during(u,'Asking URLhaus','the question goes to abuse.ch, never to the attacker’s server','accent',()=>post('check',{url:u}));
   if(!r.error&&r.url.canSend)r=await during(u,'Not listed · sending the report','one address, one threat type, nothing else','yellow',()=>post('send',{url:u}));
   else if(!r.error)my(u).err='somebody was faster: no duplicate was sent';
-  settle(u,was,r)};
+  settle(u,was,r,had)};
 const who=async u=>{const m=my(u);if(m.busy)return;m.said='Looking…';m.busy=()=>bar('wait','Asking the registries','','accent',performance.now());$('who').disabled=true;$('am').textContent='Looking…';
   const r=await post('host',{url:u});m.busy=null;m.said=r.error?r.error[0].toUpperCase()+r.error.slice(1)+'.':'';put(r.url);show(u)};
-const mark=async(u,what,on)=>{const was=find(u).state,r=await post('mark',{url:u,what,on});
+const mark=async(u,what,on)=>{const was=find(u).state,had=find(u).decided,r=await post('mark',{url:u,what,on});
   if(r.error){my(u).said='Not saved: '+r.error+'.';show(u);return}
-  if(on)delete my(u).text[what];put(r.url);show(u,r.url.state!==was);await load()};
-const aside=async u=>{await mark(u,'skip',true);if(find(u)?.state!=='skip')return;SEL='';draw();toast('Set aside','It is under "Left out" if you change your mind.',()=>mark(u,'skip',false).then(()=>pick(u)))};
+  if(on)delete my(u).text[what];put(r.url);show(u,r.url.state!==was);
+  if(what!=='skip'&&!had&&r.url.decided)toast(`+${r.url.decided} XP`,'Noted. The bounty is locked and in play.');
+  await load()};
+const aside=async u=>{const had=find(u).decided;await mark(u,'skip',true);const c=find(u);if(c?.state!=='skip')return;SEL='';draw();const won=!had&&c.decided;toast(won?`+${won} XP`:'Set aside',(won?'Set aside: a good call pays the same as a report. ':'')+'It is under "Left out" if you change your mind.',()=>mark(u,'skip',false).then(()=>pick(u)))};
 const copy=async()=>{const t=$('msg'),m=my(SEL);let ok=false;try{await navigator.clipboard.writeText(t.value);ok=true}catch{t.select();try{ok=document.execCommand('copy')}catch{}}
   $('am').textContent=m.said=ok?'Copied. Paste it in your mail.':'Selected: copy it with your keyboard.'};
 $('auto').onclick=async()=>{const r=await post('auto',{on:!D.auto.on});if(r.error)toast('Not saved',r.error);else D.auto=r.auto;drawQueue()};
@@ -365,19 +419,19 @@ const decrypt=async u=>{const c=find(u),m=my(u);if(m.busy)return;const steps=[c.
   const r=await post('mark',{url:u,what:'open',on:true});put(r.url)};
 
 /* ---------- takedowns ---------- */
-const took=c=>Math.max(0,days(c.reported)-days(c.off)),LEN=30,CHART=5;
+const took=c=>Math.max(0,days(c.reported)-days(c.off)),spell=c=>took(c)?plural(took(c),'day'):'less than a day',LEN=30,CHART=5;
 const drawLine=()=>{const rank={up:0,unknown:1,sent:2,down:3},R=D.urls.filter(c=>DONE.includes(c.state)).sort((a,b)=>rank[a.state]-rank[b.state]||(a.reported<b.reported?1:-1));
   const kinds=[['all','All'],['up','Still up'],['down','Offline'],['sent','Just sent'],['unknown','Unknown']].map(f=>[...f,f[0]==='all'?R.length:R.filter(c=>c.state===f[0]).length]);
   if(!kinds.find(k=>k[0]===FLT)?.[2])FLT='all';
   $('flt').hidden=R.length<CHART;
   $('flt').replaceChildren(...kinds.filter(k=>k[2]).map(k=>el('button',{type:'button',className:'btn','aria-pressed':String(FLT===k[0]),onclick:()=>{FLT=k[0];drawLine()}},`${k[1]} ${k[2]}`)));
   const S=R.filter(c=>FLT==='all'||c.state===FLT),t=R.filter(c=>c.state==='down'&&c.after).map(took).sort((a,b)=>a-b);
-  const end=c=>c.state==='down'?(c.after?plural(took(c),'day'):'offline'):c.state==='up'?`up, day ${days(c.reported)}`:c.state==='sent'?'waiting':'unknown';
+  const end=c=>c.state==='down'?(c.paid?(c.fresh?'offline':`+${c.worth} XP · ${took(c)||'<1'}d`):'offline'):c.state==='up'?`up, day ${days(c.reported)}`:c.state==='sent'?'waiting':'unknown';
   const remind=c=>el('button',{type:'button',className:'btn',onclick:()=>{pick(c.url);TAB='host';drawCase();goto()}},c.told?.host?'Remind':'Write');
   $('med').textContent=!R.length?'Nothing reported yet. Send the first one from the panel above.':t.length>=CHART?`Half of the addresses that went offline did so within ${plural(t[Math.ceil(t.length/2)-1],'day')} of the report.`:'';
   if(R.length<CHART){ // too few for a chart to say anything
     $('tl').className='rows';
-    $('tl').replaceChildren(...S.map(c=>el('div',{className:'u '+c.state},el('code',{},short(c.url)),el('span',{},nag(c)&&remind(c)),el('div',{},el('em',{},NAME[c.state]),` · reported ${ago(c.reported)}`+(c.state==='down'&&c.after?` · it took ${plural(took(c),'day')}`:c.checked?` · checked ${since(c.checked)}`:'')))));
+    $('tl').replaceChildren(...S.map(c=>el('div',{className:'u '+c.state},el('code',{},short(c.url)),el('span',{},nag(c)&&remind(c)),el('div',{},el('em',{},NAME[c.state]),` · reported ${ago(c.reported)}`+(c.state==='down'&&c.after?` · it took ${spell(c)}${c.paid&&!c.fresh?` · +${c.worth} XP`:''}`:c.checked?` · checked ${since(c.checked)}`:'')))));
     return}
   $('tl').className='tl';
   const X=s=>Math.max(0,LEN-days(s))/LEN*100;
@@ -403,28 +457,33 @@ const scene=t=>{const c=find(SEL);if(!c)return;
   const d=Math.min(2,devicePixelRatio||1),r=cv.getBoundingClientRect(),w=r.width,h=r.height;if(!w)return;
   if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
   const g=cv.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
-  const small=w<520,cx=small?w-88:w-118,base=h-26,off=OFF?Math.min(1,(t-OFF)/900):0,out=['down','gone'].includes(c.state),dead=STILL?out:off>=1||out&&!OFF,tone=col(locked(c)?'pink':TONE[c.state]||'dim'),S=small?.72:1;
+  const small=w<520,cx=small?w-88:w-118,base=h-26,off=OFF?Math.min(1,(t-OFF)/FLAT):0,out=['down','gone'].includes(c.state),dy=PLAY===c.url,dead=dy&&!OFF?false:STILL?out:off>=1||out&&!OFF,tone=dy?col('red'):col(locked(c)?'pink':TONE[c.state]||'dim'),S=small?.72:1;
   g.strokeStyle=col('line');g.lineWidth=1;
   for(let i=0;i<7;i++){const y=base+i*i*1.1-10;g.beginPath();g.moveTo(0,y);g.lineTo(w,y);g.stroke()}
   for(let i=-9;i<10;i++){g.beginPath();g.moveTo(cx+i*24,base-10);g.lineTo(cx+i*74,h+20);g.stroke()}
   const P=(x,y,z)=>[cx+(x-z)*.86*S,base+((x+z)*.36-y)*S],q=(a,f,s)=>{g.beginPath();a.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.closePath();g.fillStyle=f;g.fill();g.strokeStyle=s;g.stroke()};
-  const jx=off>0&&off<1?(Math.random()-.5)*10*(1-off):0;g.save();g.translate(jx,0);
+  // the pulse: it beats while the address is up, and goes flat with the last light
+  const beat=!STILL&&!dead&&['new','known','sent','up'].includes(c.state)||dy,py=base-(small?6:22),am=small?26:34,per=dy?FLAT*.14:1150,end=OFF?OFF+FLAT*.84:Infinity;
+  if(!locked(c)){g.strokeStyle=dead?col('green'):tone;g.shadowColor=g.strokeStyle;g.shadowBlur=8;g.globalAlpha=.75;g.lineWidth=2;g.beginPath();
+    for(let x=0;x<=w;x+=2){const tt=t-(w-x)/.19,k=(tt%per+per)%per/per*(dy?1.3:3.4),y=beat&&tt<end?(k<.12?Math.sin(k/.12*Math.PI)*.16:k<.2?-.2*(k-.12)/.08:k<.27?-.2+1.2*(k-.2)/.07:k<.36?1-1.4*(k-.27)/.09:k<.44?-.4+.4*(k-.36)/.08:0):0;x?g.lineTo(x,py-y*am):g.moveTo(x,py-y*am)}
+    g.stroke();g.globalAlpha=1;g.shadowBlur=0;g.lineWidth=1}
+  const step=(off-.12)/.14,jx=off>0&&off<1&&step>0&&step<5.9&&step%1<.22?(Math.random()-.5)*7:0;g.save();g.translate(jx,0);
   for(let i=0;i<6;i++){const y=i*23,H=20,on=!dead&&!(off&&off>.12+(5-i)*.14),k=on?tone:col('line-control'),a=34,fill=on?mix(tone,.16):'#0b0912';g.shadowColor=tone;g.shadowBlur=on?10:0;
     q([P(-a,y,a),P(a,y,a),P(a,y+H,a),P(-a,y+H,a)],fill,k);q([P(a,y,a),P(a,y,-a),P(a,y+H,-a),P(a,y+H,a)],'#0b0912',k);q([P(-a,y+H,a),P(a,y+H,a),P(a,y+H,-a),P(-a,y+H,-a)],on?mix(tone,.3):'#0b0912',k);
     g.shadowBlur=0;for(let n=0;n<6;n++){const z=Math.sin(t*.004*(1+n%3)+i*2.1+n)>.1;g.fillStyle=on&&(z||STILL)?tone:col('track');const p=P(-a+8+n*10,y+11,a);g.fillRect(p[0],p[1]-2,5,3)}}
   g.restore();
   const cy=base-72*S,k=STILL?1:Math.max(0,Math.min(1,(t-LOCK)/420)),R=(64+70*(1-k)**2)*(small?.8:1);
-  if(!dead){g.save();g.translate(cx,cy);g.strokeStyle=tone;g.globalAlpha=.9*k;g.lineWidth=2;for(const[a,b]of[[1,1],[-1,1],[1,-1],[-1,-1]]){g.beginPath();g.moveTo(a*R*1.1,b*R*.72);g.lineTo(a*R*1.1,b*R);g.lineTo(a*R*.78,b*R);g.stroke()}g.rotate(t*.0004);g.setLineDash([10,16]);g.lineWidth=1;g.beginPath();g.arc(0,0,R*1.12,0,7);g.stroke();g.restore()}
-  if(off>0&&off<.25){g.fillStyle=`rgba(255,255,255,${.8*(1-off/.25)})`;g.fillRect(0,0,w,h)}};
+  if(!dead){g.save();g.translate(cx,cy);g.strokeStyle=tone;g.globalAlpha=.9*k;g.lineWidth=2;for(const[a,b]of[[1,1],[-1,1],[1,-1],[-1,-1]]){g.beginPath();g.moveTo(a*R*1.1,b*R*.72);g.lineTo(a*R*1.1,b*R);g.lineTo(a*R*.78,b*R);g.stroke()}g.rotate(t*.0004);g.setLineDash([10,16]);g.lineWidth=1;g.beginPath();g.arc(0,0,R*1.12,0,7);g.stroke();g.restore()}};
 let seen=true;new IntersectionObserver(e=>seen=e[0].isIntersecting).observe(cv);
 if(!STILL){const f=t=>{if(seen)scene(t);requestAnimationFrame(f)};requestAnimationFrame(f)}
 addEventListener('resize',()=>STILL&&scene(0));
 
 let tm;const toast=(title,text,back)=>{$('toast').replaceChildren(el('div',{},b_(title),el('span',{},text)),...(back?[el('button',{type:'button',className:'btn',onclick:()=>{$('toast').hidden=true;back()}},'Undo')]:[]));$('toast').hidden=false;clearTimeout(tm);tm=setTimeout(()=>$('toast').hidden=true,back?12000:5000)};
 load();
+setInterval(()=>{if(D&&!document.hidden&&!PLAY&&!Object.values(T).some(m=>m.busy))load()},3e5); // the hours left go down by themselves
 let soon;const es=new EventSource('api/events');
 es.addEventListener('lab',()=>{clearTimeout(soon);soon=setTimeout(load,400)});
-es.addEventListener('toast',m=>{const t=JSON.parse(m.data);if(t.kind==='lab')toast(vis(t.title),vis(t.text))});
+es.addEventListener('toast',m=>{const t=JSON.parse(m.data);if(t.kind==='lab'&&!(t.title==='Flatline'&&(PLAY||SEL&&my(SEL).busy)))toast(vis(t.title),vis(t.text))});
 </script>
 </body>
 </html>

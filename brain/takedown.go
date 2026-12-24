@@ -78,6 +78,11 @@ type downView struct {
 	After     bool              `json:"after"`           // it still worked when it was reported
 	CanSend   bool              `json:"canSend"`
 	Host      *urlHost          `json:"host,omitempty"`
+	Bounty    []downPart        `json:"bounty"`
+	Worth     int               `json:"worth"`   // its sum
+	Paid      bool              `json:"paid"`    // the bounty was given
+	Fresh     bool              `json:"fresh"`   // and the operator has not watched it yet
+	Decided   int               `json:"decided"` // XP for reporting it or setting it aside
 }
 
 type downStats struct {
@@ -90,6 +95,8 @@ type downStats struct {
 	Gone     int `json:"gone"`
 	Covered  int `json:"covered"`
 	Skipped  int `json:"skipped"`
+	Won      int `json:"won"`  // XP, all time
+	Play     int `json:"play"` // XP of the bounties locked in
 }
 
 // reported is when the operator first told somebody, "" for never.
@@ -255,7 +262,7 @@ func (b *brain) downViews(now time.Time) ([]downView, downStats) {
 			who[u]++
 		}
 	}
-	var st downStats
+	st := downStats{Won: b.game().DownXP}
 	out := []downView{}
 	for u, n := range b.S.URLInfo {
 		rep := n.reported()
@@ -286,6 +293,9 @@ func (b *brain) downViews(now time.Time) ([]downView, downStats) {
 		}
 		if rep != "" {
 			st.Reported++
+			if v.State != "down" && !v.Paid {
+				st.Play += v.Worth
+			}
 		}
 		out = append(out, v)
 	}
@@ -330,7 +340,10 @@ func (b *brain) downView(u string, n *urlNote, attackers int, now time.Time) dow
 	if n.Tried > n.Checked {
 		v.Tried = n.Tried
 	}
-	v.Locked = len(v.Layers) > 0 && n.Opened == ""
+	v.Locked = len(v.Layers) > 0 && n.Opened == "" && v.Reported == ""
+	v.Bounty = append([]downPart{}, n.bounty(v.Attackers, now)...)
+	v.Worth, v.Paid, v.Decided = bountySum(v.Bounty), n.Paid != "", n.Points
+	v.Fresh = v.Paid && n.Prize != nil && n.Watch == ""
 	v.CanSend = n.canSend(u, now)
 	if v.State == "down" {
 		v.Off, v.After = n.offAt()
@@ -351,13 +364,7 @@ func (b *brain) downOne(u string) (any, error) {
 	if n == nil {
 		return nil, errLabGone
 	}
-	who := 0
-	for _, p := range b.S.Profiles {
-		if slices.Contains(p.URLs, u) {
-			who++
-		}
-	}
-	v := b.downView(u, n, who, time.Now())
+	v := b.downView(u, n, b.downAttackers(u, n), time.Now())
 	v.Told = map[string]string{} // a copy: it is written out after the lock
 	for k, t := range n.Told {
 		v.Told[k] = t
@@ -402,12 +409,8 @@ func (b *brain) downAsk(ctx context.Context, u string) (urlAnswer, error) {
 	if a.Listed == "online" {
 		n.Up = now
 	}
+	b.bountyPay(u, n)
 	if after := n.state(time.Now()); after != before {
-		if _, worked := n.offAt(); after == "down" && worked && n.Paid == "" {
-			n.Paid = now
-			b.labToast("Offline", "An address you reported no longer answers, says URLhaus.")
-			b.addXP("bonus", 60)
-		}
 		b.downScore()
 		fanout(b.clients, "lab", map[string]any{"url": u})
 	}
@@ -489,7 +492,10 @@ func (b *brain) sendURLs(ctx context.Context, urls []string) (sent []string, sai
 	at := time.Now().UTC().Format(time.RFC3339)
 	for _, u := range sent {
 		if n := b.S.URLInfo[u]; n != nil {
+			before := n.state(time.Now())
 			n.Sent = at
+			b.bountyLock(u, n)
+			b.decided(n, before)
 		}
 	}
 	b.downScore()
@@ -531,7 +537,7 @@ func (b *brain) downMark(u, what string, on bool) error {
 	if n == nil {
 		return errLabGone
 	}
-	at := ""
+	before, at := n.state(time.Now()), ""
 	if on {
 		at = time.Now().UTC().Format(time.RFC3339)
 	}
@@ -550,8 +556,14 @@ func (b *brain) downMark(u, what string, on bool) error {
 		n.Skip = at
 	case "open":
 		n.Opened = at
+	case "seen": // watched it go dark
+		n.Watch = at
 	default:
 		return errLabInput
+	}
+	b.bountyLock(u, n)
+	if on && (what == "host" || what == "owner" || what == "skip") {
+		b.decided(n, before)
 	}
 	b.downScore()
 	return nil
