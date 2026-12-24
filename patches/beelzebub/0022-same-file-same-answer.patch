@@ -1,0 +1,769 @@
+ATLAS//ICE: the same file reads the same, whatever command reads it
+
+One script asks about twenty things in one go and compares. Two answers gave
+the box away to 17 addresses: `wc -c < /proc/meminfo` said there was no such
+file, and `stat -c %s /bin/ls` took %s for a file name.
+
+- fakefs_checks.go: the files that only the answer table knew, as `cat FILE`,
+  can now be read by wc, head, tail, grep, awk, stat, ls and test as well.
+- `filter < file` reads the file. A missing one is the shell's own error.
+- wc counts like GNU wc: right line and byte counts, -m, totals, column widths.
+- stat takes -c, --format and --printf, and several files.
+- /bin/ls has one size, the one of Ubuntu 22.04, however it is asked.
+- /etc/shadow follows from /etc/passwd, with hashes that belong to no password.
+- `ls -l FILE` no longer pads the size.
+
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index d719e39..981c9b5 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -1147,8 +1147,14 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ 		cmdline = strings.Join(tk[nAssign:], " ")
+ 	}
+ 	fs.lsAsked = nil
+-	out, ok, name, owned := fs.runCmd(cmdline, bg, answer, stdin)
+-	_ = stdin
++	defer fs.loadFiles(raw, answer)()
++	var out, name string
++	var ok, owned bool
++	if out, ok, owned = fs.readsStdin(cmdline, answer); owned {
++		name, fs.exact, fs.stderr = "atlas-fakefs", true, false
++	} else {
++		out, ok, name, owned = fs.runCmd(cmdline, bg, answer, stdin)
++	}
+ 	exact := false
+ 	if !owned {
+ 		out, name = answer(cmdline)
+@@ -2279,17 +2285,22 @@ func (fs *fakeFS) archiveCmd(cmd string, args []string) (string, bool, string, b
+ }
+ 
+ func (fs *fakeFS) statCmd(args []string) (string, bool, string, bool) {
+-	for _, a := range args {
+-		if strings.HasPrefix(a, "-") {
+-			continue
+-		}
++	format, printf, files, known := statFormat(args)
++	if !known {
++		return "", true, "", false
++	}
++	var out strings.Builder
++	good := true
++	for _, a := range files {
+ 		rp := fs.resolve(a)
+ 		e := fs.ents[rp]
+ 		if e == nil {
+-			if fs.fsZone(rp) {
+-				return "stat: cannot statx '" + a + "': No such file or directory", false, "atlas-fakefs", true
++			if len(files) == 1 && !fs.fsZone(rp) {
++				return "", true, "", false
+ 			}
+-			return "", true, "", false
++			out.WriteString("stat: cannot statx '" + a + "': No such file or directory\n")
++			good = false
++			continue
+ 		}
+ 		kind := "regular file"
+ 		if e.dir {
+@@ -2301,10 +2312,23 @@ func (fs *fakeFS) statCmd(args []string) (string, bool, string, bool) {
+ 		if e.dev != "" {
+ 			kind, where = "character special file", "0,5"
+ 		}
++		if format != "" {
++			t := fs.statFill(format, a, rp, e, perm, kind)
++			if printf {
++				t = strings.NewReplacer(`\n`, "\n", `\t`, "\t").Replace(t)
++			} else {
++				t += "\n"
++			}
++			out.WriteString(t)
++			continue
++		}
+ 		t := time.Unix(e.mt, 0).Format("2006-01-02 15:04:05.000000000 -0700")
+-		return fmt.Sprintf("  File: %s\n  Size: %-11d Blocks: %-10d IO Block: 4096   %s\nDevice: %s\tInode: %-11d Links: 1\nAccess: (%s/%s)  %s\nAccess: %s\nModify: %s\nChange: %s\n Birth: -", rp, e.size, e.size/512+8, kind, where, 2000000+fnv32(rp)%8000000, m, perm, fs.statOwner(rp), t, t, t), true, "atlas-fakefs", true
++		fmt.Fprintf(&out, "  File: %s\n  Size: %-11d Blocks: %-10d IO Block: 4096   %s\nDevice: %s\tInode: %-11d Links: 1\nAccess: (%s/%s)  %s\nAccess: %s\nModify: %s\nChange: %s\n Birth: -\n", rp, e.size, e.size/512+8, kind, where, inodeOf(rp), m, perm, fs.statOwner(rp), t, t, t)
+ 	}
+-	return "", true, "", false
++	if out.Len() == 0 {
++		return "", true, "", false
++	}
++	return strings.TrimSuffix(out.String(), "\n"), good, "atlas-fakefs", true
+ }
+ 
+ func fnv32(s string) uint32 {
+@@ -2423,52 +2447,37 @@ func (fs *fakeFS) sumCmd(cmd string, args []string) (string, bool, string, bool)
+ }
+ 
+ func (fs *fakeFS) wcCmd(args []string) (string, bool, string, bool) {
+-	var flags string
+-	var files []string
++	var flags, files, outs []string
+ 	for _, a := range args {
+ 		if strings.HasPrefix(a, "-") {
+-			flags += a[1:]
++			flags = append(flags, a)
+ 			continue
+ 		}
+ 		files = append(files, a)
+ 	}
+-	if len(files) == 0 {
++	set, known := wcFlags(flags)
++	if len(files) == 0 || !known {
+ 		return "", true, "", false
+ 	}
+-	var outs []string
+-	foreign := false
++	var rows []wcRow
+ 	for _, f := range files {
+-		c, inZone := fs.catOne(f)
+ 		rp := fs.resolve(f)
++		fs.growPath(path.Dir(rp))
+ 		e := fs.ents[rp]
+-		if e == nil && !inZone {
+-			foreign = true
+-			continue
+-		}
+-		if e == nil {
+-			outs = append(outs, "wc: "+f+": No such file or directory")
+-			continue
+-		}
+-		lines := len(strings.Split(c, "\n")) - 1
+-		if lines < 0 {
+-			lines = 0
+-		}
+-		words := len(strings.Fields(c))
+ 		switch {
+-		case strings.Contains(flags, "l"):
+-			outs = append(outs, fmt.Sprintf("%d %s", lines, f))
+-		case strings.Contains(flags, "c"):
+-			outs = append(outs, fmt.Sprintf("%d %s", e.size, f))
+-		case strings.Contains(flags, "w"):
+-			outs = append(outs, fmt.Sprintf("%d %s", words, f))
++		case e == nil && !fs.fsZone(rp):
++		case e == nil:
++			outs = append(outs, "wc: "+f+": No such file or directory\n")
++		case e.dir:
++			outs = append(outs, "wc: "+f+": Is a directory\n")
+ 		default:
+-			outs = append(outs, fmt.Sprintf("%8d %7d %7d %s", lines, words, e.size, f))
++			rows = append(rows, fs.wcRow(rp, f))
+ 		}
+ 	}
+-	if len(outs) == 0 && foreign {
++	if len(outs)+len(rows) == 0 {
+ 		return "", true, "", false
+ 	}
+-	return strings.Join(outs, "\n"), true, "atlas-fakefs", true
++	return strings.TrimSuffix(strings.Join(outs, "")+set.rows(rows), "\n"), len(outs) == 0, "atlas-fakefs", true
+ }
+ 
+ func (fs *fakeFS) duCmd(args []string) (string, bool, string, bool) {
+diff --git a/internal/protocols/strategies/SSH/fakefs_checks.go b/internal/protocols/strategies/SSH/fakefs_checks.go
+new file mode 100644
+index 0000000..f655e06
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_checks.go
+@@ -0,0 +1,376 @@
++// ATLAS//ICE addition (2026-12-24), not part of upstream Beelzebub.
++//
++// Some bots ask about the same file in several ways and compare: cat, wc,
++// stat, head, with the name or with `<`. All of them must read the same bytes.
++
++package SSH
++
++import (
++	"crypto/sha512"
++	"fmt"
++	"regexp"
++	"strconv"
++	"strings"
++	"time"
++	"unicode/utf8"
++)
++
++// tabledFiles are the files whose text is in the answer table
++// (config/beelzebub/ssh-recon.yaml), which only knows them as `cat FILE`.
++var tabledFiles = func() map[string]bool {
++	m := map[string]bool{}
++	for _, p := range strings.Fields(`/proc/version /proc/meminfo /proc/loadavg /proc/self/cgroup /proc/self/environ
++		/proc/driver/nvidia/version /proc/mdstat /proc/swaps /proc/sys/kernel/osrelease /proc/sys/kernel/ostype
++		/proc/sys/kernel/version /proc/sys/kernel/pid_max /proc/sys/kernel/threads-max /proc/sys/kernel/domainname
++		/proc/sys/kernel/panic /proc/sys/kernel/random/boot_id
++		/etc/os-release /etc/lsb-release /etc/debian_version /etc/hosts /etc/issue /etc/machine-id /etc/resolv.conf /etc/passwd /etc/shadow`) {
++		m[p] = true
++	}
++	return m
++}()
++
++var reNamedFile = regexp.MustCompile(`(?:^|[\s<'"=])(/(?:proc|etc|bin|usr/bin)/[\w./-]+)`)
++
++// the ls of Ubuntu 22.04: scripts compare its size as ls, wc and stat give it
++const binLsSize, binLsTime = 138208, 1644246523
++
++// loadFiles brings the table's text of the files a command names among the
++// tracked ones for as long as it runs, so every command reads the same bytes. A
++// file the session has changed stays, and is not loaded again.
++func (fs *fakeFS) loadFiles(cmdline string, answer func(string) (string, string)) (unload func()) {
++	loaded := map[string]fakeEnt{}
++	unload = func() {
++		for p, was := range loaded {
++			if e := fs.ents[p]; e != nil && *e == was {
++				delete(fs.ents, p)
++			}
++		}
++	}
++	if fs.nas {
++		return
++	}
++	verb, _, _ := strings.Cut(strings.TrimSpace(cmdline), " ")
++	for _, m := range reNamedFile.FindAllStringSubmatch(cmdline, 6) {
++		p := m[1]
++		if fs.ents[p] != nil {
++			continue
++		}
++		switch {
++		case p == "/bin/ls" || p == "/usr/bin/ls":
++			switch verb {
++			case "ls", "stat", "wc", "file", "test", "[", "md5sum", "sha1sum", "sha256sum":
++				loaded[p] = fakeEnt{bin: true, exec: true, size: binLsSize, mt: binLsTime}
++			}
++		case tabledFiles[p]:
++			from := p
++			if p == "/etc/shadow" { // the table has none: it follows from the accounts
++				from = "/etc/passwd"
++			}
++			out, _ := answer("cat " + from)
++			if from != p {
++				out = shadowOf(out)
++			}
++			if strings.TrimSpace(out) == "" {
++				continue
++			}
++			e := fakeEnt{data: strings.TrimRight(out, "\n") + "\n", mt: fs.boot()}
++			if strings.HasPrefix(p, "/proc/") {
++				e.mode = "-r--r--r--"
++			} else {
++				e.size, e.mt = int64(len(e.data)), fs.boot()-86400*9
++			}
++			if p == "/etc/shadow" {
++				e.mode, e.own = "-rw-r-----", "root shadow"
++			}
++			loaded[p] = e
++		}
++		if e, ok := loaded[p]; ok {
++			fs.ents[p] = &e
++		}
++	}
++	return
++}
++
++// shadowOf writes the /etc/shadow of an /etc/passwd. The hashes belong to no
++// password: they are the account's name put through SHA-512.
++func shadowOf(passwd string) string {
++	const set = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
++	var b strings.Builder
++	for _, l := range strings.Split(passwd, "\n") {
++		f := strings.Split(strings.TrimSpace(l), ":")
++		if len(f) != 7 {
++			continue
++		}
++		hash := "*"
++		if f[0] != "sync" && strings.HasSuffix(f[6], "sh") {
++			sum := sha512.Sum512([]byte("shadow " + f[0]))
++			more := sha512.Sum512(sum[:])
++			var h []byte
++			for _, c := range append(sum[:], more[:]...)[:65] {
++				h = append(h, set[c&63])
++			}
++			hash = "$y$j9T$" + string(h[:22]) + "$" + string(h[22:])
++		}
++		b.WriteString(f[0] + ":" + hash + ":19683:0:99999:7:::\n")
++	}
++	return b.String()
++}
++
++// stripIn takes `< file` out of a command; file is "" when there is none.
++func stripIn(cmdline string) (cmd, file string) {
++	var q byte
++	for i := 0; i < len(cmdline); i++ {
++		c := cmdline[i]
++		switch {
++		case q != 0:
++			if c == q {
++				q = 0
++			}
++		case c == '\'' || c == '"' || c == '`':
++			q = c
++		case c == '\\':
++			i++
++		case c == '<':
++			rest := strings.TrimLeft(cmdline[i+1:], " \t")
++			if rest == "" || strings.ContainsAny(rest[:1], "<(&>") || i > 0 && strings.IndexByte(" \t0", cmdline[i-1]) < 0 && !strings.ContainsAny(cmdline[i-1:i], "abcdefghijklmnopqrstuvwxyz") {
++				return cmdline, ""
++			}
++			end := strings.IndexAny(rest, " \t")
++			if end < 0 {
++				end = len(rest)
++			}
++			return strings.TrimSpace(cmdline[:i] + rest[end:]), rest[:end]
++		}
++	}
++	return cmdline, ""
++}
++
++// readsStdin runs `filter < file` on a tracked file; false when it is not one.
++func (fs *fakeFS) readsStdin(cmdline string, answer func(string) (string, string)) (string, bool, bool) {
++	cmd, file := stripIn(cmdline)
++	if file == "" {
++		return "", false, false
++	}
++	tk, name := tokensVars(cmd, fs.vars), tokensVars(file, fs.vars)
++	if len(tk) == 0 || len(name) != 1 {
++		return "", false, false
++	}
++	switch tk[0] {
++	case "wc", "cat", "head", "tail", "grep", "egrep", "fgrep", "cut", "awk", "sed", "tr", "sort", "uniq":
++	default:
++		return "", false, false
++	}
++	p := fs.resolve(name[0])
++	e := fs.ents[p]
++	switch {
++	case e == nil && fs.fsZone(p):
++		return "-bash: " + name[0] + ": No such file or directory\n", false, true
++	case e == nil || e.dir || fs.denied(p, false):
++		return "", false, false
++	}
++	if tk[0] == "wc" {
++		if fl, ok := wcFlags(tk[1:]); ok {
++			return fl.rows([]wcRow{fs.wcRow(p, "")}), true, true
++		}
++		return "", false, false
++	}
++	if e.bin && e.data == "" {
++		return "", false, false
++	}
++	out, code, ok := fs.runFilter(tk, e.data, answer)
++	return out, code == 0, ok
++}
++
++// ---------------- wc ----------------
++
++type wcSet struct{ l, w, m, c bool }
++
++type wcRow struct {
++	l, w, m, c, stat int64
++	name             string
++}
++
++func wcFlags(args []string) (wcSet, bool) {
++	var s wcSet
++	for _, a := range args {
++		switch a {
++		case "--lines":
++			a = "-l"
++		case "--words":
++			a = "-w"
++		case "--chars":
++			a = "-m"
++		case "--bytes":
++			a = "-c"
++		}
++		if len(a) < 2 || a[0] != '-' {
++			return s, false
++		}
++		for _, ch := range a[1:] {
++			switch ch {
++			case 'l':
++				s.l = true
++			case 'w':
++				s.w = true
++			case 'm':
++				s.m = true
++			case 'c':
++				s.c = true
++			default:
++				return s, false
++			}
++		}
++	}
++	if s == (wcSet{}) {
++		s = wcSet{l: true, w: true, c: true}
++	}
++	return s, true
++}
++
++// wcRow counts one tracked file. A blob has only its size; its text is made up.
++func (fs *fakeFS) wcRow(p, name string) wcRow {
++	e := fs.ents[p]
++	text := e.data
++	if text == "" && e.bin {
++		text, _ = fs.catOne(p)
++	}
++	r := wcRow{l: int64(strings.Count(text, "\n")), w: int64(len(strings.Fields(text))), m: int64(utf8.RuneCountInString(text)), c: int64(len(e.data)), stat: e.size, name: name}
++	if e.size > r.c {
++		r.c = e.size
++	}
++	if e.bin {
++		r.m = r.c
++	}
++	return r
++}
++
++// rows prints like GNU wc: columns as wide as the total size on disk, one
++// number alone without padding.
++func (s wcSet) rows(rs []wcRow) string {
++	total := wcRow{name: "total"}
++	for _, r := range rs {
++		total.l, total.w, total.m, total.c, total.stat = total.l+r.l, total.w+r.w, total.m+r.m, total.c+r.c, total.stat+r.stat
++	}
++	if len(rs) > 1 {
++		rs = append(rs, total)
++	}
++	width := len(strconv.FormatInt(total.stat, 10))
++	var b strings.Builder
++	for _, r := range rs {
++		var v []int64
++		for _, x := range []struct {
++			on bool
++			n  int64
++		}{{s.l, r.l}, {s.w, r.w}, {s.m, r.m}, {s.c, r.c}} {
++			if x.on {
++				v = append(v, x.n)
++			}
++		}
++		if len(rs) == 1 && len(v) == 1 {
++			width = 1
++		}
++		for i, n := range v {
++			if i > 0 {
++				b.WriteByte(' ')
++			}
++			fmt.Fprintf(&b, "%*d", width, n)
++		}
++		if r.name != "" {
++			b.WriteString(" " + r.name)
++		}
++		b.WriteByte('\n')
++	}
++	return b.String()
++}
++
++// ---------------- stat -c ----------------
++
++// statFormat reads the options of stat. ok is false for the forms the
++// answer table and the AI keep (-f, -t).
++func statFormat(args []string) (format string, printf bool, files []string, ok bool) {
++	for i := 0; i < len(args); i++ {
++		a := args[i]
++		switch {
++		case a == "-c" || a == "--format" || a == "--printf":
++			if i+1 == len(args) {
++				return "", false, nil, false
++			}
++			i++
++			format, printf = args[i], a == "--printf"
++		case strings.HasPrefix(a, "--format="):
++			format, printf = a[len("--format="):], false
++		case strings.HasPrefix(a, "--printf="):
++			format, printf = a[len("--printf="):], true
++		case strings.HasPrefix(a, "-c"):
++			format, printf = a[2:], false
++		case a == "-L" || a == "--dereference":
++		case len(a) > 1 && a[0] == '-':
++			return "", false, nil, false
++		default:
++			files = append(files, a)
++		}
++	}
++	return format, printf, files, true
++}
++
++func (fs *fakeFS) statFill(format, name, p string, e *fakeEnt, perm, kind string) string {
++	uid, user, gid, group := fs.ownedBy(p)
++	at := time.Unix(e.mt, 0)
++	var b strings.Builder
++	for i := 0; i < len(format); i++ {
++		if format[i] != '%' || i+1 == len(format) {
++			b.WriteByte(format[i])
++			continue
++		}
++		i++
++		switch format[i] {
++		case 'n':
++			b.WriteString(name)
++		case 'N':
++			b.WriteString("'" + name + "'")
++		case 's':
++			fmt.Fprint(&b, e.size)
++		case 'a':
++			b.WriteString(strings.TrimPrefix(octal(perm), "0"))
++		case 'A':
++			b.WriteString(perm)
++		case 'u':
++			fmt.Fprint(&b, uid)
++		case 'U':
++			b.WriteString(user)
++		case 'g':
++			fmt.Fprint(&b, gid)
++		case 'G':
++			b.WriteString(group)
++		case 'F':
++			b.WriteString(kind)
++		case 'x', 'y', 'z':
++			b.WriteString(at.Format("2006-01-02 15:04:05.000000000 -0700"))
++		case 'X', 'Y', 'Z':
++			fmt.Fprint(&b, e.mt)
++		case 'w':
++			b.WriteByte('-')
++		case 'W':
++			b.WriteByte('0')
++		case 'h':
++			b.WriteByte('1')
++		case 'i':
++			fmt.Fprint(&b, inodeOf(p))
++		case 'b':
++			fmt.Fprint(&b, e.size/512+8)
++		case 'B':
++			b.WriteString("512")
++		case 'o':
++			b.WriteString("4096")
++		case 'm':
++			b.WriteByte('/')
++		case '%':
++			b.WriteByte('%')
++		default:
++			b.WriteByte('?')
++		}
++	}
++	return b.String()
++}
++
++func inodeOf(p string) uint32 { return 2000000 + fnv32(p)%8000000 }
+diff --git a/internal/protocols/strategies/SSH/fakefs_checks_test.go b/internal/protocols/strategies/SSH/fakefs_checks_test.go
+new file mode 100644
+index 0000000..9470a53
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_checks_test.go
+@@ -0,0 +1,170 @@
++// ATLAS//ICE addition (2026-12-24), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"fmt"
++	"regexp"
++	"strings"
++	"testing"
++)
++
++const testMeminfo = "MemTotal:       264241152 kB\nMemFree:        201331712 kB\nSwapTotal:       8388608 kB"
++
++// tabled answers like the recon table: `cat` of its own files, nothing else.
++func tabled(q *[]string) func(string) (string, string) {
++	return func(s string) (string, string) {
++		switch s {
++		case "cat /proc/meminfo":
++			return testMeminfo, "configured_regex"
++		case "cat /proc/version":
++			return "Linux version 5.15.0-91-generic", "configured_regex"
++		case "cat /etc/passwd":
++			return "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin", "configured_regex"
++		case "cat /etc/hosts":
++			return "127.0.0.1 localhost", "configured_regex"
++		}
++		*q = append(*q, s)
++		return "", "LLMHoneypot"
++	}
++}
++
++func checksFS() *fakeFS {
++	fs := newFakeFS("root", "198.51.100.7")
++	fs.ents["/etc/passwd"] = &fakeEnt{data: "root:x:0:0::/root:/bin/bash\nadmin:x:1000:1000::/home/admin:/bin/bash\n", size: 69, mt: 1700000000}
++	return fs
++}
++
++// A script seen from 17 addresses in December 2026 compares about twenty
++// answers in one go. These are the ones that gave the box away, and the same
++// questions asked in other ways.
++func TestChecksReadTheSameFile(t *testing.T) {
++	mem := len(testMeminfo) + 1
++	for cmd, want := range map[string]string{
++		"wc -c < /proc/meminfo":                       fmt.Sprint(mem),
++		"wc -c </proc/meminfo":                        fmt.Sprint(mem),
++		"wc -c /proc/meminfo":                         fmt.Sprint(mem, " /proc/meminfo"),
++		"wc -l < /proc/meminfo":                       "3",
++		"cat /proc/meminfo | wc -c":                   fmt.Sprint(mem),
++		"cat /proc/meminfo":                           testMeminfo,
++		"cat < /proc/meminfo":                         testMeminfo,
++		"head -1 /proc/meminfo":                       "MemTotal:       264241152 kB",
++		"head -n 1 < /proc/meminfo":                   "MemTotal:       264241152 kB",
++		"tail -1 /proc/meminfo":                       "SwapTotal:       8388608 kB",
++		"grep MemFree /proc/meminfo":                  "MemFree:        201331712 kB",
++		"grep MemFree < /proc/meminfo":                "MemFree:        201331712 kB",
++		"awk '/MemTotal/{print $2}' /proc/meminfo":    "264241152",
++		"[ -r /proc/version ] && echo y":              "y",
++		"test -f /proc/meminfo; echo $?":              "0",
++		"stat -c %s /proc/meminfo":                    "0",
++		"stat -c '%a %U' /proc/meminfo":               "444 root",
++		"wc -c < /bin/ls":                             "138208",
++		"wc -c /bin/ls":                               "138208 /bin/ls",
++		"wc -l /etc/passwd":                           "2 /etc/passwd",
++		"wc -l < /etc/passwd":                         "2",
++		"wc /etc/passwd":                              " 2  2 69 /etc/passwd",
++		"wc -l /etc/passwd /proc/meminfo":             " 2 /etc/passwd\n 3 /proc/meminfo\n 5 total",
++		"stat -c %s /bin/ls":                          "138208",
++		"stat -c%s /bin/ls":                           "138208",
++		"stat --format=%s /bin/ls":                    "138208",
++		"stat --format '%n %s %a %A %U:%G' /bin/ls":   "/bin/ls 138208 755 -rwxr-xr-x root:root",
++		"stat -c '%F|%Y|%%' /etc/passwd":              "regular file|1700000000|%",
++		"stat -L -c %F /tmp":                          "directory",
++		"stat --printf='%s\\n' /bin/ls":               "138208",
++		"stat -c %s /bin/ls /tmp/none":                "138208\nstat: cannot statx '/tmp/none': No such file or directory",
++		"stat -c %s /tmp/none 2>/dev/null || echo no": "no",
++		"wc -c < /tmp/none":                           "-bash: /tmp/none: No such file or directory",
++	} {
++		var q []string
++		out, _ := checksFS().exec(cmd, tabled(&q))
++		if got := strings.TrimRight(out, "\n"); got != want || len(q) != 0 {
++			t.Errorf("%s\n got %q\nwant %q\nasked %q", cmd, got, want, q)
++		}
++	}
++}
++
++// The script itself, line by line in one go.
++func TestChecksBattery(t *testing.T) {
++	var in, want strings.Builder
++	for i, c := range [][2]string{
++		{"cat /proc/meminfo", testMeminfo + "\n"}, {"ls -l /bin/ls | wc -l", "1\n"},
++		{"wc -c < /proc/meminfo", fmt.Sprintln(len(testMeminfo) + 1)}, {"stat -c %s /bin/ls", "138208\n"},
++		{"grep -c '^processor' /proc/cpuinfo", "64\n"},
++	} {
++		fmt.Fprintf(&in, "echo __SSHB_%d__\n%s\nec=$?\necho\necho __SSHE_%d_${ec}__\n", i, c[0], i)
++		fmt.Fprintf(&want, "__SSHB_%d__\n%s\n__SSHE_%d_0__\n", i, c[1], i)
++	}
++	var q []string
++	out, _ := checksFS().exec(in.String(), tabled(&q))
++	if out != want.String() || len(q) != 0 {
++		t.Fatalf("got %q\nwant %q\nasked %q", out, want.String(), q)
++	}
++}
++
++// What the box does not track still goes to the table and the AI, and the
++// answers of the table are not kept: the load average moves.
++func TestChecksLeaveTheRest(t *testing.T) {
++	for _, cmd := range []string{"stat -f /", "wc -c /nowhere/x", "cat /proc/zoneinfo"} {
++		var q []string
++		checksFS().exec(cmd, tabled(&q))
++		if len(q) != 1 || q[0] != cmd {
++			t.Errorf("%s: asked %q", cmd, q)
++		}
++	}
++	fs, n := checksFS(), 0
++	load := func(s string) (string, string) { n++; return fmt.Sprint("0.", n), "configured_regex" }
++	fs.exec("cat /proc/loadavg", load)
++	if out, _ := fs.exec("cat /proc/loadavg", load); strings.TrimSpace(out) != "0.2" {
++		t.Errorf("a stale load average: %q", out)
++	}
++	names, _ := fs.exec("ls /proc", load)
++	if strings.Count(names, "loadavg") != 1 {
++		t.Errorf("ls /proc shows it %d times", strings.Count(names, "loadavg"))
++	}
++}
++
++// Files of the table can be changed, and naming them moves nothing else.
++func TestChecksKeepTheRestAsItWas(t *testing.T) {
++	var q []string
++	fs := checksFS()
++	run := func(c string) string { out, _ := fs.exec(c, tabled(&q)); return strings.TrimSpace(out) }
++	if out := run("wc -l < /etc/hosts; echo '0.0.0.0 pool.example.com' >> /etc/hosts; wc -l /etc/hosts; cat /etc/hosts"); out != "1\n2 /etc/hosts\n127.0.0.1 localhost\n0.0.0.0 pool.example.com" {
++		t.Errorf("hosts: %q", out)
++	}
++	if out := run("ls -l /bin/ls"); !strings.Contains(out, "root root") || !strings.Contains(out, "root 138208 Feb  7  2022 /bin/ls") {
++		t.Errorf("ls -l: %q", out)
++	}
++	if len(q) != 0 {
++		t.Errorf("asked %q", q)
++	}
++	if run("/bin/ls /tmp"); len(fs.procs) != 0 {
++		t.Error("/bin/ls was started like a program they brought")
++	}
++	q, fs = nil, checksFS()
++	run("wc -c /etc/hosts /bin/ls")
++	run("ls /bin")
++	run("ls /etc")
++	if len(q) != 2 {
++		t.Errorf("ls of a folder we do not track: asked %q", q)
++	}
++}
++
++// One bot asks for both files at once, 64 times in a day: neither was there.
++func TestChecksShadowFollowsPasswd(t *testing.T) {
++	var q []string
++	fs := newFakeFS("root", "198.51.100.7")
++	run := func(c string) string { out, _ := fs.exec(c, tabled(&q)); return out }
++	out := run("cat /etc/shadow /etc/passwd")
++	l := strings.Split(strings.TrimSpace(out), "\n")
++	if len(l) != 4 || !regexp.MustCompile(`^root:\$y\$j9T\$[./\w]{22}\$[./\w]{43}:19683:0:99999:7:::$`).MatchString(l[0]) || l[1] != "daemon:*:19683:0:99999:7:::" || !strings.HasPrefix(l[2], "root:x:0:0") {
++		t.Errorf("got %q", out)
++	}
++	if run("cat /etc/shadow") != run("head -5 /etc/shadow") {
++		t.Error("the hash changes")
++	}
++	if out := run("ls -l /etc/shadow"); !strings.HasPrefix(out, "-rw-r----- 1 root shadow ") {
++		t.Errorf("ls: %q", out)
++	}
++	if len(q) != 0 {
++		t.Errorf("asked %q", q)
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/fakefs_ls.go b/internal/protocols/strategies/SSH/fakefs_ls.go
+index d332318..2177d40 100644
+--- a/internal/protocols/strategies/SSH/fakefs_ls.go
++++ b/internal/protocols/strategies/SSH/fakefs_ls.go
+@@ -157,8 +157,8 @@ func lsSize(e *fakeEnt) string {
+ 	return fmt.Sprint(e.size)
+ }
+ 
+-func (fs *fakeFS) lsLine(shown, p string, e *fakeEnt) string {
+-	return fmt.Sprintf("%s 1 %s %8s %s %s\n", permOf(path.Base(p), e), fs.owner(p), lsSize(e), lsTime(e.mt), shown)
++func (fs *fakeFS) lsLine(shown, p string, e *fakeEnt, width int) string {
++	return fmt.Sprintf("%s 1 %s %*s %s %s\n", permOf(path.Base(p), e), fs.owner(p), width, lsSize(e), lsTime(e.mt), shown)
+ }
+ 
+ func (fs *fakeFS) lsCmd(args []string, answer func(string) (string, string)) (string, bool, string, bool) {
+@@ -256,9 +256,13 @@ func (fs *fakeFS) lsCmd(args []string, answer func(string) (string, string)) (st
+ 	sort.SliceStable(files, func(i, j int) bool { return files[i].name < files[j].name })
+ 	sort.SliceStable(dirs, func(i, j int) bool { return dirs[i].name < dirs[j].name })
+ 	var names []string
++	width := 0 // the size column is as wide as its longest number
++	for _, f := range files {
++		width = max(width, len(lsSize(f.e)))
++	}
+ 	for _, f := range files {
+ 		if long {
+-			b.WriteString(fs.lsLine(f.name, f.p, f.e))
++			b.WriteString(fs.lsLine(f.name, f.p, f.e, width))
+ 		} else {
+ 			names = append(names, f.name)
+ 		}
+@@ -337,7 +341,7 @@ func (fs *fakeFS) lsDir(b *strings.Builder, p string, e *fakeEnt, long, all bool
+ 		fmt.Fprintf(b, "drwxr-xr-x 21 %s %8d %s ..\n", fs.owner(path.Dir(p)), 4096, lsTime(e.mt))
+ 	}
+ 	for _, k := range kids {
+-		b.WriteString(fs.lsLine(k.name, strings.TrimSuffix(p, "/")+"/"+k.name, k.e))
++		b.WriteString(fs.lsLine(k.name, strings.TrimSuffix(p, "/")+"/"+k.name, k.e, 8))
+ 	}
+ }
+ 
+diff --git a/internal/protocols/strategies/SSH/nas.go b/internal/protocols/strategies/SSH/nas.go
+index 7434c08..2858b71 100644
+--- a/internal/protocols/strategies/SSH/nas.go
++++ b/internal/protocols/strategies/SSH/nas.go
+@@ -434,7 +434,7 @@ func (fs *fakeFS) denied(p string, write bool) bool {
+ }
+ 
+ // officeIDs are the first machine's ids, as its /etc/passwd and /etc/group say.
+-var officeIDs = map[string]int{"root": 0, "admin": 1000, "accounting": 1001, "dialout": 20}
++var officeIDs = map[string]int{"root": 0, "admin": 1000, "accounting": 1001, "dialout": 20, "shadow": 42}
+ 
+ func (fs *fakeFS) ownedBy(p string) (uid int, user string, gid int, group string) {
+ 	under := func(d string) bool { return p == d || strings.HasPrefix(p, d+"/") }

@@ -135,6 +135,7 @@ canvas.chart{display:block;width:100%;height:var(--h,240px)}
     <div class="status"><i class="dot"></i><span id="stat">Connecting to node…</span></div>
     <a class="navlink" id="mdeck" href="machine.html" hidden>Machine deck</a>
     <a class="navlink" id="pdeck" href="perimeter.html" hidden>Perimeter deck</a>
+    <a class="navlink" id="cdeck" href="cover.html" hidden>Cover deck</a>
     <a class="navlink" id="labLink" href="lab" hidden>Lab</a>
     <a class="navlink" id="back" href="index.html">Main deck</a>
   </div>
@@ -629,7 +630,7 @@ const demo=()=>{
       {id:'d4',name:'Brine Wraith',size:4,countries:2,traits:[{kind:'marker',n:4,label:'same script marker'},{kind:'host',n:3,label:'same dropper host'}]}]};
   S.stages=[ev.filter(e=>e[3]===1).length,ev.filter(e=>e[3]===2).length,ev.filter(e=>e[3]===3).length];
 };
-$('mdeck').hidden=$('pdeck').hidden=$('labLink').hidden=PUBLIC||location.pathname.includes('/public/'); // the state of the server is private
+$('mdeck').hidden=$('pdeck').hidden=$('cdeck').hidden=$('labLink').hidden=PUBLIC||location.pathname.includes('/public/'); // the state of the server is private
 $('back').href=PUBLIC?'index.html#public':'index.html';
 start();
 </script>

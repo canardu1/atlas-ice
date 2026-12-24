@@ -126,6 +126,7 @@ canvas.chart{display:block;width:100%;height:var(--h,240px)}
     <div class="status"><i class="dot" id="dot"></i><span id="stat">Connecting to node…</span></div>
     <a class="navlink" href="charts.html">Signal deck</a>
     <a class="navlink" id="mdeck" href="machine.html" hidden>Machine deck</a>
+    <a class="navlink" id="cdeck" href="cover.html" hidden>Cover deck</a>
     <a class="navlink" id="labLink" href="lab" hidden>Lab</a>
     <a class="navlink" href="index.html">Main deck</a>
   </div>
@@ -443,7 +444,7 @@ const poll=async()=>{
     const r=await fetch('api/perimeter',{cache:'no-store'});
     if(r.status===404&&!S)throw 'demo';
     if(!r.ok)throw 'down';
-    const s=await r.json();LAST=Date.now();link(s.state==='ok',s.state==='ok'?'LIVE · every minute':s.state==='stale'?'Collector silent':'No readings');$('labLink').hidden=$('mdeck').hidden=false;got(s);
+    const s=await r.json();LAST=Date.now();link(s.state==='ok',s.state==='ok'?'LIVE · every minute':s.state==='stale'?'Collector silent':'No readings');$('labLink').hidden=$('mdeck').hidden=$('cdeck').hidden=false;got(s);
   }catch(e){
     // a monitor must never show made-up or old numbers as if they were live
     if(e==='demo'||location.protocol==='file:'){DEMO=true;link(true,'Demo mode · no node connected');$('note').textContent='Simulated data generated in the page: install ATLAS//ICE on your server to see the real perimeter.';$('credit').hidden=false;got(demo())}
