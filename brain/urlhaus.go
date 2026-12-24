@@ -56,7 +56,11 @@ type urlNote struct {
 	Nudge  string            `json:"nudge,omitempty"`  // the last of those mails
 	Skip   string            `json:"skip,omitempty"`   // set aside: not malware
 	Opened string            `json:"opened,omitempty"` // its encoding was opened in the lab
-	Paid   string            `json:"paid,omitempty"`   // its XP was given
+	Prize  []downPart        `json:"prize,omitempty"`  // its bounty, as it was on the day of the report
+	Paid   string            `json:"paid,omitempty"`   // when the bounty was given
+	Watch  string            `json:"watch,omitempty"`  // the operator saw it go dark
+	Decide string            `json:"decide,omitempty"` // when the operator first reported it or set it aside
+	Points int               `json:"points,omitempty"` // and what that paid
 	Host   *urlHost          `json:"host,omitempty"`   // who hosts it
 
 	layers []downLayer // what downLayers found in Cmd

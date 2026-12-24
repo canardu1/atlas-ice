@@ -398,6 +398,18 @@ Only a crack changes the line at the top. The rules are fixed (`brain/cover.go`)
 3. **Takedowns.** What you reported, from the day it was found to the day URLhaus saw it offline. With five reports or more it becomes a chart. After a week still online, it suggests a reminder.
 4. **Known attacks.** The attacks you named in earlier versions, still counted when they come back.
 
+**Bounties.** Every address has one, and it adds up in the open:
+
+| What | XP |
+|------|----|
+| It was caught in your traps | 50 |
+| Each further attacker who used it | 5, up to 50 |
+| The script runs the file | 20 |
+| The address was hidden under encoding | 20 |
+| URLhaus did not know it | 30 |
+
+The bounty is locked in when you report the address, or when you write to the provider of one that was already listed. It is paid once, and only when URLhaus sees the address offline after having seen it work since your report. Then the server on the page goes dark, floor by floor: **Flatline**. If it happened while you were away, the lab shows it when you come back. Making up your mind pays 5 XP whether you report an address or set it aside, once for each address: sending more is never worth more.
+
 **Sending.** Right before every report the brain asks URLhaus again. If somebody listed the address in the meantime no duplicate goes out, and if URLhaus does not answer nothing is sent. Only addresses an attacker used in the last 48 hours can go: URLhaus takes only what still works, and may close the account of who keeps sending the rest. The same rules hold for the dossier. Mails to providers and owners are only written for you: you read them and send them yourself.
 
 **Automatic check** is off until you turn it on. Then the brain asks URLhaus by itself about new addresses, and once a day about the ones you reported, 30 questions a day at most. It never sends a report.
@@ -419,7 +431,8 @@ Defending a server is more fun as a game. Every bot that falls into a trap earns
 | An IP gets banned | 25 |
 | An attack from a country never seen before | 40 |
 | First activity of the day | 5 per streak day, up to 50 |
-| An address you reported goes offline | 60 |
+| You report an address in the lab, or set it aside | 5, for the first 10 a day |
+| An address you reported goes offline | its bounty, 50 to 170 |
 | An achievement | 150 |
 | A weekly challenge | 200 to 400 |
 
