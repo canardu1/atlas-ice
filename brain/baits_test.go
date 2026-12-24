@@ -14,6 +14,12 @@ func TestBaitsInShellCommands(t *testing.T) {
 		{"cat ~/.bitcoin/wallet.dat", []string{"wallet"}, true},
 		{"bitcoin-cli getwalletinfo", []string{"wallet"}, false},
 		{"ls -la ~/.bitcoin", []string{"wallet"}, false},
+		{"ls -la ~/.local/share/TelegramDesktop/tdata /dev/ttyGSM* /var/spool/sms/*", []string{"sessions"}, false},
+		{"locate D877F783D5D3EF8Cs", []string{"sessions"}, false},
+		{"ps aux | grep smsd; ls /var/spool/sms", []string{"sessions"}, false}, // the grep reads something else
+		{"cat /var/spool/sms/incoming/GSM1.a8Kd2f", []string{"sessions"}, true},
+		{"cd /home/accounting && tar czf - .local/share/TelegramDesktop | base64", []string{"sessions"}, true},
+		{"scp -f /home/accounting/.local/share/TelegramDesktop/tdata/key_datas", []string{"sessions"}, true},
 		{"cat /root/.aws/credentials", []string{"cloudkeys"}, true},
 		{"grep -r sk-proj- /root", []string{"aikeyfiles"}, true},
 		{"cat ~/.git-credentials", []string{"gittokens"}, true},

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the fake shell's extra files (ATLAS_FAKEFS_SEED): AI keys where key
-thieves look first, and the bitcoin wallet a thief hunts for (Electrum file,
-seed backup, password note). The keys come from the environment (the installer passes
+thieves look first, the bitcoin wallet a thief hunts for (Electrum file,
+seed backup, password note), and a Telegram Desktop profile. The keys come from the environment (the installer passes
 the secrets file's values), never from arguments, so they stay out of ps.
 
 usage: fakefs_seed.py OUT.json
@@ -16,6 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import btc_walletdat  # noqa: E402
+import telegram_tdata  # noqa: E402
 
 DAY = 86400
 
@@ -137,6 +138,22 @@ def wallet_files():
     return files
 
 
+TDATA = "/home/accounting/.local/share/TelegramDesktop/tdata"
+
+
+def telegram_files():
+    # this install's own values make the noise: same on upgrade, unique elsewhere
+    own = [os.environ.get(n, "").strip() for n in ("BTC_SEED_WORDS", "BTC_WALLET_PASS", "BAIT_AI_KEY")]
+    secret = "|".join(own if any(own) else [socket.gethostname()]).encode()
+    ages = {"key_datas": 173 * DAY, "usertag": 173 * DAY, "settingss": 12 * DAY + 7300}
+    return {f"{TDATA}/{n}": (raw, ages.get(n, 12 * DAY + 7200 - len(n) * 11)) for n, raw in telegram_tdata.files(secret).items()}
+
+
+def telegram_dirs():
+    up = ["/home/accounting/.local", "/home/accounting/.local/share", os.path.dirname(TDATA), TDATA]
+    return up + [f"{TDATA}/{d}" for d in telegram_tdata.DIRS]
+
+
 def entry(d, age):
     if isinstance(d, bytes):  # binary: base64 in the seed, real bytes in the shell
         return {"b64": base64.b64encode(d).decode(), "bin": True, "size": len(d), "age": age}
@@ -155,9 +172,10 @@ def seed():
     files["/root/.aws/credentials"] = (creds, 212 * DAY)
     files["/root/.aws/config"] = (conf, 212 * DAY)
     files.update(wallet_files())
+    files.update(telegram_files())
     return {
         "dirs": ["/srv/app", "/root/.config", "/root/.config/litellm", "/root/.aws", "/root/.electrum", "/root/.electrum/wallets",
-                 "/root/Documents"],
+                 "/root/Documents"] + telegram_dirs(),
         "files": {p: entry(d, age) for p, (d, age) in files.items()},
     }
 

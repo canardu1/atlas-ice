@@ -10,6 +10,9 @@ import (
 // disappear inside "AI shell" or "Bait files". Plain rules on what the attacker
 // typed or asked for, like the intents.
 
+// reSessions: a logged-in Telegram Desktop profile, and a modem's text messages.
+var reSessions = regexp.MustCompile(`(?i)TelegramDesktop|\btdata\b|\bkey_datas\b|D877F783D5D3EF8C|/var/spool/sms\b|\bsmsd\.(log|conf)|/dev/ttyGSM`)
+
 type baitDef struct {
 	id, label string
 	re        *regexp.Regexp
@@ -18,6 +21,7 @@ type baitDef struct {
 // In tile order. One command can touch more than one kind.
 var baitDefs = []baitDef{
 	{"wallet", "the Bitcoin wallet", regexp.MustCompile(`(?i)\.bitcoin\b|wallet\.dat|wallet_password|bitcoin-cli|\belectrum\b|seed[_ ]?words`)},
+	{"sessions", "the Telegram session and the SMS codes", reSessions},
 	{"cloudkeys", "the cloud keys", regexp.MustCompile(`(?i)\.aws/|\baws\s+(s3|sts|iam|ec2|configure|secretsmanager)\b|AWS_(SECRET|ACCESS)_|AKIA[0-9A-Z]{12}`)},
 	{"aikeyfiles", "the AI keys", regexp.MustCompile(`(?i)sk-ant-|sk-or-v1|sk-proj-|\bgsk_|\bxai-|AIza|OPENAI_API_KEY|ANTHROPIC_API_KEY|DEEPSEEK_API_KEY|GEMINI_API_KEY|HF_TOKEN|\.ollama\b|ai_keys|api_keys`)},
 	{"gittokens", "the Git tokens", regexp.MustCompile(`(?i)\.git-credentials|\.git/config|\bghp_|github_pat_|GITHUB_TOKEN|\.huggingface|\.config/gh/|HF_TOKEN`)},
@@ -41,10 +45,31 @@ func baitsIn(cmd string) []baitHit {
 	big := reBaitRead.MatchString(cmd)
 	for _, d := range baitDefs {
 		if d.re.MatchString(cmd) {
+			big := big
+			if d.id == "sessions" {
+				big = takesSessions(cmd)
+			}
 			out = append(out, baitHit{d.id, big, d.label})
 		}
 	}
 	return out
+}
+
+// takesSessions: one command of the line both reads and names the files. The
+// line `ls tdata; cat /proc/cpuinfo` only looks. After a cd into the folder the
+// names are short, so the folder counts for the commands that follow.
+func takesSessions(line string) bool {
+	in := false
+	for _, c := range reCmdSep.Split(line, -1) {
+		here := reSessions.MatchString(c)
+		if (here || in) && reBaitRead.MatchString(c) {
+			return true
+		}
+		if f := strings.Fields(c); len(f) > 0 && f[0] == "cd" {
+			in = here
+		}
+	}
+	return false
 }
 
 // webBaitTile picks the tile for a file taken from the fake web site
@@ -64,6 +89,9 @@ func (b *brain) shellBaits(ip, cmd string) {
 	for _, h := range baitsIn(cmd) {
 		b.decoy(h.id, h.big, 0, ip, h.what+": "+cmd)
 		if h.big {
+			if h.id == "sessions" {
+				b.profile(ip).Tags["sessions"] = true
+			}
 			b.event(2, ip, "went for "+h.what+" in the shell")
 		}
 	}

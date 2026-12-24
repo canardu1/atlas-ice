@@ -1,0 +1,2050 @@
+ATLAS//ICE: an SMS gateway, a real ls, tar and scp, and stricter re-entry
+
+One bot looks for logged-in Telegram accounts and for machines that receive
+text messages, with a single `ls -la` over a dozen paths. It got no answer.
+
+- fakefs_sms.go: a GSM modem, smsd, its log and its spool. The messages are
+  drawn from the install's own key and each day's date, so they stay fresh and
+  stay the same. Invented services, numbers from the ranges kept for fiction.
+- fakefs_ls.go: `ls` as coreutils does it: errors first, then files, then
+  folders; globs level by level; missing files are reported, not skipped.
+- fakefs_copy.go: `tar` makes a real archive and `scp -f` sends real files, so
+  a stolen file is the same byte for byte.
+- The seed can carry owners, modes and devices, and is read once per change
+  instead of once per visitor.
+- After a login that worked, an address gets back in only with the passwords
+  that worked for it: any password used to do.
+- `x | head -2; y` lost the newline between the two.
+
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index 0b0f0ea..d719e39 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -60,6 +60,12 @@ type fakeEnt struct {
+ 	data  string // text content when we have one
+ 	mt    int64  // unix mtime
+ 	attrs uint8  // chattr bits: attrI immutable, attrA append-only (attrE implied)
++
++	// set for the few files whose defaults would look wrong (a modem's device
++	// node, another user's private file); empty otherwise
++	mode string // as ls shows it: crw-rw----
++	own  string // "user group"
++	dev  string // major, minor of a device node: "188, 0"
+ }
+ 
+ type fakeProc struct {
+@@ -112,6 +118,7 @@ type fakeFS struct {
+ 	loops   int       // while loops running, one inside the other (loops.go)
+ 	loopEnd time.Time // when the outermost one is stopped
+ 	forLoop int       // for loops running
++	lsAsked []string  // what the ls just run leaves to the answer table (fakefs_ls.go)
+ 	brk     byte      // 'b' or 'c': a break or continue on its way to its loop
+ }
+ 
+@@ -171,6 +178,9 @@ type seedF struct {
+ 	Data string `json:"data"`
+ 	B64  string `json:"b64"` // binary content (ATLAS//ICE: the bait wallet.dat), base64
+ 	Age  int64  `json:"age"` // seconds ago for mtime; 0 = now
++	Mode string `json:"mode"`
++	Own  string `json:"own"`
++	Dev  string `json:"dev"`
+ }
+ 
+ var seedDirs = []string{
+@@ -241,6 +251,51 @@ var canaryFiles = map[string]string{
+ 	"/root/.ssh/id_rsa.pub":     "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDqZ0vY4m2k1L0pX3nQ8rT5wB7cV9sF2gH4jK6lM8nP0qR2sT4vW6xY2zA0cE2gI4kM6nP8rQ0sT2uV4wX6yZ root@backup-office\n",
+ }
+ 
++// seedCache keeps the overlay as last read: thousands of visitors share one copy
++// of its binary files.
++var seedCache struct {
++	sync.Mutex
++	path string
++	mt   time.Time
++	seed seedJSON
++}
++
++func seedOverlay(p string) seedJSON {
++	if p == "" {
++		return seedJSON{}
++	}
++	st, err := os.Stat(p)
++	if err != nil {
++		return seedJSON{}
++	}
++	c := &seedCache
++	c.Lock()
++	defer c.Unlock()
++	if c.path == p && c.mt.Equal(st.ModTime()) {
++		return c.seed
++	}
++	b, err := os.ReadFile(p)
++	if err != nil {
++		return seedJSON{}
++	}
++	var s seedJSON
++	if err := json.Unmarshal(b, &s); err != nil {
++		log.Warnf("fakefs seed %s: %s", p, err.Error())
++		return seedJSON{}
++	}
++	for n, f := range s.Files {
++		if f.B64 == "" {
++			continue
++		}
++		if raw, err := base64.StdEncoding.DecodeString(f.B64); err == nil {
++			f.Data, f.Bin, f.Size, f.B64 = string(raw), true, int64(len(raw)), ""
++			s.Files[n] = f
++		}
++	}
++	c.path, c.mt, c.seed = p, st.ModTime(), s
++	return s
++}
++
+ func newFakeFS(user, ip string) *fakeFS {
+ 	if user == "" {
+ 		user = "root"
+@@ -260,18 +315,10 @@ func newFakeFS(user, ip string) *fakeFS {
+ 		files[n] = f
+ 	}
+ 	// ATLAS_FAKEFS_SEED overlays extra dirs/files on the built-in layout
+-	if p := strings.TrimSpace(os.Getenv("ATLAS_FAKEFS_SEED")); p != "" {
+-		if b, err := os.ReadFile(p); err == nil {
+-			var s seedJSON
+-			if err := json.Unmarshal(b, &s); err == nil {
+-				dirs = append(dirs, s.Dirs...)
+-				for n, f := range s.Files {
+-					files[n] = f
+-				}
+-			} else {
+-				log.Warnf("fakefs seed %s: %s", p, err.Error())
+-			}
+-		}
++	extra := seedOverlay(strings.TrimSpace(os.Getenv("ATLAS_FAKEFS_SEED")))
++	dirs = append(dirs, extra.Dirs...)
++	for n, f := range extra.Files {
++		files[n] = f
+ 	}
+ 	now := time.Now().Unix()
+ 	put := func(name string, sf seedF) {
+@@ -279,12 +326,7 @@ func newFakeFS(user, ip string) *fakeFS {
+ 		if sf.Age == 0 {
+ 			mt = now
+ 		}
+-		if sf.B64 != "" {
+-			if raw, err := base64.StdEncoding.DecodeString(sf.B64); err == nil {
+-				sf.Data, sf.Bin, sf.Size = string(raw), true, int64(len(raw))
+-			}
+-		}
+-		fs.ents[cleanPath(name)] = &fakeEnt{dir: sf.Dir, exec: sf.Exec, bin: sf.Bin, size: sf.Size, data: sf.Data, mt: mt}
++		fs.ents[cleanPath(name)] = &fakeEnt{dir: sf.Dir, exec: sf.Exec, bin: sf.Bin, size: sf.Size, data: sf.Data, mt: mt, mode: sf.Mode, own: sf.Own, dev: sf.Dev}
+ 	}
+ 	for _, d := range dirs {
+ 		put(d, seedF{Dir: true, Size: 4096, Age: 37400000})
+@@ -310,6 +352,7 @@ func newFakeFS(user, ip string) *fakeFS {
+ 	fs.key = fs.ents["/root/.ssh/id_ed25519"].data
+ 	fs.hist = append(fs.hist, strings.Split(defaultHistory, "\n")...)
+ 	fs.seedLogs()
++	fs.seedSMS()
+ 	fs.seedProc()
+ 	return fs
+ }
+@@ -954,6 +997,10 @@ func (fs *fakeFS) execPipe(s string, answer func(string) (string, string)) (stri
+ // pipeStages runs the stages after the first |, each on what the one before printed.
+ func (fs *fakeFS) pipeStages(stages []string, out string, ok, exact bool, answer func(string) (string, string)) (string, bool, bool) {
+ 	for _, seg := range stages {
++		// a command's last line ends in a newline for the next stage too
++		if out != "" && !exact && !strings.HasSuffix(out, "\n") {
++			out += "\n"
++		}
+ 		// per-stage redirection: `x | grep y > out`, `x | tail > /dev/null`
+ 		seg, target, app := stripRedir(seg)
+ 		if reShellPipe.MatchString(seg) {
+@@ -1099,6 +1146,7 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ 		}()
+ 		cmdline = strings.Join(tk[nAssign:], " ")
+ 	}
++	fs.lsAsked = nil
+ 	out, ok, name, owned := fs.runCmd(cmdline, bg, answer, stdin)
+ 	_ = stdin
+ 	exact := false
+@@ -1108,6 +1156,11 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ 		if modelChatter(out) { // a chat assistant's sentence would give the box away
+ 			out, ok, name = notFound(cmdline), false, "atlas-fakefs"
+ 		}
++		if len(fs.lsAsked) > 0 && strings.TrimSpace(out) == "" { // a silent ls would be a giveaway
++			if miss, any := fs.lsMissing(); any {
++				out, ok, name = miss, false, "atlas-fakefs"
++			}
++		}
+ 		// answer-table and AI text rarely carries its last newline; real
+ 		// output does, and the filters after it (and the prompt) rely on it
+ 		if out != "" && !strings.HasSuffix(out, "\n") {
+@@ -1262,6 +1315,9 @@ unwrapped:
+ 			return fs.launch(target, args[1:], bg || nohup, false)
+ 		}
+ 	}
++	if globbed[base] {
++		args = fs.globArgs(args)
++	}
+ 	switch base {
+ 	case "sh", "bash", "dash", "ash", "zsh":
+ 		for i, a := range args[1:] {
+@@ -1311,7 +1367,7 @@ unwrapped:
+ 	case "pwd":
+ 		return fs.cwd, true, "atlas-fakefs", true
+ 	case "ls", "dir", "vdir", "ll":
+-		return fs.lsCmd(args[1:])
++		return fs.lsCmd(args[1:], answer)
+ 	case "cat", "head", "tail", "more", "less", "nl":
+ 		return fs.readCmd(base, args[1:])
+ 	case "grep", "egrep", "fgrep":
+@@ -1343,7 +1399,9 @@ unwrapped:
+ 		return fs.ddCmd(args[1:])
+ 	case "tee":
+ 		return fs.teeCmd(args[1:], stdin)
+-	case "tar", "unzip", "gunzip", "gzip", "bzip2", "xz", "zip", "rar", "7z":
++	case "tar":
++		return fs.tarCmd(args[1:])
++	case "unzip", "gunzip", "gzip", "bzip2", "xz", "zip", "rar", "7z":
+ 		return fs.archiveCmd(base, args[1:])
+ 	case "stat":
+ 		return fs.statCmd(args[1:])
+@@ -1425,6 +1483,21 @@ unwrapped:
+ 
+ var monthNames = []string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+ 
++// octal turns the mode ls shows into stat's number.
++func octal(perm string) string {
++	n := 0
++	for i := 1; i < len(perm) && i < 10; i++ {
++		n <<= 1
++		if perm[i] != '-' && perm[i] != 'T' && perm[i] != 'S' {
++			n |= 1
++		}
++	}
++	if len(perm) > 9 && (perm[9] == 't' || perm[9] == 'T') {
++		n |= 0o1000
++	}
++	return fmt.Sprintf("%04o", n)
++}
++
+ func lsTime(mt int64) string {
+ 	t := time.Unix(mt, 0)
+ 	now := time.Now()
+@@ -1435,6 +1508,9 @@ func lsTime(mt int64) string {
+ }
+ 
+ func permOf(name string, e *fakeEnt) string {
++	if e.mode != "" {
++		return e.mode
++	}
+ 	if e.dir {
+ 		if strings.HasPrefix(name, ".ssh") || strings.HasSuffix(name, "/.ssh") || name == "root" {
+ 			return "drwx------"
+@@ -1476,124 +1552,6 @@ func (fs *fakeFS) cdCmd(args []string) (string, bool, string, bool) {
+ 	return "", true, "atlas-fakefs", true
+ }
+ 
+-func (fs *fakeFS) lsCmd(args []string) (string, bool, string, bool) {
+-	var long, all, human bool
+-	var paths []string
+-	for _, a := range args {
+-		if strings.HasPrefix(a, "-") {
+-			for _, c := range a[1:] {
+-				switch c {
+-				case 'l':
+-					long = true
+-				case 'a', 'A':
+-					all = true
+-				case 'h', 's', 'S', 't', 'r', 'R', 'F', 'i', 'd', '1':
+-					human = human || c == 'h'
+-				}
+-			}
+-			continue
+-		}
+-		paths = append(paths, a)
+-	}
+-	if len(paths) == 0 {
+-		paths = []string{fs.cwd}
+-	}
+-	var b strings.Builder
+-	fail := false
+-	for pi, parg := range paths {
+-		p := fs.resolve(parg)
+-		fs.growPath(p)
+-		e := fs.ents[p]
+-		if e == nil && p == "/proc" {
+-			e = &fakeEnt{dir: true, mt: bootEpoch()}
+-		}
+-		// a system dir the fs does not track (/etc, /usr/bin): the recon
+-		// table knows its contents, "No such file" would be a giveaway
+-		if e == nil && sysDir(p) && len(paths) == 1 {
+-			return "", true, "", false
+-		}
+-		// paths outside our zone go back to YAML/LLM only if every arg is foreign
+-		if e == nil && !fs.fsZone(p) {
+-			return "", true, "", false
+-		}
+-		if len(paths) > 1 {
+-			if pi > 0 || b.Len() > 0 {
+-				b.WriteString("\n")
+-			}
+-			b.WriteString(parg + ":\n")
+-		}
+-		if e == nil || !e.dir {
+-			if e == nil {
+-				b.WriteString("ls: cannot access '" + parg + "': No such file or directory\n")
+-				fail = true
+-				continue
+-			}
+-			if long {
+-				b.WriteString(fmt.Sprintf("%s 1 %s %8d %s %s\n", permOf(p, e), fs.owner(p), e.size, lsTime(e.mt), path.Base(p)))
+-			} else {
+-				b.WriteString(path.Base(p) + "\n")
+-			}
+-			continue
+-		}
+-		// dir listing: children of p
+-		type kid struct {
+-			name string
+-			e    *fakeEnt
+-		}
+-		var kids []kid
+-		have := map[string]bool{}
+-		for k, v := range fs.ents {
+-			if k != p && path.Dir(k) == p {
+-				kids = append(kids, kid{path.Base(k), v})
+-				have[path.Base(k)] = true
+-			}
+-		}
+-		for n, v := range fs.virtKids(p) {
+-			if !have[n] {
+-				kids = append(kids, kid{n, v})
+-			}
+-		}
+-		sort.Slice(kids, func(i, j int) bool { return kids[i].name < kids[j].name })
+-		if !all {
+-			var vis []kid
+-			for _, k := range kids {
+-				if !strings.HasPrefix(k.name, ".") {
+-					vis = append(vis, k)
+-				}
+-			}
+-			kids = vis
+-		}
+-		if long {
+-			var total int64
+-			for _, k := range kids {
+-				total += k.e.size / 1024
+-				if k.e.size%1024 != 0 || k.e.size == 0 {
+-					total++
+-				}
+-			}
+-			b.WriteString(fmt.Sprintf("total %d\n", total))
+-			if all {
+-				b.WriteString(fmt.Sprintf("drwxr-xr-x  %2d %s %8d %s .\n", 2+len(kids)/2, fs.owner(p), e.size, lsTime(e.mt)))
+-				b.WriteString(fmt.Sprintf("drwxr-xr-x 21 root root %8d %s ..\n", 4096, lsTime(e.mt)))
+-			}
+-			for _, k := range kids {
+-				b.WriteString(fmt.Sprintf("%s 1 %s %8d %s %s\n", permOf(k.name, k.e), fs.owner(p+"/"+k.name), k.e.size, lsTime(k.e.mt), k.name))
+-			}
+-		} else {
+-			var names []string
+-			for _, k := range kids {
+-				names = append(names, k.name)
+-			}
+-			sep := "  "
+-			if fs.piped {
+-				sep = "\n"
+-			}
+-			b.WriteString(strings.Join(names, sep) + "\n")
+-		}
+-	}
+-	return strings.TrimSuffix(b.String(), "\n"), !fail, "atlas-fakefs", true
+-}
+-
+ var gib = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*(){}[]<>?/|~"
+ 
+ func gibberish(seed string, n int) string {
+@@ -2338,16 +2296,13 @@ func (fs *fakeFS) statCmd(args []string) (string, bool, string, bool) {
+ 			kind = "directory"
+ 		}
+ 		perm := permOf(path.Base(rp), e)
+-		m := "0644"
+-		if e.dir {
+-			m = "0755"
+-		} else if e.exec {
+-			m = "0755"
+-		} else if strings.HasPrefix(perm, "-rw-") {
+-			m = "0600"
++		m := octal(perm)
++		where := "259,3"
++		if e.dev != "" {
++			kind, where = "character special file", "0,5"
+ 		}
+ 		t := time.Unix(e.mt, 0).Format("2006-01-02 15:04:05.000000000 -0700")
+-		return fmt.Sprintf("  File: %s\n  Size: %-11d Blocks: %-10d IO Block: 4096   %s\nDevice: 259,3\tInode: %-11d Links: 1\nAccess: (%s/%s)  %s\nAccess: %s\nModify: %s\nChange: %s\n Birth: -", rp, e.size, e.size/512+8, kind, 2000000+fnv32(rp)%8000000, m, perm, fs.statOwner(rp), t, t, t), true, "atlas-fakefs", true
++		return fmt.Sprintf("  File: %s\n  Size: %-11d Blocks: %-10d IO Block: 4096   %s\nDevice: %s\tInode: %-11d Links: 1\nAccess: (%s/%s)  %s\nAccess: %s\nModify: %s\nChange: %s\n Birth: -", rp, e.size, e.size/512+8, kind, where, 2000000+fnv32(rp)%8000000, m, perm, fs.statOwner(rp), t, t, t), true, "atlas-fakefs", true
+ 	}
+ 	return "", true, "", false
+ }
+@@ -2379,6 +2334,12 @@ func (fs *fakeFS) fileCmd(args []string) (string, bool, string, bool) {
+ 		switch {
+ 		case e.dir:
+ 			desc = "directory"
++		case e.dev != "":
++			desc = "character special (" + strings.ReplaceAll(e.dev, ", ", "/") + ")"
++		case strings.HasPrefix(e.data, "SQLite format 3\x00"):
++			desc = "SQLite 3.x database"
++		case e.bin && e.data != "" && !strings.HasPrefix(e.data, "\x7fELF"):
++			desc = "data"
+ 		case e.bin || e.exec:
+ 			desc = "ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=" + hex.EncodeToString(sum20(rp)) + ", for GNU/Linux 3.2.0, stripped"
+ 		case strings.HasSuffix(a, ".zip"):
+@@ -2641,7 +2602,7 @@ func (fs *fakeFS) findCmd(args []string) (string, bool, string, bool) {
+ 			if namePat != "" && re != nil && !re.MatchString(path.Base(k)) {
+ 				continue
+ 			}
+-			if typ == "f" && e.dir {
++			if typ == "f" && (e.dir || e.dev != "") || typ == "c" && e.dev == "" || typ == "l" || typ == "b" || typ == "s" || typ == "p" {
+ 				continue
+ 			}
+ 			if typ == "d" && !e.dir {
+@@ -3597,24 +3558,6 @@ func wildcardRe(pat string) *regexp.Regexp {
+ 	return re
+ }
+ 
+-// globExpand matches a pattern against tracked paths; unexpanded when empty
+-// (bash's default nullglob=off behaviour).
+-func (fs *fakeFS) globExpand(pat string) []string {
+-	dir, rest := fs.resolve(path.Dir(pat)), path.Base(pat)
+-	re := wildcardRe(rest)
+-	var hits []string
+-	for k := range fs.ents {
+-		if path.Dir(k) == dir && re.MatchString(path.Base(k)) {
+-			hits = append(hits, k)
+-		}
+-	}
+-	if len(hits) == 0 {
+-		return []string{pat}
+-	}
+-	sort.Strings(hits)
+-	return hits
+-}
+-
+ // ---------------- machine-owned commands ----------------
+ 
+ // unameCmd prints flag fields in canonical order s n r v m p i o, matching
+diff --git a/internal/protocols/strategies/SSH/fakefs_copy.go b/internal/protocols/strategies/SSH/fakefs_copy.go
+new file mode 100644
+index 0000000..dd856a8
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_copy.go
+@@ -0,0 +1,388 @@
++// ATLAS//ICE addition (2026-12-24), not part of upstream Beelzebub.
++//
++// Carrying files out: tar archives with the files' own bytes, and the sending
++// side of the old scp protocol, which libssh2 bots use. A thief who takes a
++// file must get what ls and cat showed.
++package SSH
++
++import (
++	"archive/tar"
++	"bytes"
++	"compress/gzip"
++	"fmt"
++	"io"
++	"path"
++	"regexp"
++	"sort"
++	"strings"
++	"time"
++)
++
++// carryMax: more than this in one go is only pretended (the invoices are
++// gigabytes on paper).
++const carryMax = 8 << 20
++
++// content is what cat prints for a tracked file; false when the file is a
++// placeholder too big to make up.
++func (fs *fakeFS) content(p string, e *fakeEnt) (string, bool) {
++	switch {
++	case e.dev != "" || e.dir:
++		return "", true
++	case e.data != "" && (!e.bin || int64(len(e.data)) == e.size):
++		return e.data, true
++	case e.size > 1<<20:
++		return "", false
++	case e.bin:
++		return "\x7fELF" + gibberish(p, 160), true
++	}
++	return "", true
++}
++
++// under lists p and everything below it, parents first.
++func (fs *fakeFS) under(p string) []string {
++	var out []string
++	pref := strings.TrimSuffix(p, "/") + "/"
++	for k := range fs.ents {
++		if (k == p || strings.HasPrefix(k, pref)) && !fs.denied(k, false) {
++			out = append(out, k)
++		}
++	}
++	sort.Strings(out)
++	return out
++}
++
++// tarCmd creates (c) and lists (t) archives; the rest is not ours.
++func (fs *fakeFS) tarCmd(args []string) (string, bool, string, bool) {
++	var mode byte
++	var gz, verbose bool
++	file, dir := "-", fs.cwd
++	var names []string
++	for i := 0; i < len(args); i++ {
++		a := args[i]
++		val := func() string {
++			if i+1 < len(args) {
++				i++
++				return args[i]
++			}
++			return ""
++		}
++		switch {
++		case a == "--create":
++			mode = 'c'
++		case a == "--list":
++			mode = 't'
++		case a == "--gzip":
++			gz = true
++		case a == "--exclude" || a == "--owner" || a == "--group":
++			val()
++		case a == "--file":
++			file = val()
++		case strings.HasPrefix(a, "--file="):
++			file = a[7:]
++		case strings.HasPrefix(a, "--directory="):
++			dir = fs.resolve(a[12:])
++		case strings.HasPrefix(a, "--"):
++		case i == 0 || strings.HasPrefix(a, "-") && len(a) > 1:
++			opts := strings.TrimPrefix(a, "-")
++			for j, c := range opts {
++				switch c {
++				case 'c', 't':
++					mode = byte(c)
++				case 'x', 'r', 'u', 'A', 'j', 'J':
++					return "", true, "", false
++				case 'z':
++					gz = true
++				case 'v':
++					verbose = true
++				case 'f', 'C':
++					v := ""
++					if strings.HasPrefix(a, "-") && j+1 < len(opts) {
++						v = opts[j+1:] // -f/tmp/x
++					} else {
++						v = val()
++					}
++					if c == 'f' {
++						file = v
++					} else {
++						dir = fs.resolve(v)
++					}
++				}
++				if (c == 'f' || c == 'C') && strings.HasPrefix(a, "-") {
++					break
++				}
++			}
++		default:
++			names = append(names, a)
++		}
++	}
++	switch mode {
++	case 't':
++		return fs.tarList(file, verbose)
++	case 'c':
++	default:
++		return "", true, "", false
++	}
++	if len(names) == 0 {
++		return "tar: Cowardly refusing to create an empty archive\nTry 'tar --help' or 'tar --usage' for more information.", false, "atlas-fakefs", true
++	}
++
++	var buf bytes.Buffer
++	var w io.Writer = &buf
++	var zw *gzip.Writer
++	if gz {
++		zw = gzip.NewWriter(&buf)
++		w = zw
++	}
++	tw := tar.NewWriter(w)
++	var listed, errs strings.Builder
++	var paper int64 // what the archive would weigh
++	real, slash := true, false
++	for _, n := range names {
++		rp := cleanPath(n)
++		if !strings.HasPrefix(n, "/") {
++			rp = cleanPath(dir + "/" + n)
++			if strings.HasPrefix(n, "~") {
++				rp = fs.resolve(n)
++			}
++		}
++		if fs.ents[rp] == nil {
++			if !fs.fsZone(rp) {
++				if known, _ := sysKnown(rp); known {
++					return "", true, "", false // a system path: not ours
++				}
++			}
++			errs.WriteString("tar: " + n + ": Cannot stat: No such file or directory\n")
++			continue
++		}
++		shown := strings.TrimSuffix(n, "/")
++		if strings.HasPrefix(n, "~") {
++			shown = rp
++		}
++		slash = slash || strings.HasPrefix(shown, "/")
++		for _, k := range fs.under(rp) {
++			e := fs.ents[k]
++			name := strings.TrimPrefix(shown+k[len(strings.TrimSuffix(rp, "/")):], "/")
++			uid, u, gid, g := fs.ownedBy(k)
++			h := &tar.Header{Name: name, Mode: 0o644, ModTime: time.Unix(e.mt, 0), Uid: uid, Gid: gid, Uname: u, Gname: g, Typeflag: tar.TypeReg}
++			fmt.Sscanf(octal(permOf(path.Base(k), e)), "%o", &h.Mode)
++			body, ok := fs.content(k, e)
++			switch {
++			case e.dir:
++				h.Typeflag, h.Name = tar.TypeDir, name+"/"
++			case e.dev != "":
++				h.Typeflag = tar.TypeChar
++				fmt.Sscanf(e.dev, "%d, %d", &h.Devmajor, &h.Devminor)
++			}
++			listed.WriteString(h.Name + "\n")
++			paper += e.size
++			real = real && ok && buf.Len() < carryMax
++			if !real {
++				continue
++			}
++			h.Size = int64(len(body))
++			if tw.WriteHeader(h) == nil {
++				io.WriteString(tw, body)
++			}
++		}
++	}
++	tw.Close()
++	if zw != nil {
++		zw.Close()
++	}
++	if errs.Len() > 0 {
++		errs.WriteString("tar: Exiting with failure status due to previous errors\n")
++	}
++	if file == "-" {
++		if !real {
++			return "", true, "", false
++		}
++		if listed.Len() == 0 {
++			fs.stderr = true
++			return errs.String(), false, "atlas-fakefs", true
++		}
++		fs.exact = true
++		return buf.String(), errs.Len() == 0, "atlas-fakefs", true
++	}
++	p := fs.resolve(file)
++	if fs.denied(p, true) {
++		return "tar: " + file + ": Cannot open: Permission denied\ntar: Error is not recoverable: exiting now", false, "atlas-fakefs", true
++	}
++	if pe := fs.ents[path.Dir(p)]; pe == nil && !sysDir(path.Dir(p)) {
++		return "tar: " + file + ": Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now", false, "atlas-fakefs", true
++	}
++	e := &fakeEnt{bin: true, size: int64(buf.Len()), mt: time.Now().Unix()}
++	if real {
++		e.data = buf.String()
++	} else {
++		e.size = paper
++	}
++	fs.putFile(p, e)
++	var out strings.Builder
++	if slash {
++		out.WriteString("tar: Removing leading `/' from member names\n")
++	}
++	if verbose {
++		out.WriteString(listed.String())
++	}
++	out.WriteString(errs.String())
++	return strings.TrimSuffix(out.String(), "\n"), errs.Len() == 0, "atlas-fakefs", true
++}
++
++// tarList lists an archive whose bytes we hold.
++func (fs *fakeFS) tarList(file string, verbose bool) (string, bool, string, bool) {
++	e := fs.ents[fs.resolve(file)]
++	if e == nil || e.data == "" || verbose {
++		return "", true, "", false
++	}
++	var r io.Reader = strings.NewReader(e.data)
++	if strings.HasPrefix(e.data, "\x1f\x8b") {
++		g, err := gzip.NewReader(r)
++		if err != nil {
++			return "", true, "", false
++		}
++		r = io.LimitReader(g, carryMax)
++	}
++	var names []string
++	for tr := tar.NewReader(r); len(names) < fakeFSMaxEnts; {
++		h, err := tr.Next()
++		if err != nil {
++			break
++		}
++		names = append(names, h.Name)
++	}
++	if len(names) == 0 {
++		return "", true, "", false
++	}
++	return strings.Join(names, "\n"), true, "atlas-fakefs", true
++}
++
++// ---------------- scp -f ----------------
++
++var reScpSend = regexp.MustCompile(`^(?:/usr/bin/)?scp(?:\s+-[a-zA-Z]+)*\s+-[a-zA-Z]*f[a-zA-Z]*(?:\s|$)`)
++
++// isScpSend: a client's `scp` asks this machine to send files.
++func isScpSend(cmd string) bool {
++	return reScpSend.MatchString(cmd) && !strings.ContainsAny(cmd, ";|&<>`$\n")
++}
++
++// scpMsg is one step of a transfer: a header, maybe a file, a line for the log.
++type scpMsg struct{ head, body, note string }
++
++// scpSend answers `scp -f` for this login.
++func (s *shellSession) scpSend(cmd string, rw io.ReadWriter, patience time.Duration) string {
++	// collected first: the machine is not locked while the client takes its time
++	s.fs.mu.Lock()
++	s.swapIn()
++	msgs := s.fs.scpCollect(cmd)
++	s.swapOut()
++	s.fs.mu.Unlock()
++	return scpPlay(msgs, rw, patience)
++}
++
++// scpCollect is what the machine has to send for cmd.
++func (fs *fakeFS) scpCollect(cmd string) []scpMsg {
++	var msgs []scpMsg
++	recurse := false
++	var names []string
++	for _, a := range tokensVars(cmd, fs.vars)[1:] {
++		if strings.HasPrefix(a, "-") {
++			recurse = recurse || !strings.HasPrefix(a, "--") && strings.Contains(a, "r")
++			continue
++		}
++		names = append(names, fs.globExpand(a)...)
++	}
++	var total int64
++	fail := func(what string) { msgs = append(msgs, scpMsg{head: "\x01scp: " + what + "\n", note: "scp: " + what}) }
++	var walk func(p string)
++	walk = func(p string) {
++		e := fs.ents[p]
++		mode := octal(permOf(path.Base(p), e))
++		if !e.dir {
++			body, ok := fs.content(p, e)
++			if total += int64(len(body)); !ok || total > carryMax || e.dev != "" {
++				fail(p + ": Input/output error")
++				return
++			}
++			msgs = append(msgs, scpMsg{fmt.Sprintf("C%s %d %s\n", mode, len(body), path.Base(p)), body + "\x00",
++				fmt.Sprintf("sent %s (%d bytes)", p, len(body))})
++			return
++		}
++		msgs = append(msgs, scpMsg{head: fmt.Sprintf("D%s 0 %s\n", mode, path.Base(p))})
++		for _, k := range fs.under(p) {
++			if k != p && path.Dir(k) == p {
++				walk(k)
++			}
++		}
++		msgs = append(msgs, scpMsg{head: "E\n"})
++	}
++	for _, n := range names {
++		p := fs.resolve(n)
++		e := fs.ents[p]
++		switch {
++		case fs.denied(p, false):
++			fail(n + ": Permission denied")
++		case e == nil:
++			fail(n + ": No such file or directory")
++		case e.dir && !recurse:
++			fail(n + ": not a regular file")
++		default:
++			walk(p)
++		}
++	}
++	return msgs
++}
++
++// scpPlay sends the steps, each after the client's zero byte. It returns what
++// went out, for the log.
++func scpPlay(msgs []scpMsg, rw io.ReadWriter, patience time.Duration) string {
++	acks := make(chan byte, 1)
++	quit := make(chan struct{})
++	defer close(quit)
++	go func() {
++		defer close(acks)
++		one := make([]byte, 1)
++		for {
++			if _, err := rw.Read(one); err != nil {
++				return
++			}
++			select {
++			case acks <- one[0]:
++			case <-quit:
++				return
++			}
++		}
++	}()
++	ack := func() bool {
++		select {
++		case c, ok := <-acks:
++			return ok && c == 0
++		case <-time.After(patience):
++			return false
++		}
++	}
++
++	var notes []string
++	if !ack() {
++		return ""
++	}
++	for _, m := range msgs {
++		if _, err := io.WriteString(rw, m.head); err != nil {
++			break
++		}
++		if m.head[0] != 1 && !ack() {
++			break
++		}
++		if m.body != "" {
++			if _, err := io.WriteString(rw, m.body); err != nil {
++				break
++			}
++		}
++		if m.note != "" {
++			notes = append(notes, m.note)
++		}
++		if m.body != "" && !ack() {
++			break
++		}
++	}
++	return strings.Join(notes, "\n")
++}
+diff --git a/internal/protocols/strategies/SSH/fakefs_copy_test.go b/internal/protocols/strategies/SSH/fakefs_copy_test.go
+new file mode 100644
+index 0000000..5a78049
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_copy_test.go
+@@ -0,0 +1,171 @@
++// ATLAS//ICE addition (2026-12-24), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"archive/tar"
++	"bytes"
++	"compress/gzip"
++	"encoding/base64"
++	"io"
++	"net"
++	"strings"
++	"testing"
++	"time"
++)
++
++var blob = func() string {
++	b := make([]byte, 3000)
++	for i := range b {
++		b[i] = byte(i*7 + i/256)
++	}
++	return string(b)
++}()
++
++func copyFS() *fakeFS {
++	fs := newFakeFS("root", "198.51.100.7")
++	for _, d := range []string{"/srv/tg", "/srv/tg/sub"} {
++		fs.ents[d] = &fakeEnt{dir: true, size: 4096, mt: 1700000000}
++	}
++	fs.ents["/srv/tg/key_datas"] = &fakeEnt{bin: true, data: blob, size: int64(len(blob)), mt: 1700000000}
++	fs.ents["/srv/tg/sub/maps"] = &fakeEnt{bin: true, data: "\x00\xff\n\n", size: 4, mt: 1700000000}
++	return fs
++}
++
++func untar(t *testing.T, raw string, gz bool) map[string]string {
++	t.Helper()
++	var r io.Reader = strings.NewReader(raw)
++	if gz {
++		g, err := gzip.NewReader(r)
++		if err != nil {
++			t.Fatal(err)
++		}
++		r = g
++	}
++	got := map[string]string{}
++	for tr := tar.NewReader(r); ; {
++		h, err := tr.Next()
++		if err == io.EOF {
++			return got
++		}
++		if err != nil {
++			t.Fatal(err)
++		}
++		b, _ := io.ReadAll(tr)
++		got[h.Name] = string(b)
++	}
++}
++
++func TestTarCarriesTheRealBytes(t *testing.T) {
++	fs := copyFS()
++	want := func(got map[string]string, pre string) {
++		t.Helper()
++		if got[pre+"key_datas"] != blob || got[pre+"sub/maps"] != "\x00\xff\n\n" || len(got) != 4 {
++			t.Fatalf("got %d entries under %q", len(got), pre)
++		}
++	}
++	out, _ := asked(t, fs, "tar czf - /srv/tg")
++	want(untar(t, out, true), "srv/tg/")
++	out, _ = asked(t, fs, "tar -C /srv -cf - tg")
++	want(untar(t, out, false), "tg/")
++	out, _ = asked(t, fs, "tar czf - /srv/tg 2>/dev/null | base64 -w0")
++	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(out))
++	if err != nil {
++		t.Fatal(err)
++	}
++	want(untar(t, string(raw), true), "srv/tg/")
++	if out, _ = asked(t, fs, "cd /srv && tar -zcvf /tmp/t.tgz t*"); !strings.HasPrefix(out, "tg/\ntg/key_datas\n") {
++		t.Fatalf("got %q", out)
++	}
++	want(untar(t, fs.ents["/tmp/t.tgz"].data, true), "tg/")
++	if out, _ = asked(t, fs, "tar tzf /tmp/t.tgz"); strings.TrimSpace(out) != "tg/\ntg/key_datas\ntg/sub/\ntg/sub/maps" {
++		t.Fatalf("got %q", out)
++	}
++	if out, _ = asked(t, fs, "cat /tmp/t.tgz"); out != fs.ents["/tmp/t.tgz"].data {
++		t.Fatal("cat of the archive differs")
++	}
++}
++
++func TestTarMissingAndHuge(t *testing.T) {
++	fs := copyFS()
++	out, _ := asked(t, fs, "tar czf /tmp/a.tgz /srv/none")
++	if !strings.Contains(out, "tar: /srv/none: Cannot stat: No such file or directory") {
++		t.Fatalf("got %q", out)
++	}
++	asked(t, fs, "tar czf /tmp/inv.tgz /srv/invoices")
++	if e := fs.ents["/tmp/inv.tgz"]; e == nil || e.size < 1e9 || len(e.data) > 0 {
++		t.Fatal("an archive of placeholders has their size and no bytes")
++	}
++}
++
++// scpClient speaks the receiving side of `scp -f`, as libssh2 does.
++func scpClient(t *testing.T, fs *fakeFS, cmd string) (string, string) {
++	t.Helper()
++	a, b := net.Pipe()
++	done := make(chan string, 1)
++	go func() { n := scpPlay(fs.scpCollect(cmd), b, time.Second); b.Close(); done <- n }()
++	var got bytes.Buffer
++	buf := make([]byte, 4096)
++	a.SetDeadline(time.Now().Add(5 * time.Second))
++	for {
++		if _, err := a.Write([]byte{0}); err != nil {
++			break
++		}
++		n, err := a.Read(buf)
++		if err != nil {
++			break
++		}
++		got.Write(buf[:n])
++		if strings.HasPrefix(string(buf[:n]), "C0") { // then the file and a zero
++			var size int
++			for _, c := range strings.Fields(string(buf[:n]))[1] {
++				size = size*10 + int(c-'0')
++			}
++			a.Write([]byte{0})
++			body := make([]byte, size+1)
++			if _, err := io.ReadFull(a, body); err != nil {
++				t.Fatal(err)
++			}
++			got.Write(body)
++		}
++	}
++	return got.String(), <-done
++}
++
++func TestScpSendsTheRealBytes(t *testing.T) {
++	got, note := scpClient(t, copyFS(), "scp -f /srv/tg/key_datas")
++	if got != "C0644 3000 key_datas\n"+blob+"\x00" {
++		t.Fatalf("got %d bytes: %.60q", len(got), got)
++	}
++	if !strings.Contains(note, "/srv/tg/key_datas") {
++		t.Fatalf("log note: %q", note)
++	}
++	got, _ = scpClient(t, copyFS(), "scp -r -f /srv/tg")
++	if got != "D0755 0 tg\nC0644 3000 key_datas\n"+blob+"\x00D0755 0 sub\nC0644 4 maps\n\x00\xff\n\n\x00E\nE\n" {
++		t.Fatalf("got %d bytes: %.60q", len(got), got)
++	}
++	if got, _ = scpClient(t, copyFS(), "scp -f /srv/nope"); got != "\x01scp: /srv/nope: No such file or directory\n" {
++		t.Fatalf("got %q", got)
++	}
++	if got, _ = scpClient(t, copyFS(), "scp -f /srv/tg"); got != "\x01scp: /srv/tg: not a regular file\n" {
++		t.Fatalf("got %q", got)
++	}
++}
++
++func TestScpGivesUpOnASilentClient(t *testing.T) {
++	a, b := net.Pipe()
++	defer a.Close()
++	start := time.Now()
++	scpPlay(copyFS().scpCollect("scp -f /srv/tg/key_datas"), b, 50*time.Millisecond)
++	if time.Since(start) > 2*time.Second {
++		t.Fatal("a client that never answers must not hold the session")
++	}
++}
++
++func TestIsScpSend(t *testing.T) {
++	for c, want := range map[string]bool{"scp -f /a": true, "scp -r -f /a": true, "scp -pf /a": true, "/usr/bin/scp -f -- a b": true,
++		"scp -t /tmp": false, "scp a b@c:/d": false, "echo scp -f x": false, "scp -f /a; id": false} {
++		if isScpSend(c) != want {
++			t.Errorf("%q: %v", c, !want)
++		}
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/fakefs_ls.go b/internal/protocols/strategies/SSH/fakefs_ls.go
+new file mode 100644
+index 0000000..d332318
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_ls.go
+@@ -0,0 +1,354 @@
++// ATLAS//ICE addition (2026-12-24), not part of upstream Beelzebub.
++//
++// ls and shell globs. A thief's first look is one `ls` with a dozen paths, most
++// of them missing: every path gets its own answer, like the real one. Errors
++// come first, then files, then folders with a header.
++package SSH
++
++import (
++	"fmt"
++	"path"
++	"sort"
++	"strings"
++)
++
++// sysFiles are files every such server has and the fake fs does not track:
++// their listing comes from the answer table, never "No such file".
++var sysFiles = strings.Fields(`/etc/passwd /etc/shadow /etc/group /etc/gshadow /etc/hosts /etc/hostname /etc/fstab
++	/etc/crontab /etc/issue /etc/issue.net /etc/os-release /etc/lsb-release /etc/debian_version /etc/resolv.conf
++	/etc/profile /etc/bash.bashrc /etc/environment /etc/sudoers /etc/machine-id /etc/timezone /etc/localtime
++	/etc/ld.so.conf /etc/ld.so.cache /etc/nsswitch.conf /etc/services /etc/shells /etc/login.defs /etc/sysctl.conf
++	/etc/rc.local /etc/motd /etc/mtab /etc/ssh/sshd_config /etc/ssh/ssh_config /etc/nginx/nginx.conf
++	/dev/null /dev/zero /dev/full /dev/random /dev/urandom /dev/tty /dev/ptmx /dev/console /dev/kmsg /dev/fd
++	/dev/stdin /dev/stdout /dev/stderr /dev/tty0 /dev/tty1 /dev/ttyS0 /dev/loop0 /dev/nvme0n1
++	/dev/nvidia0 /dev/nvidia1 /dev/nvidiactl /dev/nvidia-caps /dev/nvidia-modeset /dev/nvidia-uvm
++	/bin/sh /usr/bin/env /var/run/docker.sock /run/docker.sock /boot/vmlinuz /boot/initrd.img`)
++
++// sysKnown: does this untracked path (or glob) name something the box has?
++func sysKnown(p string) (known, dir bool) {
++	if strings.HasPrefix(p, "/proc/") || strings.HasPrefix(p, "/sys/") {
++		return true, false // the recon table's
++	}
++	if !strings.ContainsAny(p, "*?[") {
++		if sysDir(p) {
++			return true, true
++		}
++		if knownBins[path.Base(p)] != "" && sysDir(path.Dir(p)) && strings.HasSuffix(path.Dir(p), "bin") {
++			return true, false
++		}
++		for _, f := range sysFiles {
++			if f == p {
++				return true, false
++			}
++		}
++		return false, false
++	}
++	if !strings.ContainsAny(path.Dir(p), "*?[") && strings.Trim(path.Base(p), "*") == "" && sysDir(path.Dir(p)) {
++		return true, true // `ls /etc/*`: more than we could list
++	}
++	re := wildcardRe(p)
++	if re == nil {
++		return false, false
++	}
++	depth := strings.Count(p, "/")
++	for _, f := range sysFiles {
++		if strings.Count(f, "/") == depth && re.MatchString(f) {
++			return true, false
++		}
++	}
++	for d := range sysDirs {
++		if strings.Count(d, "/") == depth && re.MatchString(d) {
++			return true, true
++		}
++	}
++	return false, false
++}
++
++// globExpand is bash's pathname expansion over the tracked paths, one folder
++// level at a time (`/home/*/.ssh`). Names come back the way they were typed; a
++// pattern without a match stays as it is (nullglob off).
++func (fs *fakeFS) globExpand(pat string) []string {
++	if !strings.ContainsAny(pat, "*?") {
++		return []string{pat}
++	}
++	typed := []string{""}
++	rest := pat
++	if strings.HasPrefix(rest, "~/") {
++		typed, rest = []string{fs.home() + "/"}, rest[2:]
++	} else if strings.HasPrefix(rest, "/") {
++		typed, rest = []string{"/"}, strings.TrimLeft(rest, "/")
++	}
++	parts := strings.Split(rest, "/")
++	for i, part := range parts {
++		var next []string
++		sep := "/"
++		if i == len(parts)-1 {
++			sep = ""
++		}
++		for _, base := range typed {
++			if part == "" || !strings.ContainsAny(part, "*?") {
++				next = append(next, base+part+sep)
++				continue
++			}
++			re := wildcardRe(part)
++			dir := fs.resolve(base)
++			var names []string
++			for k, e := range fs.ents {
++				n := path.Base(k)
++				if k == "/" || path.Dir(k) != dir || strings.HasPrefix(n, ".") && !strings.HasPrefix(part, ".") {
++					continue
++				}
++				if re.MatchString(n) && (sep == "" || e.dir) {
++					names = append(names, n)
++				}
++			}
++			sort.Strings(names)
++			for _, n := range names {
++				next = append(next, base+n+sep)
++			}
++		}
++		typed = next
++	}
++	var hits []string
++	for _, t := range typed {
++		if fs.ents[fs.resolve(t)] != nil {
++			hits = append(hits, t)
++		}
++	}
++	if len(hits) == 0 {
++		return []string{pat}
++	}
++	return hits
++}
++
++// globbed are the commands whose file arguments are expanded before they run.
++var globbed = map[string]bool{"ls": true, "dir": true, "vdir": true, "ll": true, "cat": true, "head": true, "tail": true,
++	"stat": true, "file": true, "base64": true, "tar": true, "wc": true, "du": true, "cp": true, "strings": true,
++	"md5sum": true, "sha1sum": true, "sha256sum": true, "sha512sum": true}
++
++func (fs *fakeFS) globArgs(args []string) []string {
++	out := args[:1:1]
++	for _, a := range args[1:] {
++		p := fs.resolve(a)
++		if strings.HasPrefix(a, "-") || !strings.ContainsAny(a, "*?") || strings.HasPrefix(p, "/proc/") {
++			out = append(out, a)
++			continue
++		}
++		// `/etc/*`: only part of it is tracked, so it is not ours to expand
++		if known, _ := sysKnown(p); known && !fs.nas && (fs.ents[path.Dir(p)] == nil || path.Dir(p) == "/dev") {
++			out = append(out, a)
++			continue
++		}
++		out = append(out, fs.globExpand(a)...)
++	}
++	return out
++}
++
++type lsItem struct {
++	name string // as typed
++	p    string
++	e    *fakeEnt
++}
++
++func lsSize(e *fakeEnt) string {
++	if e.dev != "" {
++		return e.dev // a device shows its numbers, not a size
++	}
++	return fmt.Sprint(e.size)
++}
++
++func (fs *fakeFS) lsLine(shown, p string, e *fakeEnt) string {
++	return fmt.Sprintf("%s 1 %s %8s %s %s\n", permOf(path.Base(p), e), fs.owner(p), lsSize(e), lsTime(e.mt), shown)
++}
++
++func (fs *fakeFS) lsCmd(args []string, answer func(string) (string, string)) (string, bool, string, bool) {
++	var long, all, one, self bool
++	var flags, paths []string
++	for _, a := range args {
++		if strings.HasPrefix(a, "--") {
++			flags = append(flags, a)
++			all = all || a == "--all" || a == "--almost-all"
++			self = self || a == "--directory"
++			continue
++		}
++		if strings.HasPrefix(a, "-") && len(a) > 1 {
++			flags = append(flags, a)
++			long = long || strings.ContainsRune(a, 'l')
++			all = all || strings.ContainsAny(a, "aA")
++			one = one || strings.ContainsRune(a, '1')
++			self = self || strings.ContainsRune(a, 'd')
++			continue
++		}
++		paths = append(paths, a)
++	}
++	if len(paths) == 0 {
++		paths = []string{fs.cwd}
++		if self {
++			paths = []string{"."}
++		}
++	}
++	var errs strings.Builder
++	var files, dirs []lsItem
++	var askFiles, askDirs []string
++	for _, a := range paths {
++		p := fs.resolve(a)
++		if strings.HasPrefix(a, "~") {
++			a = p // the shell expands it before ls sees it
++		}
++		fs.growPath(p)
++		e := fs.ents[p]
++		if e == nil && p == "/proc" {
++			e = &fakeEnt{dir: true, mt: bootEpoch()}
++		}
++		// a system path the fs does not track: the answer table knows it, "No
++		// such file" would be a giveaway
++		if e == nil && !fs.nas {
++			known, dir := sysKnown(p)
++			if known && dir {
++				askDirs = append(askDirs, a)
++				continue
++			}
++			if known || len(paths) == 1 && !fs.fsZone(p) {
++				askFiles = append(askFiles, a)
++				continue
++			}
++		}
++		switch {
++		case e == nil:
++			errs.WriteString("ls: cannot access '" + a + "': No such file or directory\n")
++		case e.dir && !self:
++			dirs = append(dirs, lsItem{a, p, e})
++		default:
++			files = append(files, lsItem{a, p, e})
++		}
++	}
++	if len(askFiles)+len(askDirs) == len(paths) && (len(paths) == 1 || len(askFiles) == 0 || len(askDirs) == 0) {
++		fs.lsAsked = paths
++		return "", true, "", false // none is ours: the whole line goes there
++	}
++	ask := func(names []string) string {
++		if len(names) == 0 {
++			return ""
++		}
++		out, _ := answer(strings.Join(append(append([]string{"ls"}, flags...), names...), " "))
++		if modelChatter(out) {
++			out = ""
++		}
++		if strings.TrimSpace(out) == "" {
++			for _, n := range names {
++				errs.WriteString("ls: cannot access '" + n + "': No such file or directory\n")
++			}
++			return ""
++		}
++		return strings.TrimRight(out, "\n") + "\n"
++	}
++	known, listed := ask(askFiles), ask(askDirs)
++	if len(askDirs) == 1 && listed != "" {
++		listed = askDirs[0] + ":\n" + listed
++	}
++
++	sep := "  "
++	if fs.piped || one {
++		sep = "\n"
++	}
++	var b strings.Builder
++	b.WriteString(errs.String())
++	sort.SliceStable(files, func(i, j int) bool { return files[i].name < files[j].name })
++	sort.SliceStable(dirs, func(i, j int) bool { return dirs[i].name < dirs[j].name })
++	var names []string
++	for _, f := range files {
++		if long {
++			b.WriteString(fs.lsLine(f.name, f.p, f.e))
++		} else {
++			names = append(names, f.name)
++		}
++	}
++	if len(names) > 0 {
++		b.WriteString(strings.Join(names, sep) + "\n")
++	}
++	b.WriteString(known)
++	some := len(files) > 0 || known != ""
++	for _, d := range dirs {
++		if some {
++			b.WriteString("\n")
++		}
++		some = true
++		if len(paths) > 1 {
++			b.WriteString(d.name + ":\n")
++		}
++		fs.lsDir(&b, d.p, d.e, long, all, sep)
++	}
++	if listed != "" {
++		if some {
++			b.WriteString("\n")
++		}
++		b.WriteString(listed)
++	}
++	return strings.TrimSuffix(b.String(), "\n"), errs.Len() == 0, "atlas-fakefs", true
++}
++
++// lsDir writes the listing of one folder.
++func (fs *fakeFS) lsDir(b *strings.Builder, p string, e *fakeEnt, long, all bool, sep string) {
++	type kid struct {
++		name string
++		e    *fakeEnt
++	}
++	var kids []kid
++	have := map[string]bool{}
++	for k, v := range fs.ents {
++		if k != p && path.Dir(k) == p {
++			kids = append(kids, kid{path.Base(k), v})
++			have[path.Base(k)] = true
++		}
++	}
++	for n, v := range fs.virtKids(p) {
++		if !have[n] {
++			kids = append(kids, kid{n, v})
++		}
++	}
++	sort.Slice(kids, func(i, j int) bool { return kids[i].name < kids[j].name })
++	if !all {
++		var vis []kid
++		for _, k := range kids {
++			if !strings.HasPrefix(k.name, ".") {
++				vis = append(vis, k)
++			}
++		}
++		kids = vis
++	}
++	if !long {
++		var names []string
++		for _, k := range kids {
++			names = append(names, k.name)
++		}
++		b.WriteString(strings.Join(names, sep) + "\n")
++		return
++	}
++	var total int64
++	for _, k := range kids {
++		total += k.e.size / 1024
++		if k.e.size%1024 != 0 || k.e.size == 0 {
++			total++
++		}
++	}
++	fmt.Fprintf(b, "total %d\n", total)
++	if all {
++		fmt.Fprintf(b, "drwxr-xr-x  %2d %s %8d %s .\n", 2+len(kids)/2, fs.owner(p), e.size, lsTime(e.mt))
++		fmt.Fprintf(b, "drwxr-xr-x 21 %s %8d %s ..\n", fs.owner(path.Dir(p)), 4096, lsTime(e.mt))
++	}
++	for _, k := range kids {
++		b.WriteString(fs.lsLine(k.name, strings.TrimSuffix(p, "/")+"/"+k.name, k.e))
++	}
++}
++
++// lsMissing is what ls says when nobody knows the paths it was asked for.
++func (fs *fakeFS) lsMissing() (string, bool) {
++	var b strings.Builder
++	for _, a := range fs.lsAsked {
++		if known, _ := sysKnown(fs.resolve(a)); known {
++			return "", false
++		}
++		b.WriteString("ls: cannot access '" + a + "': No such file or directory\n")
++	}
++	return b.String(), b.Len() > 0
++}
+diff --git a/internal/protocols/strategies/SSH/fakefs_ls_test.go b/internal/protocols/strategies/SSH/fakefs_ls_test.go
+new file mode 100644
+index 0000000..ae7d5af
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_ls_test.go
+@@ -0,0 +1,104 @@
++// ATLAS//ICE addition (2026-12-24), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"strings"
++	"testing"
++)
++
++const botLS = `ls -la ~/.local/share/TelegramDesktop/tdata /home/*/.local/share/TelegramDesktop/tdata /dev/ttyGSM* /dev/ttyUSB-mod* /var/spool/sms/* /var/log/smsd.log /etc/smsd.conf* /usr/bin/qmuxd /var/qmux_connect_socket /etc/config/simman /dev/modem* /var/config/sms/*`
++
++// asked records what reaches the answer table and the AI.
++func asked(t *testing.T, fs *fakeFS, line string) (string, []string) {
++	t.Helper()
++	var q []string
++	out, _ := fs.exec(line, func(s string) (string, string) { q = append(q, s); return "", "LLMHoneypot" })
++	return out, q
++}
++
++func TestLsManyMissingPaths(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	for p := range fs.ents { // a machine without the SMS gateway
++		if strings.Contains(p, "sms") || strings.HasPrefix(p, "/dev/tty") {
++			delete(fs.ents, p)
++		}
++	}
++	out, q := asked(t, fs, botLS)
++	if len(q) != 0 {
++		t.Errorf("the AI was asked: %q", q)
++	}
++	want := []string{}
++	for _, p := range []string{"/root/.local/share/TelegramDesktop/tdata", "/home/*/.local/share/TelegramDesktop/tdata",
++		"/dev/ttyGSM*", "/dev/ttyUSB-mod*", "/var/spool/sms/*", "/var/log/smsd.log", "/etc/smsd.conf*", "/usr/bin/qmuxd",
++		"/var/qmux_connect_socket", "/etc/config/simman", "/dev/modem*", "/var/config/sms/*"} {
++		want = append(want, "ls: cannot access '"+p+"': No such file or directory")
++	}
++	if strings.TrimSpace(out) != strings.Join(want, "\n") {
++		t.Fatalf("got:\n%s\nwant:\n%s", out, strings.Join(want, "\n"))
++	}
++	if out, _ := asked(t, fs, botLS+" 2>/dev/null"); strings.TrimSpace(out) != "" {
++		t.Fatalf("2>/dev/null must be silent: %q", out)
++	}
++}
++
++// The bot's line on the machine as it is: what is there is listed, the rest is
++// an error.
++func TestLsBotFindsTheSMSGateway(t *testing.T) {
++	out, q := asked(t, newFakeFS("root", "198.51.100.7"), botLS)
++	if len(q) != 0 || strings.Count(out, "cannot access") != 8 || !strings.Contains(out, "/dev/ttyGSM0") {
++		t.Fatalf("asked %q, %d errors: %s", q, strings.Count(out, "cannot access"), out)
++	}
++}
++
++func TestLsOneMissingForeignPath(t *testing.T) {
++	out, _ := asked(t, newFakeFS("root", "198.51.100.7"), "ls /etc/config/simman")
++	if strings.TrimSpace(out) != "ls: cannot access '/etc/config/simman': No such file or directory" {
++		t.Fatalf("got %q", out)
++	}
++}
++
++// Errors first, then files by the name typed, then the folders with a header.
++func TestLsOrder(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	out, _ := asked(t, fs, "ls /srv/invoices /root/nope /root/.bashrc")
++	if !strings.HasPrefix(out, "ls: cannot access '/root/nope': No such file or directory\n/root/.bashrc\n\n/srv/invoices:\n") {
++		t.Fatalf("got %q", out)
++	}
++	if strings.Contains(out, "/root/.bashrc:") {
++		t.Fatalf("a file has no header: %q", out)
++	}
++	if out, _ := asked(t, fs, "ls /srv/invoices /root/nope 2>/dev/null"); !strings.HasPrefix(out, "/srv/invoices:\n") {
++		t.Fatalf("got %q", out)
++	}
++}
++
++// What the box has but this disk does not track is asked for on its own.
++func TestLsMixedWithSystemPath(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	var q []string
++	out, _ := fs.exec("ls /root/nope /etc/passwd /etc/ssh", func(s string) (string, string) {
++		q = append(q, s)
++		if s == "ls /etc/passwd" {
++			return "/etc/passwd", "x"
++		}
++		return "sshd_config", "x"
++	})
++	if out != "ls: cannot access '/root/nope': No such file or directory\n/etc/passwd\n\n/etc/ssh:\nsshd_config\n" {
++		t.Fatalf("got %q, asked %q", out, q)
++	}
++}
++
++func TestGlobInTheMiddle(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	out, _ := asked(t, fs, "ls -a /home/*/.bash_logout")
++	if out != "/home/accounting/.bash_logout  /home/admin/.bash_logout\n" {
++		t.Fatalf("got %q", out)
++	}
++	if out, _ := asked(t, fs, "ls /home/*"); strings.Contains(out, "cannot access") || !strings.Contains(out, "/home/admin:") {
++		t.Fatalf("got %q", out)
++	}
++	// a leading dot is never matched by a star
++	if out, _ := asked(t, fs, "ls -d /home/admin/*"); !strings.Contains(out, "'/home/admin/*': No such file") {
++		t.Fatalf("got %q", out)
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/fakefs_pipe_nl_test.go b/internal/protocols/strategies/SSH/fakefs_pipe_nl_test.go
+new file mode 100644
+index 0000000..14c9873
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_pipe_nl_test.go
+@@ -0,0 +1,23 @@
++// ATLAS//ICE addition (2026-12-24), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"strings"
++	"testing"
++)
++
++// head and tail end in a newline, so the next command starts on its own line.
++func TestHeadTailKeepTheNewline(t *testing.T) {
++	for _, c := range []string{"find /var/spool/sms -type d | head -2", "ls -la /var/spool/sms/incoming | tail -1", "ls /var/spool/sms | head -2",
++		"cat /etc/smsd.conf | head -2", "cat /etc/smsd.conf | grep GSM1", "find /var/spool/sms | sort | tail -n 2"} {
++		out, _ := asked(t, newFakeFS("root", "198.51.100.7"), c+"; echo NEXT")
++		if !strings.HasSuffix(out, "\nNEXT\n") {
++			t.Errorf("%s: %q", c, out)
++		}
++	}
++	for c, want := range map[string]string{"printf 'a\\nb' | tail -1; echo X": "bX\n", "printf abc | head -c 2; echo X": "abX\n", "printf 'a\\nb\\n' | tail -1; echo X": "b\nX\n"} {
++		if out, _ := asked(t, newFakeFS("root", "198.51.100.7"), c); out != want {
++			t.Errorf("%s: %q, want %q", c, out, want)
++		}
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/fakefs_sms.go b/internal/protocols/strategies/SSH/fakefs_sms.go
+new file mode 100644
+index 0000000..0765b20
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_sms.go
+@@ -0,0 +1,151 @@
++// ATLAS//ICE addition (2026-12-24), not part of upstream Beelzebub.
++//
++// The SMS gateway of backup-office: a GSM stick and smstools (smsd) that text
++// the backup report every night, and the codes a few services sent to that
++// number. Some bots look for machines that receive verification codes; nothing
++// here receives anything. Every message is invented and dated from now, every
++// number is from the ranges kept for fiction (UK 07700 900xxx).
++package SSH
++
++import (
++	"fmt"
++	"hash/fnv"
++	"math/rand"
++	"path"
++	"sort"
++	"strings"
++	"time"
++)
++
++const smsdConf = `# smsd (smstools 3): backup alerts by text message
++devices = GSM1
++outgoing = /var/spool/sms/outgoing
++checked = /var/spool/sms/checked
++incoming = /var/spool/sms/incoming
++sent = /var/spool/sms/sent
++failed = /var/spool/sms/failed
++logfile = /var/log/smsd.log
++loglevel = 5
++delaytime = 10
++receive_before_send = no
++autosplit = 3
++
++[GSM1]
++device = /dev/ttyGSM0
++baudrate = 115200
++incoming = yes
++memory_start = 1
++report = no
++`
++
++type smsFile struct {
++	data string
++	mt   time.Time
++}
++
++// services that do not exist, and how each words its code
++var smsServices = []struct{ from, text string }{
++	{"Ostrelio", "Ostrelio Cloud: your verification code is %06d. It expires in 10 minutes."},
++	{"Bramvolt", "%06d is your Bramvolt login code. Never share it with anyone."},
++	{"Fendrakt", "Fendrakt Invoicing code: %06d. Valid for 5 minutes."},
++	{"Ostrelio", "Ostrelio Cloud: %06d is the code to add a new device to your account."},
++}
++
++func smsRand(key, what string) *rand.Rand {
++	h := fnv.New64a()
++	h.Write([]byte(key + "|sms|" + what))
++	return rand.New(rand.NewSource(int64(h.Sum64())))
++}
++
++const smsStamp = "06-01-02 15:04:05"
++
++// smsSpool is the spool and the log as they stand at now. Each night and each
++// week is drawn from its own date, so what a visitor saw is still there tomorrow.
++func smsSpool(key string, now time.Time) map[string]smsFile {
++	out := map[string]smsFile{}
++	r := smsRand(key, "office")
++	owner, second := 100+r.Intn(400), 500+r.Intn(400)
++	letters := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
++	name := func(r *rand.Rand) string {
++		b := make([]byte, 6)
++		for i := range b {
++			b[i] = letters[r.Intn(len(letters))]
++		}
++		return string(b)
++	}
++	type line struct {
++		at   time.Time
++		text string
++	}
++	var log []line
++	say := func(at time.Time, who, format string, a ...any) {
++		log = append(log, line{at, fmt.Sprintf("%s,5, %s: %s", at.Format("2006-01-02 15:04:05"), who, fmt.Sprintf(format, a...))})
++	}
++	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
++	for d := 0; d < 12; d++ {
++		day := midnight.AddDate(0, 0, -d)
++		r := smsRand(key, day.Format("2006-01-02"))
++		at := day.Add(2*time.Hour + time.Duration(9+r.Intn(14))*time.Minute + time.Duration(r.Intn(60))*time.Second)
++		text := fmt.Sprintf("backup-office: nightly backup OK, %d.%d GB in %d min", 4, 1+r.Intn(5), 9+r.Intn(8))
++		if r.Intn(9) == 0 {
++			text = "backup-office: nightly backup WARNING, rsync to nas-01 retried twice, then OK"
++		}
++		id, file := 1+(day.YearDay()*2)%255, "alert."+name(r)
++		to := owner
++		if day.Weekday() == time.Sunday {
++			to = second
++		}
++		took := 3 + r.Intn(5)
++		sent := at.Add(time.Duration(6+r.Intn(9)) * time.Second)
++		if sent.After(now) {
++			continue
++		}
++		say(at, "smsd", "Moved file /var/spool/sms/outgoing/%s to /var/spool/sms/checked", file)
++		say(sent, "GSM1", "SMS sent, Message_id: %d, To: 447700900%03d, sending time %d sec.", id, to, took)
++		out["/var/spool/sms/sent/"+file] = smsFile{fmt.Sprintf("To: 447700900%03d\nModem: GSM1\nSent: %s\nMessage_id: %d\n\n%s\n", to, sent.Format(smsStamp), id, text), sent}
++	}
++	// one code a week, always a few days old: long expired
++	week := midnight.AddDate(0, 0, -int(midnight.Weekday()))
++	for w := 1; w <= 5; w++ {
++		start := week.AddDate(0, 0, -7*w)
++		r := smsRand(key, "week "+start.Format("2006-01-02"))
++		at := start.AddDate(0, 0, 1+r.Intn(4)).Add(time.Duration(9*3600+r.Intn(8*3600)) * time.Second)
++		s := smsServices[r.Intn(len(smsServices))]
++		text := fmt.Sprintf(s.text, 100000+r.Intn(900000))
++		got := at.Add(time.Duration(4+r.Intn(12)) * time.Second)
++		say(got, "GSM1", "SMS received, From: %s", s.from)
++		out["/var/spool/sms/incoming/GSM1."+name(r)] = smsFile{fmt.Sprintf("From: %s\nFrom_TOA: D0 alphanumeric, unknown\nFrom_SMSC: 447700900%03d\nSent: %s\nReceived: %s\nSubject: GSM1\nModem: GSM1\nReport: no\nAlphabet: ISO\nLength: %d\n\n%s\n",
++			s.from, 900+r.Intn(99), at.Format(smsStamp), got.Format(smsStamp), len(text), text), got}
++	}
++	sort.SliceStable(log, func(i, j int) bool { return log[i].at.Before(log[j].at) })
++	var b strings.Builder
++	last := now
++	for _, l := range log {
++		b.WriteString(l.text + "\n")
++		last = l.at
++	}
++	out["/var/log/smsd.log"] = smsFile{b.String(), last}
++	return out
++}
++
++// seedSMS puts the gateway on the machine. The install's own canary key makes
++// its messages unlike any other install's.
++func (fs *fakeFS) seedSMS() {
++	now := time.Now()
++	old := now.Add(-37400000 * time.Second).Unix()
++	for _, d := range []string{"", "/checked", "/failed", "/incoming", "/outgoing", "/sent"} {
++		fs.ents["/var/spool/sms"+d] = &fakeEnt{dir: true, size: 4096, mt: old}
++	}
++	for p, f := range smsSpool(fs.key, now) {
++		fs.ents[p] = &fakeEnt{data: f.data, size: int64(len(f.data)), mt: f.mt.Unix()}
++		if d := fs.ents[path.Dir(p)]; d != nil && f.mt.Unix() > d.mt {
++			d.mt = f.mt.Unix()
++			if strings.Contains(p, "/sent/") {
++				fs.ents["/var/spool/sms/outgoing"].mt = d.mt
++				fs.ents["/var/spool/sms/checked"].mt = d.mt
++			}
++		}
++	}
++	fs.ents["/etc/smsd.conf"] = &fakeEnt{data: smsdConf, size: int64(len(smsdConf)), mt: old + 86400}
++	fs.ents["/dev/ttyGSM0"] = &fakeEnt{dev: "188, 0", mode: "crw-rw----", own: "root dialout", mt: fs.ents["/var/log/smsd.log"].mt}
++}
+diff --git a/internal/protocols/strategies/SSH/fakefs_sms_test.go b/internal/protocols/strategies/SSH/fakefs_sms_test.go
+new file mode 100644
+index 0000000..b0811b0
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_sms_test.go
+@@ -0,0 +1,89 @@
++// ATLAS//ICE addition (2026-12-24), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"regexp"
++	"strings"
++	"testing"
++	"time"
++)
++
++func smsFiles(fs *fakeFS) map[string]string {
++	out := map[string]string{}
++	for p, e := range fs.ents {
++		if strings.HasPrefix(p, "/var/spool/sms/") && !e.dir {
++			out[p] = e.data
++		}
++	}
++	return out
++}
++
++func TestSMSGatewayIsFoundAndReadable(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	out, q := asked(t, fs, "ls -la /dev/ttyGSM* /etc/smsd.conf* /var/log/smsd.log /var/spool/sms/*")
++	if len(q) != 0 || strings.Contains(out, "cannot access") {
++		t.Fatalf("asked %q, got %q", q, out)
++	}
++	for _, w := range []string{"crw-rw---- 1 root dialout", "188, 0", "/dev/ttyGSM0", "/etc/smsd.conf", "/var/log/smsd.log", "/var/spool/sms/incoming:", "/var/spool/sms/sent:", "/var/spool/sms/outgoing:"} {
++		if !strings.Contains(out, w) {
++			t.Errorf("missing %q in %q", w, out)
++		}
++	}
++	if out, _ := asked(t, fs, "cat /etc/smsd.conf"); !strings.Contains(out, "device = /dev/ttyGSM0") {
++		t.Errorf("got %q", out)
++	}
++	if out, _ := asked(t, fs, "stat /dev/ttyGSM0"); !strings.Contains(out, "character special file") || !strings.Contains(out, "(0660/crw-rw----)") {
++		t.Errorf("got %q", out)
++	}
++	if out, _ := asked(t, fs, "locate smsd"); !strings.Contains(out, "/etc/smsd.conf") || !strings.Contains(out, "/var/log/smsd.log") {
++		t.Errorf("got %q", out)
++	}
++	alerts, codes := 0, 0
++	for p, d := range smsFiles(fs) {
++		if strings.Contains(p, "/sent/") && strings.Contains(d, "nightly backup") {
++			alerts++
++		}
++		if strings.Contains(p, "/incoming/") && regexp.MustCompile(`\b\d{6}\b`).MatchString(d) {
++			codes++
++		}
++	}
++	if alerts < 5 || codes < 2 {
++		t.Fatalf("%d alerts, %d codes", alerts, codes)
++	}
++}
++
++// Fiction ranges only: UK 07700 900xxx, US 555-01xx.
++func TestSMSNumbersAreFiction(t *testing.T) {
++	ok := regexp.MustCompile(`^(?:447700900\d{3}|1\d{3}55501\d{2})$`)
++	fs := newFakeFS("root", "198.51.100.7")
++	all := fs.ents["/var/log/smsd.log"].data + fs.ents["/etc/smsd.conf"].data
++	for _, d := range smsFiles(fs) {
++		all += d
++	}
++	for _, n := range regexp.MustCompile(`(?:To: |From: |SMSC: )?\+?\d{10,}`).FindAllString(all, -1) {
++		if d := regexp.MustCompile(`\d{10,}`).FindString(n); !ok.MatchString(d) {
++			t.Errorf("number outside the fiction ranges: %q", n)
++		}
++	}
++}
++
++// The same night reads the same on every visit, and no two installs match.
++func TestSMSStableAndPerInstall(t *testing.T) {
++	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
++	a, b, c := smsSpool("k1", now), smsSpool("k1", now.Add(20*time.Hour)), smsSpool("k2", now)
++	same, other := 0, 0
++	for p, f := range a {
++		if g, ok := b[p]; ok && g.data == f.data && g.mt.Equal(f.mt) {
++			same++
++		}
++		if g, ok := c[p]; ok && g.data == f.data {
++			other++
++		}
++		if f.mt.After(now) {
++			t.Errorf("%s is from the future: %v", p, f.mt)
++		}
++	}
++	if same < len(a)-2 || other > 2 {
++		t.Fatalf("%d of %d stay, %d shared by another install", same, len(a), other)
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/nas.go b/internal/protocols/strategies/SSH/nas.go
+index a3a10c2..7434c08 100644
+--- a/internal/protocols/strategies/SSH/nas.go
++++ b/internal/protocols/strategies/SSH/nas.go
+@@ -433,10 +433,26 @@ func (fs *fakeFS) denied(p string, write bool) bool {
+ 	return write && !under(homeOf(fs.user), "/tmp", "/var/tmp", "/dev/shm", "/dev/null", "/backup/invoices", nasMaze)
+ }
+ 
++// officeIDs are the first machine's ids, as its /etc/passwd and /etc/group say.
++var officeIDs = map[string]int{"root": 0, "admin": 1000, "accounting": 1001, "dialout": 20}
++
+ func (fs *fakeFS) ownedBy(p string) (uid int, user string, gid int, group string) {
+ 	under := func(d string) bool { return p == d || strings.HasPrefix(p, d+"/") }
+ 	switch {
+ 	case !fs.nas:
++		own := ""
++		if e := fs.ents[p]; e != nil {
++			own = e.own
++		}
++		switch {
++		case own != "":
++			u, g, _ := strings.Cut(own, " ")
++			return officeIDs[u], u, officeIDs[g], g
++		case under("/home/admin"):
++			return 1000, "admin", 1000, "admin"
++		case under("/home/accounting"):
++			return 1001, "accounting", 1001, "accounting"
++		}
+ 	case under("/home/backup"), under("/backup/invoices"), under(nasMaze):
+ 		return nasUID, nasUser, nasUID, nasUser
+ 	case under("/backup/keys"):
+diff --git a/internal/protocols/strategies/SSH/nas_test.go b/internal/protocols/strategies/SSH/nas_test.go
+index c90ce76..35ef032 100644
+--- a/internal/protocols/strategies/SSH/nas_test.go
++++ b/internal/protocols/strategies/SSH/nas_test.go
+@@ -298,6 +298,7 @@ func TestNASArchiveIsTheSameMaze(t *testing.T) {
+ 	if there := sessRun(s, "ls /backup/archive"); there != here {
+ 		t.Fatalf("%q, on the first %q", there, here)
+ 	}
++	hereSub = strings.Replace(hereSub, "/var/backups/nas/", "/backup/archive/", 1) // ls names a file as typed
+ 	if there := sessRun(s, "ls /backup/archive/"+sub); there != hereSub || there == "" {
+ 		t.Fatalf("%q, on the first %q", there, hereSub)
+ 	}
+diff --git a/internal/protocols/strategies/SSH/persistence.go b/internal/protocols/strategies/SSH/persistence.go
+index 31a67d3..7c84775 100644
+--- a/internal/protocols/strategies/SSH/persistence.go
++++ b/internal/protocols/strategies/SSH/persistence.go
+@@ -5,7 +5,9 @@
+ // same password is tried from any IP. Botnets spread a list over many IPs, one
+ // attempt each, so the per-IP count alone never fires for them. A bot whose first
+ // guess works may suspect a honeypot; one that gets in on the third try thinks it
+-// found the password. Counts are forgotten after an hour without attempts. Off
++// found the password. Once in, with any valid password, an IP gets no other one:
++// some bots come back with a random password to see whether everything works.
++// Counts are forgotten after an hour without attempts. Off
+ // when the variable is unset, 0 or not a number.
+ package SSH
+ 
+@@ -20,6 +22,9 @@ import (
+ // persistenceMax bounds the IPs remembered, so a scan cannot grow the map forever.
+ const persistenceMax = 10000
+ 
++// enteredMax bounds the passwords remembered for one IP.
++const enteredMax = 16
++
+ type attempts struct {
+ 	n    int
+ 	last time.Time
+@@ -47,10 +52,19 @@ func persistenceFromEnv() *persistence {
+ // gate counts attempts both per IP and per password.
+ type gate struct {
+ 	byIP, byPassword *persistence
++
++	mu sync.Mutex
++	in map[string]*entered // who got in, and with which passwords
++}
++
++// entered: the passwords that let one IP in, as hashes.
++type entered struct {
++	pw   map[uint64]bool
++	last time.Time
+ }
+ 
+ func newGate(n int, quiet time.Duration) *gate {
+-	return &gate{byIP: newPersistence(n, quiet), byPassword: newPersistence(n, quiet)}
++	return &gate{byIP: newPersistence(n, quiet), byPassword: newPersistence(n, quiet), in: map[string]*entered{}}
+ }
+ 
+ func gateFromEnv() *gate {
+@@ -58,16 +72,78 @@ func gateFromEnv() *gate {
+ 	return newGate(p.n, p.quiet)
+ }
+ 
+-// admit counts one attempt and says whether it is let in. Both counts always
+-// move, so neither depends on the other.
++// admit counts one attempt and says whether it is let in. An IP already in is
++// let in with its own passwords only, and is not counted. For the others both
++// counts always move, so neither depends on the other.
+ func (g *gate) admit(ip, password string, now time.Time) bool {
+-	h := fnv.New64a()
+-	h.Write([]byte(password)) // kept as a hash: no attacker strings pile up in memory
++	if g.byIP.n <= 0 {
++		return false
++	}
++	h := pwHash(password)
++	if own, in := g.known(ip, h, now); in {
++		return own
++	}
+ 	byIP := g.byIP.admit(ip, now)
+-	byPassword := g.byPassword.admit(strconv.FormatUint(h.Sum64(), 36), now)
++	byPassword := g.byPassword.admit(strconv.FormatUint(h, 36), now)
+ 	return byIP || byPassword
+ }
+ 
++// enter remembers that ip got in with password.
++func (g *gate) enter(ip, password string, now time.Time) {
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	e := g.in[ip]
++	if e == nil || now.Sub(e.last) > g.byIP.quiet {
++		if e == nil && len(g.in) >= persistenceMax {
++			g.prune(now)
++		}
++		e = &entered{pw: map[uint64]bool{}}
++		g.in[ip] = e
++	}
++	if len(e.pw) < enteredMax {
++		e.pw[pwHash(password)] = true
++	}
++	e.last = now
++}
++
++// known: is ip in already, and was it with this password?
++func (g *gate) known(ip string, h uint64, now time.Time) (own, in bool) {
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	e := g.in[ip]
++	if e == nil {
++		return false, false
++	}
++	if now.Sub(e.last) > g.byIP.quiet {
++		delete(g.in, ip)
++		return false, false
++	}
++	e.last = now
++	return e.pw[h], true
++}
++
++// prune drops the IPs gone quiet; if none are, half of them go.
++func (g *gate) prune(now time.Time) {
++	for ip, e := range g.in {
++		if now.Sub(e.last) > g.byIP.quiet {
++			delete(g.in, ip)
++		}
++	}
++	for ip := range g.in {
++		if len(g.in) < persistenceMax/2 {
++			break
++		}
++		delete(g.in, ip)
++	}
++}
++
++// pwHash: passwords are kept as hashes, no attacker strings pile up in memory.
++func pwHash(password string) uint64 {
++	h := fnv.New64a()
++	h.Write([]byte(password))
++	return h.Sum64()
++}
++
+ // admit counts one password attempt from ip and says whether it is let in.
+ func (p *persistence) admit(ip string, now time.Time) bool {
+ 	if p.n <= 0 {
+diff --git a/internal/protocols/strategies/SSH/persistence_test.go b/internal/protocols/strategies/SSH/persistence_test.go
+index 4776181..eb935a0 100644
+--- a/internal/protocols/strategies/SSH/persistence_test.go
++++ b/internal/protocols/strategies/SSH/persistence_test.go
+@@ -96,3 +96,60 @@ func TestAdmitGateOff(t *testing.T) {
+ 		}
+ 	}
+ }
++
++// A bot that gets in with a common password and then tries random ones is
++// checking for a honeypot: whoever is in already gets no other password.
++func TestAdmitRefusesOthersOnceIn(t *testing.T) {
++	g := newGate(3, time.Hour)
++	t0 := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
++	const ip = "198.51.100.7"
++	g.admit(ip, "root", t0) // the password list lets it in
++	g.enter(ip, "root", t0)
++	for i, pw := range []string{"k3Vx9QpL", "zR7mW2bT", "Hq8sN4cY", "pD5gJ1vF", "aX6tK9eU"} {
++		if g.admit(ip, pw, t0.Add(time.Duration(i+1)*time.Second)) {
++			t.Fatalf("random password %d of an IP already in was let in", i+1)
++		}
++	}
++	if !g.admit(ip, "root", t0.Add(10*time.Second)) {
++		t.Fatal("its own password must keep working")
++	}
++	// not through the other door either: a password many IPs tried
++	for i, other := range []string{"198.51.100.8", "198.51.100.9", "198.51.100.10"} {
++		g.admit(other, "Aruba!2020", t0.Add(time.Duration(i)*time.Minute))
++	}
++	if g.admit(ip, "Aruba!2020", t0.Add(4*time.Minute)) {
++		t.Fatal("the per-password count must not let it in with a second password")
++	}
++}
++
++func TestAdmitPersistentKeepsItsPassword(t *testing.T) {
++	g := newGate(3, time.Hour)
++	t0 := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
++	const ip = "198.51.100.7"
++	g.admit(ip, "a", t0)
++	g.admit(ip, "b", t0)
++	if !g.admit(ip, "c", t0) {
++		t.Fatal("the third attempt gets in")
++	}
++	g.enter(ip, "c", t0)
++	if g.admit(ip, "d", t0) || g.admit(ip, "a", t0) {
++		t.Fatal("after getting in, only the password that worked works")
++	}
++	if !g.admit(ip, "c", t0.Add(50*time.Minute)) {
++		t.Fatal("the password that worked must keep working")
++	}
++	if g.admit(ip, "e", t0.Add(3*time.Hour)) {
++		t.Fatal("after an hour of quiet the count starts again")
++	}
++}
++
++func TestAdmitEnteredBounded(t *testing.T) {
++	g := newGate(3, time.Hour)
++	t0 := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
++	for i := 0; i < persistenceMax+500; i++ {
++		g.enter(string(rune(i)), "x", t0)
++	}
++	if len(g.in) > persistenceMax {
++		t.Fatalf("kept %d IPs, max %d", len(g.in), persistenceMax)
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/ssh.go b/internal/protocols/strategies/SSH/ssh.go
+index f9ea584..716c3f9 100644
+--- a/internal/protocols/strategies/SSH/ssh.go
++++ b/internal/protocols/strategies/SSH/ssh.go
+@@ -85,13 +85,22 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 
+ 				// Inline SSH command
+ 				if sess.RawCommand() != "" {
+-					commandOutput, handlerName := shell.exec(sess.RawCommand(), answerOne)
++					var commandOutput, handlerName string
++					scp := isScpSend(sess.RawCommand()) // ATLAS//ICE (fakefs_copy.go)
++					if scp {
++						commandOutput = shell.scpSend(sess.RawCommand(), sess, 30*time.Second)
++						handlerName = "atlas-fakefs"
++					} else {
++						commandOutput, handlerName = shell.exec(sess.RawCommand(), answerOne)
++					}
+ 					var newEntries []plugins.Message
+ 					newEntries = append(newEntries, plugins.Message{Role: plugins.USER.String(), Content: sess.RawCommand()})
+ 					newEntries = append(newEntries, plugins.Message{Role: plugins.ASSISTANT.String(), Content: commandOutput})
+ 					// Append the new entries to the store.
+ 					sshStrategy.Sessions.Append(sessionKey, newEntries...)
+-					sess.Write([]byte(commandOutput))
++					if !scp { // scp has sent its files; this is the note for the log
++						sess.Write([]byte(commandOutput))
++					}
+ 					tr.TraceEvent(tracer.Event{
+ 						Msg:           "SSH Raw Command",
+ 						Protocol:      tracer.SSH.String(),
+@@ -227,16 +236,22 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 					return false
+ 				}
+ 				// ATLAS//ICE: also let in an IP, or a password, that keeps trying (see persistence.go)
+-				persistent := admitPersistent.admit(host, password, time.Now())
++				now := time.Now()
++				persistent := admitPersistent.admit(host, password, now)
+ 				// ATLAS//ICE: SHELL_PASSWORD_REALISM (default on) — once the
+ 				// attacker changes a password only the last-set one admits,
+ 				// like a real sshd
+ 				if ok, decided := acctAdmit(ctx.User(), password, host); decided {
+ 					if !ok {
+ 						time.Sleep(realismRejectDelay) // sshd's pause after a wrong password
++					} else {
++						admitPersistent.enter(host, password, now)
+ 					}
+ 					return ok
+ 				}
++				if matched || persistent {
++					admitPersistent.enter(host, password, now)
++				}
+ 				return matched || persistent
+ 			},
+ 		}
