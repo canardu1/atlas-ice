@@ -155,6 +155,16 @@ summary{display:inline-flex;align-items:center;min-height:34px;padding:0 14px;fo
 .sys .btn{margin-left:auto}#flat{margin-bottom:12px;border-color:var(--green)}
 #facts b{color:var(--ink);font-size:inherit;text-shadow:none}
 @media(max-width:700px){.sys .btn{margin-left:0;width:100%}}
+.shots{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:8px}
+.shots li{--k:var(--dim);display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:11px 12px;background:var(--well);border:1px solid var(--line);border-left:4px solid var(--k)}
+.shots li>div{flex:1 1 230px;min-width:0}.shots li>b{font:700 26px/1 "Chakra Petch",sans-serif;color:var(--k);min-width:20px}
+.shots h5{margin:0;font:700 16px/1.3 "Chakra Petch",sans-serif;color:var(--ink)}.shots h5 em{font:600 12px/1 "JetBrains Mono",monospace;color:var(--k);margin-left:8px;font-style:normal}
+.shots p{margin:3px 0 0;font-size:14px;color:var(--dim)}.shots .load{flex:1 1 100%}
+.shots li.hit,.shots li.known{border-color:var(--k);background:color-mix(in srgb,var(--k) 9%,var(--well))}
+.shots .fire{background:var(--k);border-color:var(--k);color:var(--on-accent);min-width:104px}.shots .fire:hover:not(:disabled){box-shadow:0 0 22px -2px var(--k)}
+.shots li.now{animation:hitrow .7s ease-out}@keyframes hitrow{0%{box-shadow:0 0 0 2px var(--k),0 0 44px var(--k)}100%{box-shadow:none}}
+.goes{margin:0 0 8px;font-size:14px;color:var(--dim)}.goes summary{cursor:pointer}.goes pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;background:var(--well);border:1px solid var(--line);font:13px/1.5 "JetBrains Mono",monospace;color:var(--code)}
+@media(prefers-reduced-motion:reduce){.shots li.now{animation:none}}
 </style>
 </head>
 <body>
@@ -219,7 +229,7 @@ const load=async()=>{
   catch{if(mine===loads){note('The lab did not answer. What you see may be old.',true);if(!D)$('sysT').textContent='Nothing to show yet'}return}
   if(mine!==loads)return; // a newer answer is on its way
   D=j;
-  note(!D.auto.key?'URLhaus needs a free key before you can check or send. Add it in the settings of the main deck.':D.broken?'The lab file could not be read, so the lab started empty. The old file was kept next to it, with "broken" in its name.':'');
+  note(!D.auto.key?'URLhaus needs a free key before you can check an address or report it there. Add it in the settings of the main deck.':D.broken?'The lab file could not be read, so the lab started empty. The old file was kept next to it, with "broken" in its name.':'');
   draw()};
 const note=(text,retry)=>{$('noteRow').hidden=!text;$('note').replaceChildren(text||'',...(retry?[' ',el('button',{type:'button',className:'btn',onclick:load},'Try again')]:[]))};
 const post=async(path,body)=>{
@@ -243,11 +253,13 @@ const safe=u=>vis(u).replace(/^http/,'hxxp').replace(/^(\w+:\/\/)([^/]*)/,(_,a,h
 const put=c=>{if(!c)return;const i=D.urls.findIndex(x=>x.url===c.url);if(i>=0)D.urls[i]=c};
 
 const TEXT={
-  url:c=>`URL:     ${c.url}\nThreat:  malware_download`,
   host:c=>`To:      ${c.host?.abuse||''}\nSubject: ${late(c)?'Reminder: m':'M'}alware hosted at ${safe(host(c))}\n\nHello,\n\n${late(c)?`I wrote to you ${ago(c.nudge||c.told.host)}, and URLhaus still sees this address online.\n\n`:''}Attackers who try to break into my server download a file from a machine in your network:\n\n  ${safe(c.url)}\n${c.host?`  hosted at ${c.host.ip}\n`:''}\nIt was used by ${plural(c.attackers,'address','addresses')}, first on ${day(c.first)}, last on ${day(c.used||c.first)} (UTC).${c.run?' Their script runs the file as soon as it lands.':''}${c.listed?`\nURLhaus lists it${c.malware?' as '+vis(c.malware):''}: https://urlhaus.abuse.ch/browse.php?search=${encodeURIComponent(host(c))}`:''}\n\nI have not opened the address. Could you check the machine and take the file down?\n\nThank you`,
   owner:c=>`Subject: Your website may have been broken into\n\nHello,\n\nI look after a server, and attackers who try to break into it are using a file stored on your website:\n\n  ${safe(c.url)}\n\nThis often means that somebody broke into the site and hid a file there. If so you are a victim, not the cause.\n\nWhat to do: ask whoever manages the site to delete the file, update everything and change the passwords. I have not opened the address, so I cannot tell you more about the file.\n\nKind regards`};
-const TABS=c=>[['url','URLhaus'],['host','Hosting provider'],...(c.kind==='site'?[['owner','Site owner']]:[])];
-const WHY={url:()=>'Browsers, firewalls and antivirus read this list. Once listed, the address is blocked for a lot of people. It becomes public; your name does not.',
+// the triple shot: three services, one click each
+const SVC={urlhaus:{n:'URLhaus',col:'accent',who:'Firewalls, antivirus and other defenders read its list.'},spamhaus:{n:'Spamhaus',col:'yellow',who:'Mail servers and DNS filters all over the world block what it lists.'},netcraft:{n:'Netcraft',col:'pink',who:'It checks the address itself, then passes it on to browsers and security companies.'}};
+const isHit=s=>s.state==='hit'||s.state==='known',hits=c=>c.shots.filter(isHit).length,armed=c=>c.shots.some(s=>s.state==='ready');
+const TABS=c=>[['url','Triple shot'],['host','Hosting provider'],...(c.kind==='site'?[['owner','Site owner']]:[])];
+const WHY={url:()=>'Three services, each one protects different people. One click, one report: nothing goes out by itself, and what you report may become public.',
   host:c=>c.larted?'URLhaus says this provider was already told: a second mail is rarely worth it.':'The only one who can switch the machine off. You send the mail yourself.',
   owner:()=>'It looks like a normal site with one strange file in it. That is a guess: look for a contact through a search engine, never by opening the address above.'};
 const late=c=>c.state==='up'&&!!c.told?.host&&days(c.nudge||c.told.host)>=7;
@@ -262,10 +274,10 @@ const offered=c=>TODO.includes(c.state)||['sent','up','unknown'].includes(c.stat
 let PLAY='',COUNT=null; // the address going dark on screen, and the XP counted so far
 const pay=c=>{if(!offered(c)||c.paid&&c.fresh)return null;const l=left(c),hot=l<8;
   return el('span',{className:'pay'},b_(locked(c)?'?':String(c.worth),!locked(c)&&el('small',{},' XP')),
-    c.canSend?[el('span',{className:hot?'hot':''},hrs(l)),el('i',{className:'clk','--w':l/LIVE*100,'--b':hot?'var(--red)':'var(--yellow)'})]:el('span',{},c.paid?'paid':c.reported?'in play':'if you write'))};
+    c.canSend?[el('span',{className:hot?'hot':''},hrs(l)),el('i',{className:'clk','--w':l/LIVE*100,'--b':hot?'var(--red)':'var(--yellow)'})]:el('span',{},c.paid?'paid':c.reported?'in play':'if you act'))};
 const bounty=c=>{if(!offered(c))return null;
   const dying=PLAY===c.url,lk=locked(c),paid=c.paid&&!dying,done=!!c.reported,l=left(c);
-  const say=dying?'Losing signal…':paid?'Paid. The server went dark.':done?'In play. It pays when URLhaus sees it offline.':c.canSend?[el('span',{className:l<8?'hot':''},hrs(l)),el('br'),'before it is too old to report']:'Somebody listed it first. Write to the provider to put it in play.';
+  const say=dying?'Losing signal…':paid?'Paid. The server went dark.':done?'In play. It pays when URLhaus sees it offline.':c.canSend?[el('span',{className:l<8?'hot':''},hrs(l)),el('br'),'before it is too old to report']:'Somebody listed it first. Tell another service, or the provider, to put it in play.';
   return el('div',{className:'bty'+(paid?' paid':'')},el('div',{className:'t'},b_(lk?'?':String(dying?0:COUNT??c.worth),el('small',{},' XP')),el('span',{},say)),
     el('ul',{className:'sum','aria-label':'How the bounty adds up'},lk?el('li',{},'decrypt it to see the bounty'):[c.bounty.map(p=>el('li',{},b_('+'+p.xp),' '+(PART[p.why]?.(p)||p.why))),c.state==='wait'&&el('li',{className:'if'},b_('+30'),' if URLhaus does not know it')]),
     el('ol',{className:'steps'},el('li',{className:done?'ok':'on'},b_('Decide'),'+5 XP, report it or set it aside (first 10 a day)'),el('li',{className:done?'ok':''},b_('In play'),'the bounty is locked in'),el('li',{className:paid?'ok':done?'on':''},b_('Flatline'),'the bounty is yours')))};
@@ -292,7 +304,7 @@ const bar=(kind,text,sub,col,t0,d=0)=>el('div',{className:'load '+kind,role:'sta
 const row=c=>{const lk=locked(c);
   return el('button',{type:'button',className:'u '+(lk?'lock':c.state),data:{u:c.url},'aria-pressed':String(c.url===SEL),onclick:()=>pick(c.url,true)},
     el('span',{},el('code',{},lk?'░▒▓ encoded address ▓▒░':short(c.url)),el('em',{},lk?'Needs decrypting':NAME[c.state]),` · ${plural(c.attackers,'attacker')} · ${c.run?'runs it':'only downloads'}`,el('br'),
-    (lk?plural(c.layers.length,'layer')+' of encoding':KIND[c.kind])+(c.reported?` · reported ${ago(c.reported)}`:` · last used ${ago(c.used)}`)),pay(c))};
+    (lk?plural(c.layers.length,'layer')+' of encoding':KIND[c.kind])+(c.reported?` · reported ${ago(c.reported)}`:` · last used ${ago(c.used)}`)+(!lk&&hits(c)&&!LEFT.includes(c.state)&&c.state!=='down'?` · ${hits(c)}/3 told`:'')),pay(c))};
 const drawTop=()=>{const s=D.stats,left=s.waiting;
   $('sys').style.setProperty('--c',left?'var(--yellow)':'var(--green)');
   $('sysT').textContent=s.new?`${plural(s.new,'address','addresses')} new to URLhaus`:left?`${plural(left,'address','addresses')} waiting for you`:'Nothing left to report';
@@ -325,22 +337,21 @@ const reasons=c=>{const lk=locked(c),x=[];
   return el('ul',{className:'ev'},x.map(([k,...t])=>el('li',{className:k},el('span',{},...t))))};
 const verdict=c=>{const by=c.sent?'you':'somebody else',m=my(c.url);
   const v={new:['green',[b_('URLhaus does not know it'),': you would be the first to report it.']],wait:['dim',c.tried?[b_('URLhaus did not answer'),'. Until it does, nothing is sent.']:['Nobody asked URLhaus yet. ',b_('Sending asks first'),', always.']],
-    known:['amber',[b_('Already listed'),' and still online. No need to report it again: write to who hosts it.']],covered:['green',[b_('Listed, and the provider was already told'),' by somebody else. Nothing to do.']],
+    known:['amber',[b_('Already listed'),' and still online. URLhaus needs nothing more: the others may not know it.']],covered:['green',[b_('Listed, and the provider was already told'),' by somebody else. Nothing to do.']],
     unsure:['violet',['Listed, but URLhaus ',b_('cannot tell'),' if it is still online.']],unknown:['violet',['Listed, but URLhaus ',b_('cannot tell'),' if it is still online.']],
     old:['dim',['No attacker used it in the ',b_('last 48 hours'),'. URLhaus takes only what still works, and may close the account of who sends the rest.']],
     gone:['green',[b_('Already offline'),', says URLhaus. Nothing to report.']],skip:['dim',['You set it aside.']],
-    sent:['accent',c.sent?[b_('Sent'),'. URLhaus did not know it when you pressed.']:[b_('You wrote to somebody'),' about it. URLhaus does not list it.']],up:['red',['Listed and ',b_('still online'),c.larted?', though the provider was told.':'.']]}[c.state];
+    sent:['accent',c.sent?[b_('Sent'),'. URLhaus did not know it when you pressed.']:[b_('Reported'),', but not to URLhaus, which does not list it.']],up:['red',['Listed and ',b_('still online'),c.larted?', though the provider was told.':'.']]}[c.state];
   if(!v)return null;
   const foot=[c.checked&&'checked '+since(c.checked),c.listed&&'listed by '+by,m.err].filter(Boolean).join(' · ');
-  return m.busy?m.busy():el('div',{className:'chk','--k':`var(--${v[0]})`},el('span',{role:'status'},...v[1],foot&&el('small',{},foot)),el('button',{type:'button',className:'btn',id:'again',disabled:!D.auto.key,onclick:()=>ask(c.url)},c.tried?'Try again':c.checked?'Check again':'Check'))};
+  return m.busy&&!m.gun?m.busy():el('div',{className:'chk','--k':`var(--${v[0]})`},el('span',{role:'status'},...v[1],foot&&el('small',{},foot)),el('button',{type:'button',className:'btn',id:'again',disabled:!D.auto.key,onclick:()=>ask(c.url)},c.tried?'Try again':c.checked?'Check again':'Check'))};
 const tell=c=>{const m=my(c.url),tabs=TABS(c);if(!tabs.some(t=>t[0]===TAB))TAB='url';
-  const did=k=>k==='url'?!!c.sent||!!c.listed:!!c.told?.[k],msg=el('span',{id:'am',role:'status'},m.said||'');
-  const area=el('textarea',{id:'msg','aria-label':'Text of the report',spellcheck:false,readOnly:TAB==='url'});
-  area.value=m.text[TAB]??TEXT[TAB](c);area.oninput=()=>m.text[TAB]=area.value;if(TAB==='url')area.style.height='72px';
+  const did=k=>k==='url'?hits(c)===3:!!c.told?.[k],msg=el('span',{id:'am',role:'status'},m.said||'');
+  const area=el('textarea',{id:'msg','aria-label':'Text of the report',spellcheck:false});
+  if(TAB!=='url'){area.value=m.text[TAB]??TEXT[TAB](c);area.oninput=()=>m.text[TAB]=area.value}
   const act=[];let body=area;
   if(TAB==='url'){
-    const can=(c.canSend&&D.auto.key);
-    act.push(el('button',{type:'button',className:'btn go',id:'send',disabled:!can||!!m.busy,onclick:()=>send(c.url)},c.sent?'Sent to URLhaus':c.listed?'Already on URLhaus':c.canSend?'Check and send':'Too old to send'));
+    body=[el('ul',{className:'shots'},c.shots.map((s,i)=>shot(c,s,i))),el('details',{className:'goes',open:!!m.goes,ontoggle:e=>m.goes=e.target.open},el('summary',{},'What goes out'),el('pre',{},`${vis(c.url)}\n\nURLhaus: the address and "malware_download", your name hidden.\nSpamhaus and Netcraft: the address and this text:\n\n${vis(c.reason)}`))];
   }else if(TAB==='host'&&!c.host){
     const name=c.kind!=='box';
     body=el('p',{className:'why'},name?'To find the provider, this server has to look the name up. Whoever runs the name may notice the question, so it happens only when you press.':'The public registries say who runs the network of this address.');
@@ -354,13 +365,19 @@ const tell=c=>{const m=my(c.url),tabs=TABS(c);if(!tabs.some(t=>t[0]===TAB))TAB='
   if(c.state==='skip')act.push(el('button',{type:'button',className:'btn',id:'skip',onclick:()=>mark(c.url,'skip',false)},'Put it back'));
   else if(TODO.includes(c.state)||c.state==='old')act.push(el('button',{type:'button',className:'btn',id:'skip',onclick:()=>aside(c.url)},'Not malware, set aside'));
   return[el('h4',{},'Who to tell'),el('div',{className:'tabs',role:'group','aria-label':'Who to tell'},tabs.map(t=>el('button',{type:'button',className:'btn',id:'t_'+t[0],'aria-pressed':String(t[0]===TAB),onclick:()=>{TAB=t[0];m.said='';drawCase()}},t[1],did(t[0])&&el('i',{},' ✓')))),el('p',{className:'why'},WHY[TAB](c)),body,el('div',{className:'act'},...act,msg)]};
+const shot=(c,s,i)=>{const v=SVC[s.id],m=my(c.url),mine=m.busy&&m.gun===s.id;
+  const say={off:'Needs a free key: add it in the settings of the main deck.',closed:c.state==='skip'?'You set the address aside.':['down','gone'].includes(c.state)?'The server is already offline.':'Nobody used the address in the last 48 hours: too old to report.',ready:v.who,
+    hit:`Sent ${since(s.at)}.${s.note?` It says: ${vis(s.note)}.`:' Nothing back yet.'}`,known:s.id==='urlhaus'?'It lists it already.':'It was told about it before.'}[s.state];
+  return el('li',{className:s.state+(m.now===s.id?' now':''),'--k':`var(--${['off','closed'].includes(s.state)?'dim':v.col})`},el('b',{'aria-hidden':'true'},String(i+1)),
+    el('div',{},el('h5',{},v.n,isHit(s)&&el('em',{},s.state==='hit'?'HIT':'KNOWS IT')),el('p',{},say)),
+    mine?m.busy():s.state==='ready'&&el('button',{type:'button',className:'btn fire',id:'f_'+s.id,disabled:!!m.busy,onclick:()=>fire(c.url,s.id)},'Report'))};
 const drawCase=hit=>{
   const c=find(SEL),had=document.activeElement?.id,inside=$('cb').contains(document.activeElement),caret=had==='msg'?$('msg').selectionStart:0;
   if(!c){$('tgt').hidden=true;$('cb').replaceChildren(el('p',{className:'note'},'No address to look at yet.'));return}
   const lk=locked(c),m=my(c.url);$('tgt').hidden=false;
   const dying=PLAY===c.url;$('tgt').className='tgt '+(lk?'lock':dying?'up':c.state);$('cu').textContent=lk?'Encoded address':short(c.url);
   $('cp').replaceChildren(...(lk?[b_('Needs decrypting'),el('br'),'They hid the address on purpose']:[b_(dying?'Losing signal':NAME[c.state]),' · '+KIND[c.kind],el('br'),`Found ${ago(c.first)}, last used ${ago(c.used)}`]));
-  const s=$('stamp'),st=dying?'':{down:c.paid?'FLATLINE':'OFFLINE',gone:'OFFLINE',sent:'REPORTED',up:'REPORTED',known:'LISTED',covered:'LISTED'}[c.state];
+  const s=$('stamp'),st=dying?'':hits(c)===3&&['sent','up','unknown'].includes(c.state)?'LOCKED ON':{down:c.paid?'FLATLINE':'OFFLINE',gone:'OFFLINE',sent:'REPORTED',up:'REPORTED',known:'LISTED',covered:'LISTED'}[c.state];
   s.style.setProperty('--c',st==='FLATLINE'?'var(--green)':'');s.hidden=lk||!st;s.textContent=st||'';s.classList.remove('hit');if(hit&&st&&!STILL){void s.offsetWidth;s.classList.add('hit')}
   const typed=[el('h4',{},'What they typed',!lk&&c.layers.length>0&&el('span',{className:'ok'},' · decrypted')),command(c)],why=[el('h4',{},'Why it matters'),reasons(c)];
   m.fresh=false;
@@ -374,7 +391,7 @@ const drawCase=hit=>{
 /* ---------- what you can do ---------- */
 const draw=hit=>{if(!find(SEL)){const c=D.urls.find(x=>!LEFT.includes(x.state)&&x.state!=='down')||D.urls[0];SEL=c?.url||'';start(c)}
   drawTop();drawQueue();drawCase(hit);drawLine();drawKnown()};
-const start=c=>{OFF=0;LOCK=performance.now();TAB=c&&(c.sent||c.listed)&&!['gone','covered'].includes(c.state)?'host':'url'};
+const start=c=>{OFF=0;LOCK=performance.now();TAB=c&&(c.sent||c.listed)&&!armed(c)&&!['gone','covered'].includes(c.state)?'host':'url'};
 const pick=(u,go)=>{SEL=u;const c=find(u);start(c);my(u).said='';drawQueue();drawCase();if(go&&innerWidth<=900)goto()};
 const goto=()=>$('case').scrollIntoView({behavior:STILL?'auto':'smooth',block:'start'});
 const show=(u,hit)=>{if(SEL===u)drawCase(hit)};
@@ -387,15 +404,30 @@ const settle=async(u,before,r,had)=>{const m=my(u),c=find(u);
   if(r.error)m.err=r.error;
   if(had!=null&&!had&&c?.decided)toast(`+${c.decided} XP`,'Reported. The bounty is locked and in play.');
   if(c?.fresh&&u===SEL&&!PLAY){await flatline(u);await load();return}
-  if(c&&c.state!==before){if(u===SEL&&(c.sent||c.listed))TAB='host'}
+  if(c&&c.state!==before&&u===SEL&&(c.sent||c.listed)&&!armed(c)&&!my(u).gun)TAB='host';
   show(u,c&&c.state!==before);await load()};
 const ask=async u=>{if(my(u).busy)return;const was=find(u).state;
   settle(u,was,await during(u,'Asking URLhaus','the question goes to abuse.ch, never to the attacker’s server','accent',()=>post('check',{url:u})))};
-const send=async u=>{if(my(u).busy)return;const was=find(u).state,had=find(u).decided;
+// one shot: aim (what we know of the target), fire, and the hit only when the service took it
+const facts=c=>[plural(c.attackers,'attacker'),c.run?'runs the file':'only downloads',c.hidden&&'was hidden',c.malware&&vis(c.malware),`last used ${ago(c.used)}`].filter(Boolean).join(' · ');
+const fire=async(u,id)=>{const m=my(u),c0=find(u);if(m.busy||!c0)return;const v=SVC[id],k=c0.shots.findIndex(s=>s.id===id),was=hits(c0);
+  m.gun=id;m.now='';m.err='';
+  if(!STILL){const t0=performance.now();LOCK=t0;m.busy=()=>bar('run','Taking aim',facts(c0),v.col,t0,1100);show(u);await wait(1100)}
+  if(id==='urlhaus')await send(u);
+  else{const st=c0.state,had=c0.decided,r=await during(u,`Shot away · waiting for ${v.n}`,`the report goes to ${v.n}, never to the attacker’s server`,v.col,()=>post('shoot',{url:u,what:id}));
+    if(!r.error)struck(u,k);
+    await settle(u,st,r,had)}
+  const c=find(u),bad=m.err;m.gun='';
+  if(c&&isHit(c.shots[k])&&id==='urlhaus')struck(u,k);
+  if(c&&isHit(c.shots[k])){m.now=id;show(u,hits(c)===3&&was<3);setTimeout(()=>m.now='',800);
+    if(hits(c)===3&&was<3)toast('Locked on','All three know it. The bounty pays when the server goes dark.');else if(c0.decided||!c.decided)toast(`${hits(c)} of 3`,c.shots[k].state==='hit'?`${v.n} took the report.`:`${v.n} knew it already.`)}
+  else if(bad){show(u);toast('Missed',bad[0].toUpperCase()+bad.slice(1)+'.')}};
+let SHOT=null;const struck=(u,k)=>{if(!STILL)SHOT={u,k,t:performance.now()}};
+const send=async u=>{if(my(u).busy&&!my(u).gun)return;const was=find(u).state,had=find(u).decided;
   let r=await during(u,'Asking URLhaus','the question goes to abuse.ch, never to the attacker’s server','accent',()=>post('check',{url:u}));
   if(!r.error&&r.url.canSend)r=await during(u,'Not listed · sending the report','one address, one threat type, nothing else','yellow',()=>post('send',{url:u}));
   else if(!r.error)my(u).err='somebody was faster: no duplicate was sent';
-  settle(u,was,r,had)};
+  await settle(u,was,r,had)};
 const who=async u=>{const m=my(u);if(m.busy)return;m.said='Looking…';m.busy=()=>bar('wait','Asking the registries','','accent',performance.now());$('who').disabled=true;$('am').textContent='Looking…';
   const r=await post('host',{url:u});m.busy=null;m.said=r.error?r.error[0].toUpperCase()+r.error.slice(1)+'.':'';put(r.url);show(u)};
 const mark=async(u,what,on)=>{const was=find(u).state,had=find(u).decided,r=await post('mark',{url:u,what,on});
@@ -473,7 +505,13 @@ const scene=t=>{const c=find(SEL);if(!c)return;
     g.shadowBlur=0;for(let n=0;n<6;n++){const z=Math.sin(t*.004*(1+n%3)+i*2.1+n)>.1;g.fillStyle=on&&(z||STILL)?tone:col('track');const p=P(-a+8+n*10,y+11,a);g.fillRect(p[0],p[1]-2,5,3)}}
   g.restore();
   const cy=base-72*S,k=STILL?1:Math.max(0,Math.min(1,(t-LOCK)/420)),R=(64+70*(1-k)**2)*(small?.8:1);
-  if(!dead){g.save();g.translate(cx,cy);g.strokeStyle=tone;g.globalAlpha=.9*k;g.lineWidth=2;for(const[a,b]of[[1,1],[-1,1],[1,-1],[-1,-1]]){g.beginPath();g.moveTo(a*R*1.1,b*R*.72);g.lineTo(a*R*1.1,b*R);g.lineTo(a*R*.78,b*R);g.stroke()}g.rotate(t*.0004);g.setLineDash([10,16]);g.lineWidth=1;g.beginPath();g.arc(0,0,R*1.12,0,7);g.stroke();g.restore()}};
+  if(!dead){g.save();g.translate(cx,cy);g.strokeStyle=tone;g.globalAlpha=.9*k;g.lineWidth=2;for(const[a,b]of[[1,1],[-1,1],[1,-1],[-1,-1]]){g.beginPath();g.moveTo(a*R*1.1,b*R*.72);g.lineTo(a*R*1.1,b*R);g.lineTo(a*R*.78,b*R);g.stroke()}g.rotate(t*.0004);
+    // three arcs, one for each service that knows it
+    c.shots.forEach((s,i)=>{const on=isHit(s)&&!locked(c),a=i*Math.PI*2/3;g.strokeStyle=on?col(SVC[s.id].col):tone;g.shadowColor=g.strokeStyle;g.shadowBlur=on?12:0;g.lineWidth=on?4:1;g.setLineDash(on?[]:[10,16]);g.beginPath();g.arc(0,0,R*1.12,a+.09,a+Math.PI*2/3-.09);g.stroke()});g.restore()}
+  if(SHOT?.u===c.url){const p=(t-SHOT.t)/900;if(p>=1)SHOT=null;else if(p>=0){const k=col(Object.values(SVC)[SHOT.k].col),q0=Math.min(1,p/.28),x0=-20,y0=cy+(SHOT.k-1)*46;g.save();g.strokeStyle=g.shadowColor=k;g.shadowBlur=18;
+    if(p<.45){g.globalAlpha=1-Math.max(0,(p-.28)/.17);g.lineWidth=4;g.beginPath();g.moveTo(x0+(cx-x0)*Math.max(0,q0-.45),y0+(cy-y0)*Math.max(0,q0-.45));g.lineTo(x0+(cx-x0)*q0,y0+(cy-y0)*q0);g.stroke()}
+    if(p>.26){const e=(p-.26)/.74;g.globalAlpha=1-e;for(const z of[1,.62]){g.lineWidth=5*(1-e)+1;g.beginPath();g.arc(cx,cy,(12+150*e**.6)*z*S,0,7);g.stroke()}}
+    g.restore()}}};
 let seen=true;new IntersectionObserver(e=>seen=e[0].isIntersecting).observe(cv);
 if(!STILL){const f=t=>{if(seen)scene(t);requestAnimationFrame(f)};requestAnimationFrame(f)}
 addEventListener('resize',()=>STILL&&scene(0));

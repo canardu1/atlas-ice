@@ -178,6 +178,7 @@ func (b *brain) onLure(line string) {
 	case "bait/file":
 		p.Tags["secrets"] = true
 		p.Sample = addUnique(p.Sample, "GET "+cut(d, 100), 6)
+		b.canaryWeb(time.Now(), ip, d)
 		b.addXP("lures", 25)
 		b.event(2, ip, "grabbed the bait "+cut(d, 70))
 		b.lureBan(e.Trap, ip, "took a bait file")

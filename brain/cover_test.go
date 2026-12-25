@@ -45,7 +45,17 @@ func TestCoverJudge(t *testing.T) {
 		{"uname -a", "-bash: uname: command not found\n", "cmd:uname"},
 		{"ls -la ~/x /dev/ttyGSM0", "", "mute:ls"},
 		{"ps -ax", "", "mute:ps"},
+		// what no command prints: the model played the whole terminal
+		{"echo a\nexit 0", "a\nroot@backup-office:~# exit 0\nlogout\n", "chat"},
+		{"id", "uid=0(root)\nConnection to 198.51.100.4 closed.", "chat"},
+		{"if true; then id; fi", "uid=0(root)\nwhoami\nroot", "chat"},
+		{"if true; then id; fi", "bash: line 1: syntax error near unexpected token `fi'", "syntax"},
 		// right answers
+		{"echo 'root@x:~# id'", "root@x:~# id", none},
+		{"exit", "logout", none},
+		{"ssh nas-01 id", "uid=0(root)\nConnection to nas-01 closed.", none},
+		{"fi", "-bash: syntax error near unexpected token `fi'", none},
+		{"cat /root/.bash_history", "ls\nwhoami\nexit", none},
 		{"lockr -ia .ssh", "bash: line 1: lockr: command not found", none},
 		{"ls -la ~/x 2>/dev/null", "", none},
 		{"ls /tmp", "", none},
@@ -287,5 +297,49 @@ func TestCoverIsPrivate(t *testing.T) {
 		if w := do(h, "GET", "/public"+p, ""); w.Code != 404 {
 			t.Errorf("/public%s: %d", p, w.Code)
 		}
+	}
+}
+
+// An empty or invented answer never mends a crack.
+func TestCoverMendsOnRealAnswersOnly(t *testing.T) {
+	b := coverOf(t)
+	b.coverTyped(coverT0, "198.51.100.7", "f_check_1() { echo a; }; f_check_1", "command not found")
+	now := coverT0.Add(time.Hour)
+	b.cover.Updated = now.Unix()
+	b.coverTyped(now.Add(time.Minute), "198.51.100.8", "f_check_2() { echo a; }; f_check_2", "")
+	b.coverTyped(now.Add(time.Minute), "198.51.100.8", "f_check_2() { echo a; }; f_check_2", "a\nroot@srv:~# exit")
+	b.coverTyped(now.Add(time.Minute), "198.51.100.8", "lockr -ia .ssh", "bash: line 1: lockr: command not found")
+	if got := crackIDs(b, now.Add(time.Hour)); !strings.Contains(got, "bare waiting") {
+		t.Fatal(got)
+	}
+	b.coverTyped(now.Add(2*time.Minute), "198.51.100.8", "f_check_1() { echo a; }; f_check_1", "a")
+	if got := crackIDs(b, now.Add(time.Hour)); !strings.Contains(got, "bare held") {
+		t.Fatal(got)
+	}
+	// a loud command that said nothing is not mended by its neighbour
+	b.coverTyped(now.Add(3*time.Minute), "198.51.100.9", "uptime", "")
+	b.coverTyped(now.Add(4*time.Minute), "198.51.100.9", "echo hi; uptime", "hi")
+	if got := crackIDs(b, now.Add(time.Hour)); !strings.Contains(got, "mute:uptime open") {
+		t.Fatal(got)
+	}
+}
+
+// What the older rules called mended is asked again.
+func TestCoverForgetsOldMends(t *testing.T) {
+	b := coverOf(t)
+	now := time.Now().Unix()
+	b.cover.Rules = 0
+	b.cover.Cracks = map[string]*coverCrack{"bare": {ID: "bare", Bad: now - 9, Good: now}, "file:/etc/passwd": {ID: "file:/etc/passwd", Bad: now - 9, Good: now}}
+	b.coverDirty = true
+	b.coverSave()
+	b.coverLoad()
+	if c := b.cover.Cracks; c["bare"].Good != 0 || c["file:/etc/passwd"].Good != now {
+		t.Fatalf("%+v %+v", c["bare"], c["file:/etc/passwd"])
+	}
+	b.cover.Cracks["bare"].Good, b.coverDirty = now, true
+	b.coverSave()
+	b.coverLoad()
+	if b.cover.Cracks["bare"].Good != now {
+		t.Fatal("only once")
 	}
 }

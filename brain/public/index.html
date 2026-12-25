@@ -51,6 +51,28 @@ body{counter-reset:sec}
 .rv.in>*>*,.rv.in>summary~*{opacity:1;transform:none;transition:opacity .5s calc(.15s + var(--i,0)*70ms),transform .5s calc(.15s + var(--i,0)*70ms)}
 .rv:not(.in) .bar i{width:0!important}
 .rv.in .bar i{transition-delay:.35s}
+/* stolen keys: who took it, how long it took, who used it */
+.canCase{border:1px solid var(--line);background:var(--tile);margin:0 0 12px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.35fr)}
+.canCase>div{padding:14px 16px;min-width:0}
+.canCase h3{margin:0 0 6px;font:600 13px/1.3 "JetBrains Mono",monospace;letter-spacing:.04em;color:var(--dim)}
+.canTook{border-left:3px solid var(--yellow)}.canUsed{border-left:3px solid var(--red)}
+.canGap{display:grid;place-content:center;text-align:center;font:600 13px/1.4 "JetBrains Mono",monospace;color:var(--yellow);min-width:104px;border-left:1px solid var(--line);background:repeating-linear-gradient(90deg,var(--line) 0 6px,transparent 6px 12px) 0 50%/100% 1px no-repeat}
+.canGap span{background:var(--tile);padding:2px 8px}
+.canIP{font-size:17px;overflow-wrap:anywhere}.canIP button{font:inherit;color:var(--ink);background:none;border:0;padding:0;min-height:0;clip-path:none;text-decoration:underline dashed var(--dim) 1px;text-underline-offset:5px;cursor:pointer}
+.canCase p{margin:4px 0 0;font-size:14px;color:var(--dim)}.canCase code{color:var(--code);overflow-wrap:anywhere}
+.canUse+.canUse{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.canUse{position:relative;padding-right:74px}.canUse>.canDel{position:absolute;right:0;top:0;font-size:12px;padding:3px 8px}.canUse+.canUse>.canDel{top:12px}
+.canCase code.canAct{color:var(--red);font-weight:600}
+.canState{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin:0 0 14px;font-size:14px;color:var(--dim)}
+.canState b{color:var(--ink)}.canState i{width:9px;height:9px;border-radius:50%;background:var(--dim);display:inline-block;margin-right:7px}.canState i.on{background:var(--green);box-shadow:0 0 10px var(--green)}
+#canBox details{border-top:1px solid var(--line);padding:12px 0 0;margin-top:12px}#canBox summary{cursor:pointer;font-weight:600}
+#canBox ol{margin:10px 0;padding-left:22px;font-size:15px;line-height:1.6}#canBox li{margin:4px 0}
+.canUrl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.canUrl code{flex:1 1 260px;min-width:0;overflow-wrap:anywhere;background:var(--well);border:1px solid var(--line);padding:9px 11px;font-size:13px;color:var(--code)}
+.canForm{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:10px 0;align-items:end}.canForm label{display:grid;gap:5px;font-size:14px;color:var(--dim)}.canForm input{width:100%;box-sizing:border-box;font:14px "JetBrains Mono",monospace;background:var(--well);color:var(--ink);border:1px solid var(--line-control);padding:9px 10px;min-height:42px}
+.canRead{list-style:none;margin:10px 0 0;padding:0;font-size:14px;color:var(--dim)}.canRead li{display:flex;flex-wrap:wrap;gap:4px 12px;padding:6px 0;border-top:1px solid var(--line)}
+.canNew{animation:canNew 1.6s ease-out}@keyframes canNew{0%{box-shadow:0 0 0 2px var(--red),0 0 60px var(--red)}100%{box-shadow:none}}
+@media(prefers-reduced-motion:reduce){.canNew{animation:none}}
+@media(max-width:760px){.canCase{grid-template-columns:minmax(0,1fr)}.canGap{border:0;padding:4px 16px!important;justify-content:start;background:none}.canGap span{padding:0}}
 </style>
 </head>
 <body>
@@ -230,6 +252,33 @@ details.fold>.box,details.fold>.row{margin-top:10px}
   <div class="box ctry">
     <h2>Where they <em>come from</em></h2>
     <div id="ctry"></div>
+  </div>
+</section>
+<section class="wrap" id="canBox" hidden style="padding-bottom:16px">
+  <div class="box">
+    <div class="sub"><h2>Stolen <em>keys</em></h2><span class="small">The bait files hold an AWS key that opens nothing and tells on whoever tries it. Private: never on the public page.</span></div>
+    <div class="canState" id="canState"></div>
+    <div id="canCases"></div>
+    <details id="canHow"><summary>Get the alarms here, live</summary>
+      <ol>
+        <li>Copy this address. It is a password: whoever has it can send false alarms.
+          <div class="canUrl"><code id="canUrl"></code><button type="button" id="canShow" aria-pressed="false">Show</button><button type="button" class="pri" id="canCopy">Copy</button><button type="button" id="canRenew">New address</button></div></li>
+        <li>On <a href="https://canarytokens.org/nest/" target="_blank" rel="noopener noreferrer">canarytokens.org</a> make a <b>new</b> AWS API key token: turn on the webhook, next to your email, and paste the address there. A token that exists already cannot get one.</li>
+        <li>Put the new key ID and secret in Settings, under <i>Canary tokens in the bait files</i>. From then on the bait files hand out that key.</li>
+      </ol>
+      <p class="small">The old key keeps writing to your email: add those alerts by hand below.</p>
+    </details>
+    <details id="canHand"><summary>Add an alert that came by email</summary>
+      <form class="canForm" id="canForm">
+        <label>Time (UTC), as in the email<input name="when" placeholder="2026-12-24 20:31" autocomplete="off" spellcheck="false" required></label>
+        <label>Source IP<input name="ip" placeholder="203.0.113.7" autocomplete="off" spellcheck="false" required></label>
+        <label>What it asked AWS<input name="action" placeholder="ListFoundationModels" autocomplete="off" spellcheck="false"></label>
+        <label>User agent<input name="agent" placeholder="Python-urllib/3.14" autocomplete="off" spellcheck="false"></label>
+        <button class="pri" style="min-height:42px">Add and trace it</button>
+      </form>
+    </details>
+    <details id="canWho"><summary>Who has the key <em id="canTakers"></em></summary><ul class="canRead" id="canReads"></ul></details>
+    <p class="mono" id="canMsg" role="status" aria-live="polite" style="font-size:13px;margin:10px 0 0"></p>
   </div>
 </section>
 <section class="wrap" id="trapBox" style="padding-bottom:16px">
@@ -664,6 +713,7 @@ textarea{width:100%;height:120px;background:var(--well);color:var(--ink);border:
 .dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
 .dgrid section{background:var(--tile);border:1px solid var(--line);padding:12px;min-width:0}
 .dgrid h4{margin:0 0 8px;font-size:14px;color:var(--dim);font-weight:700}
+.dtl.dcan li{grid-template-columns:172px minmax(0,1fr)}@media(max-width:560px){.dtl.dcan li{grid-template-columns:minmax(0,1fr)}}
 .dtl{list-style:none;margin:0;padding:0;max-height:300px;overflow-y:auto;font-size:13px}
 .dtl li{display:grid;grid-template-columns:118px minmax(0,1fr);gap:8px;padding:3px 0;border-bottom:1px solid var(--track)}
 .dtl time{font:12px "JetBrains Mono",monospace;color:var(--dim);white-space:nowrap}
@@ -775,6 +825,11 @@ option{background:var(--tile);color:var(--ink)}
     <div class="row2"><label for="s_URLHAUS_KEY">Auth-Key</label><div data-sec="URLHAUS_KEY"></div>
     <label for="s_URLHAUS_DAILY">At most this many a day</label><input type="number" min="1" max="1000" id="s_URLHAUS_DAILY" data-k="URLHAUS_DAILY"></div>
   </fieldset>
+  <fieldset><legend>Spamhaus and Netcraft</legend>
+    <p class="help" style="margin-top:0">The other two of the Lab's triple shot. Spamhaus needs a free key: sign in at <a href="https://auth.spamhaus.org/account" target="_blank" rel="noopener noreferrer">auth.spamhaus.org</a> and create one under <b>API Key Creation</b>; it is shown once. Netcraft needs none and reports are anonymous, unless you give an email for its answers. Nothing is sent without a click.</p>
+    <div class="row2"><label for="s_SPAMHAUS_KEY">Spamhaus key</label><div data-sec="SPAMHAUS_KEY"></div>
+    <label for="s_NETCRAFT_EMAIL">Email for Netcraft</label><input type="email" id="s_NETCRAFT_EMAIL" data-k="NETCRAFT_EMAIL" placeholder="empty = anonymous" spellcheck="false" autocomplete="off"></div>
+  </fieldset>
   <fieldset><legend>Galah: an LLM answers unknown web paths</legend>
     <p class="help" style="margin-top:0">Paths no decoy knows get a believable page written by the AI provider above, instead of a 404. Each new path costs one AI call; a path already answered comes from Galah's cache for 30 days, free. Needs a provider other than <i>none</i>.</p>
     <div class="row2"><label for="s_GALAH">Answer unknown paths with Galah</label><input type="checkbox" id="s_GALAH" data-k="GALAH">
@@ -786,7 +841,7 @@ option{background:var(--tile);color:var(--ink)}
     <div class="row2"><label for="s_GOPOT">Hold secret thieves in go-pot</label><input type="checkbox" id="s_GOPOT" data-k="GOPOT"></div>
   </fieldset>
   <fieldset><legend>Canary tokens in the bait files</legend>
-    <p class="help" style="margin-top:0">The fake <code>/.env</code> and <code>/.aws/credentials</code> hand out these keys. On <a href="https://canarytokens.org/nest/" target="_blank" rel="noopener noreferrer">canarytokens.org</a> choose <b>AWS API key</b>, enter your email, and paste the key ID and secret here: you get an email whenever someone tries them, from anywhere. Empty means invented keys.</p>
+    <p class="help" style="margin-top:0">The fake <code>/.env</code> and <code>/.aws/credentials</code> hand out these keys. On <a href="https://canarytokens.org/nest/" target="_blank" rel="noopener noreferrer">canarytokens.org</a> choose <b>AWS API key</b>, enter your email, and paste the key ID and secret here: you get an email whenever someone tries them, from anywhere. To see the alarm on this page too, start from <b>Stolen keys</b> on the dashboard: its address goes in the token's webhook while you make it. Empty means invented keys.</p>
     <div class="row2"><label for="s_BAIT_AWS_KEY_ID">AWS access key ID</label><div data-sec="BAIT_AWS_KEY_ID"></div>
     <label for="s_BAIT_AWS_SECRET">AWS secret access key</label><div data-sec="BAIT_AWS_SECRET"></div>
     <label for="s_BAIT_AI_KEY">AI key in the bait files</label><div data-sec="BAIT_AI_KEY"></div>
@@ -1126,7 +1181,7 @@ const draw=()=>{
 const feed=$('feed');
 // evLabel: kinded events are our own actions (reports, unbans, errors), labeled
 // apart from the attack stages so "reported to AbuseIPDB" cannot pass for a ban.
-const evLabel=e=>{const k={report:['Report','srep'],unban:['Unban','srep'],error:['Error','s3']}[e.kind];
+const evLabel=e=>{const k={canary:['Stolen key','s3'],report:['Report','srep'],unban:['Unban','srep'],error:['Error','s3']}[e.kind];
   if(k)return k;const st=Math.min(3,Math.max(1,+e.stage||1));return[ST[st-1][0],'s'+st]};
 const line=e=>{
   const [lab,cls]=evLabel(e);
@@ -1308,7 +1363,7 @@ Object.assign(IC,{paranoid:IC.not_today,keyring:IC.key_keeper,ai_hunters:IC.expl
   atlas:IC.globetrotter,glacier:IC.wall_of_ice,permafrost:IC.wall_of_ice,storyteller:IC.chatterbox,time_thief:IC.stolen_time,
   iron_will:IC.week_streak,graveyard:IC.night_shift,minotaur:IC.hourglass,poacher:IC.bait,ghost_shell:IC.chatterbox,
   eternal_sleep:IC.night_shift,bestiary_master:IC.first_blood,slow_mirror:IC.hourglass,buffering:IC.hourglass,lost_archive:IC.explorer,
-  patience:IC.stolen_time,sisyphus:IC.stolen_time,second_floor:IC.explorer,locked_out:IC.lock});
+  patience:IC.stolen_time,sisyphus:IC.stolen_time,second_floor:IC.explorer,locked_out:IC.lock,key_used:IC.key_keeper,key_traced:IC.key_keeper});
 const TRAPS={tarpit:['Tarpit','var(--yellow)'],ssh:['AI shell (SSH)','var(--violet)'],telnet:['Fake router (Telnet)','var(--accent)']};
 const SRC=[['tarpit','Minutes in the tarpit','1 XP/min','var(--yellow)'],['shell','AI shell commands','5 XP','var(--violet)'],['bans','Bans','25 XP','var(--red)'],
   ['countries','New countries','40 XP','var(--accent)'],['lures','Decoys','per bait','var(--pink)'],['streak','Streak bonus','daily','var(--dim)'],['bonus','Achievements and challenges','','var(--green)']];
@@ -1879,6 +1934,10 @@ const reportText=d=>[`ATLAS//ICE dossier · ${d.name}`,`IP: ${d.ip} · ${d.count
   (d.galah||[]).length?`Asked the LLM honeypot:\n  ${d.galah.join('\n  ')}`:'',
   (d.gopot||[]).length?`go-pot tarpit: ${d.gopot.join(', ')}${d.gopotHeld?` (held ${dur(d.gopotHeld)} on the longest)`:''}`:'',
   (d.abuse&&d.abuse.contact)?`Abuse contact: ${d.abuse.contact}${d.abuse.net?` (${d.abuse.net})`:''}`:'',`Timeline (newest first):\n  ${(d.timeline||[]).map(x=>x.t.replace('T',' ').slice(0,19)+'  '+x.msg).join('\n  ')}`].filter(Boolean).join('\n');
+const canDos=c=>!c?'':`<h4 style="margin-top:10px">Stolen keys</h4><ul class="dtl dcan">${[
+  ...(c.took||[]).map(x=>[x.at,`Took the canary key: ${esc(x.file)}`]),
+  ...(c.led||[]).map(x=>[x.at,`${x.others?'Probably its key':'Its key'} was used from <button type="button" class="tchip" data-ip="${esc(x.ip)}">${esc(x.ip)}</button>${x.action?' · '+esc(x.action):''}`]),
+  ...(c.used||[]).map(x=>[x.at,`Used a stolen key${x.action?' · '+esc(x.action):''}`])].sort((a,b)=>a[0]-b[0]).map(([t,x])=>`<li><time>${canT(t)}</time><span>${x}</span></li>`).join('')}</ul>`;
 const drawDossier=d=>{
   const r=RC[d.rarity]||'var(--accent)',sp=SPRITE[d.speciesId];
   const el=$('dosIn');el.style.setProperty('--r',r);
@@ -1901,6 +1960,7 @@ const drawDossier=d=>{
       ${(d.fwAllowed||[]).length?`<h4 style="margin-top:10px">Authorized in the fake firewall</h4><div class="tchips">${d.fwAllowed.map(p=>`<button type="button" class="tchip" data-ip="${esc(p)}">${esc(p)}</button>`).join('')}</div>`:''}
       ${(d.downloaders||[]).length?`<h4 style="margin-top:10px">Renamed downloaders</h4><div class="tchips">${d.downloaders.map(k=>`<span class="tchip">${esc(k)}</span>`).join('')}</div>`:''}
       ${(d.setpw||[]).length?`<h4 style="margin-top:10px">Passwords it set</h4><div class="tchips">${d.setpw.map(k=>`<span class="tchip">${esc(k)}</span>`).join('')}</div>`:''}
+      ${canDos(d.canary)}
       ${(d.markers||[]).length?`<h4 style="margin-top:10px">Script markers</h4><div class="tchips">${d.markers.map(k=>`<span class="tchip">${esc(k)}</span>`).join('')}</div>`:''}
       ${(d.payloads||[]).length?`<h4 style="margin-top:10px">Files dropped or run</h4><div class="tchips">${d.payloads.map(f=>`<span class="tchip">${esc(f)}</span>`).join('')}</div>`:''}
       ${(d.samples||[]).length?`<h4 style="margin-top:10px">Payloads it wrote, kept as samples</h4><div class="tchips">${d.samples.map(x=>`<span class="tchip" title="SHA-256 ${esc(x.sha256)}">${esc(x.path)} · ${x.size>=1024?(x.size/1024).toFixed(1)+' KB':x.size+' B'} · ${esc(x.sha256.slice(0,12))}…</span>`).join('')}</div>`:''}
@@ -2137,6 +2197,47 @@ document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('article[data-ip]')){e.preventDefault();openDossier(e.target.dataset.ip)}
 });
 
+/* ---------- stolen keys ---------- */
+let CAN=null,canSeen=null;
+const canT=s=>new Date(s*1e3).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'UTC'})+' UTC';
+const canGap=s=>s<180?`${Math.max(0,Math.round(s))} s`:s<5400?`${Math.round(s/60)} min`:s<172800?`${Math.round(s/3600)} hours`:`${Math.round(s/86400)} days`;
+const canIP=ip=>`<div class="canIP mono"><button type="button" data-ip="${esc(ip)}" title="Open the dossier">${esc(ip)}</button></div>`;
+const canURL=()=>CAN?new URL(CAN.path,location.href.split(/[?#]/)[0]).href:'';
+const canUseHTML=u=>`<div class="canUse">${u.ip?canIP(u.ip):''}
+  <p>${canT(u.at)}${u.country?` · ${esc(u.country)}`:''}${u.n>1?` · ${it(u.n)} tries`:''}${u.manual?' · added by hand':''}</p>
+  <p>${u.kind==='exposed'?`Found published${u.where?`: <code>${esc(u.where)}</code>`:''}`:u.action?`Asked AWS for <code class="canAct">${esc(u.action)}</code>`:'Tried the key on AWS'}${u.agent?` with <code>${esc(u.agent)}</code>`:''}</p>
+  <button type="button" class="canDel" data-can="${esc(u.id)}" aria-label="Remove this alert">Remove</button></div>`;
+const drawCanary=()=>{
+  if(PUBLIC||!CAN){$('canBox').hidden=true;return}
+  $('canBox').hidden=false;
+  const c=CAN,uses=c.uses||[],live=c.heard||uses.some(u=>!u.manual);
+  $('canState').innerHTML=`<span><i class="${live?'on':''}"></i>${live?`Live alarm on${c.heard?`, tried by Canarytokens on <b>${canT(c.heard)}</b>`:''}`:'Live alarm not connected: alerts only reach your email'}</span><span><b>${it(c.takers)}</b> ${c.takers===1?'address has':'addresses have'} taken the key</span><span><b>${it(c.used)}</b> ${c.used===1?'alert':'alerts'}</span>`;
+  const cases=[];
+  for(const u of uses){const t=u.thief,k=t?`${t.ip}|${t.at}`:u.id,x=cases.find(y=>y.k===k);if(x)x.uses.push(u);else cases.push({k,t,uses:[u]})}
+  $('canCases').innerHTML=cases.map(x=>{const t=x.t,us=x.uses.slice().sort((a,b)=>a.at-b.at),fresh=canSeen&&us.some(u=>!canSeen.has(u.id));
+    const took=t?`<h3>${t.same?'Took it and used it':t.others?`Probably taken by`:'Taken by'}</h3>${canIP(t.ip)}<p>${canT(t.at)}</p><p>Read <code>${esc(t.file)}</code> ${t.via==='shell'?'in the fake shell':'on the fake web site'}</p>${t.others?`<p>${it(t.others)} other ${t.others===1?'address':'addresses'} had the key too: this is the last one before the alarm.</p>`:t.same?'':'<p>Nobody else had it.</p>'}`
+      :`<h3>${us[0].kind==='exposed'?'Published':'Taken by'}</h3><p>${us[0].kind==='exposed'?'Someone put the key where anyone can read it.':`Nobody known took this key before the alarm${c.since?`: the readers are known since ${canT(c.since)}`:''}.`}</p>`;
+    return`<article class="canCase${fresh?' canNew':''}"><div class="canTook">${took}</div><div class="canGap"><span>${t?`${canGap(us[0].at-t.at)}<br>later`:'?'}</span></div><div class="canUsed"><h3>${us[0].kind==='exposed'?'Found':us.length>1?`Used from ${new Set(us.map(u=>u.ip)).size} addresses`:'Used by'}</h3>${us.map(canUseHTML).join('')}</div></article>`}).join('')
+    ||`<p class="small" style="margin:0">No alarm yet. ${c.takers?'The key is out there: the first who tries it shows up here.':'Nobody took the key so far.'}</p>`;
+  canSeen=new Set(uses.map(u=>u.id));
+  $('canUrl').textContent=$('canShow').getAttribute('aria-pressed')==='true'?canURL():canURL().replace(/[^/]+$/,'•'.repeat(24));
+  $('canTakers').textContent=c.takers?it(c.takers):'';
+  $('canReads').innerHTML=(c.reads||[]).map(r=>`<li><button type="button" class="tchip" data-ip="${esc(r.ip)}">${esc(r.ip)}</button><code>${esc(r.file)}</code><span>${canT(r.at)}</span></li>`).join('')||'<li>Nobody yet.</li>';
+};
+const loadCanary=async()=>{if(PUBLIC)return;
+  if(!LIVE){const n=Math.floor(Date.now()/1e3),t={ip:'203.0.113.24',at:n-7300,file:'/.env',via:'web',others:0};
+    CAN={path:'hook/canary/demo',heard:n-86400,since:n-30*86400,takers:3,used:2,reads:[t,{ip:'198.51.100.77',at:n-90000,file:'/root/.aws/credentials',via:'shell'}],
+      uses:[{id:'b',kind:'used',n:1,at:n-7140,ip:'198.51.100.143',country:'Singapore',action:'ListFoundationModels',agent:'Python-urllib/3.14',thief:t},{id:'a',kind:'used',n:2,at:n-7210,ip:'198.51.100.9',country:'Netherlands',action:'ListFoundationModels',agent:'Python-urllib/3.14',thief:t}]};drawCanary();return}
+  try{const r=await fetch('api/canary',{cache:'no-store'});if(r.ok){CAN=await r.json();drawCanary()}}catch{}};
+const canPost=async(what,body,ok)=>{const m=$('canMsg');
+  if(!LIVE){m.textContent='Demo mode: nothing was changed.';return false}
+  m.textContent='…';try{CAN=await dosPost('api/canary/'+what,body);drawCanary();m.textContent=ok;return true}catch(err){m.textContent='Not done: '+err.message;return false}};
+$('canShow').addEventListener('click',e=>{const on=e.target.getAttribute('aria-pressed')!=='true';e.target.setAttribute('aria-pressed',on);e.target.textContent=on?'Hide':'Show';drawCanary()});
+$('canCopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(canURL());$('canMsg').textContent='Address copied.'}catch{$('canMsg').textContent='Copy failed: press Show and select it by hand.'}});
+$('canRenew').addEventListener('click',async()=>{if(await ask('Make a new address?','The one in use stops working at once: tokens already made with it no longer reach this page, only your email.','Make a new one'))canPost('renew',{},'New address made.')});
+$('canForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,b=Object.fromEntries(new FormData(f));if(await canPost('add',b,'Added and traced.'))f.reset()});
+$('canCases').addEventListener('click',async e=>{const b=e.target.closest('[data-can]');if(b&&await ask('Remove this alert?','It goes away from this list only. The points stay.','Remove'))canPost('remove',{id:b.dataset.can},'Removed.')});
+
 const boot=()=>{
   let seen=false;try{seen=sessionStorage.getItem('atlas-boot')}catch{}
   if(seen||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
@@ -2236,7 +2337,7 @@ const demo=()=>{
     {id:'c3',name:'Silent Wraith',size:3,countries:2,first:ag(60*24*2),last:ag(16),
       traits:[{kind:'script',label:'same opening script',value:'uname -a # check kernel ⏎ curl -s http://URL/api/agent-checkin ⏎ GET /api/agent-task/0',n:3}],
       members:[M('5.75.x.x','Feral AI Operator #021','AI Operator','legendary','DE','Germany'),M('34.141.x.x','Chrome Rogue Agent #604','Rogue Agent','legendary','US','USA'),M('35.204.x.x','Feral AI Operator #388','AI Operator','legendary','NL','Netherlands')]}];
-  drawDecoys();drawFamilies();drawReports();
+  drawDecoys();drawFamilies();drawReports();loadCanary();
   drawBestiary();drawWall();drawBosses();
 
   setTimeout(()=>toast({kind:'achievement',title:'Hourglass',text:'A bot stayed in the tarpit for 6 h 14 min',xp:150}),2500);
@@ -2270,7 +2371,7 @@ const live=st=>{
   PUBLIC=!!st.public;
   if(PUBLIC){for(const id of ['unlockRow','demoBox'])$(id).hidden=true;$('credit').hidden=false;
     $('note').textContent='A real server, live. Every attack shown here hit a trap.'}
-  B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];DEC=st.decoys||null;ARMED=Array.isArray(st.armed)?st.armed:null;FAM=st.families||null;LIVE=true;drawBestiary();drawWall();drawBosses();drawDecoys();drawFamilies();drawReports();
+  B=st.bestiary||null;WALLS=st.walls||null;BOSSES=st.bosses||[];DEC=st.decoys||null;ARMED=Array.isArray(st.armed)?st.armed:null;FAM=st.families||null;LIVE=true;drawBestiary();drawWall();drawBosses();drawDecoys();drawFamilies();drawReports();loadCanary();
   if(!PUBLIC&&st.version){$('ver').textContent=st.version;$('ver').hidden=false} // not on the public page: no need to tell visitors
   if(!PUBLIC){$('mdeck').hidden=$('pdeck').hidden=$('cdeck').hidden=$('logLink').hidden=false;$('labLink').hidden=false;$('setBtn').hidden=false;if(location.hash==='#log')openLog()}
   LIVES=st.live||[];if(!S.replay||!S.replay.length){replay=[];play()}setReplay(S.replay,S.replayIp,st.replayInfo);onLive(LIVES);
@@ -2286,6 +2387,7 @@ const live=st=>{
   es.addEventListener('toast',m=>toast(JSON.parse(m.data)));
   es.addEventListener('replay',m=>{const d=JSON.parse(m.data);setReplay(d.replay,d.ip,d.info)});
   es.addEventListener('live',m=>onLive(JSON.parse(m.data)));
+  es.addEventListener('canary',m=>{CAN=JSON.parse(m.data);drawCanary()});
   es.onerror=()=>{$('stat').textContent=`Reconnecting to ${name}…`};
   es.onopen=()=>{$('stat').textContent=`LIVE · ${name}`};
 };

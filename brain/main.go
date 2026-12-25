@@ -73,6 +73,7 @@ type config struct {
 	AbuseAuto                                     bool
 	AbuseDaily                                    int
 	URLhausKey                                    string
+	SpamhausKey, NetcraftEmail                    string
 	URLhausDaily                                  int
 	ReportToken                                   string
 	PerimeterFile                                 string // summary of the real systems (perimeter.go)
@@ -146,6 +147,8 @@ func loadConfig() config {
 		AbuseDaily:      envInt("ABUSEIPDB_DAILY", 200),
 		URLhausKey:      env("URLHAUS_KEY", ""),
 		URLhausDaily:    envInt("URLHAUS_DAILY", 100),
+		SpamhausKey:     env("SPAMHAUS_KEY", ""),
+		NetcraftEmail:   env("NETCRAFT_EMAIL", ""),
 		ReportToken:     env("REPORT_TOKEN", ""),
 	}
 	if cfg.SessionIdleMin < 1 {
@@ -299,7 +302,9 @@ type brain struct {
 	wallDirty     bool
 	families      []*Family
 	familiesJSON  string
-	urlhausBusy   map[string]bool       // being sent right now
+	urlhausBusy   map[string]bool // being sent right now
+	spamThreat    string          // Spamhaus's word for malware, asked once a day
+	spamThreatAt  time.Time
 	acctSeen      map[string]int64      // shell-accounts entries already folded in
 	lab           labState              // what was never seen before (lab.go), in lab.json
 	labUndone     *labDismissed         // the last dismissal, to undo it
@@ -312,6 +317,8 @@ type brain struct {
 	cover         coverState // how well the disguise holds (cover.go), in cover.json
 	coverOpen     map[string]*coverVisit
 	coverDirty    bool
+	canary        canaryState // stolen canary keys (canary.go), in canary.json
+	canaryDirty   bool
 	labBroken     bool // lab.json could not be read and was set aside
 	wk            *Week
 	prevWk        *Week
@@ -341,11 +348,13 @@ func newBrain(cfg config) *brain {
 	for _, p := range b.S.Profiles {
 		p.dropLabelPayloads()
 	}
+	b.dropSelf()
 	b.tlLoad()
 	b.machine = newMachine("", cfg.DataDir)
 	b.weekLoad()
 	b.labLoad()
 	b.coverLoad()
+	b.canaryLoad()
 	if b.S.Countries == nil {
 		b.S.Countries = map[string]*Country{}
 	}
@@ -380,6 +389,7 @@ func (b *brain) save() {
 	b.weekSave()
 	b.labSave()
 	b.coverSave()
+	b.canarySave()
 }
 
 func (b *brain) nowOpen() int {
@@ -836,6 +846,7 @@ func (b *brain) onShell(line string) {
 	defer b.muteWeek(ip)()
 	if e.Protocol == "SSH" && e.Command != "" && !b.allowed(ip) {
 		b.coverCmd(time.Now(), ip, shellHost(e.Metadata["host"]), e.Command, e.CommandOutput)
+		b.canaryShell(time.Now(), ip, e.Command, e.CommandOutput)
 	}
 	switch e.Status {
 	case "Stateless":
@@ -1037,6 +1048,8 @@ func (b *brain) banTrap(ip, reason, trap string) {
 	}
 }
 
+const banMsg = "banned on every port"
+
 func (b *brain) pollDecisions() {
 	if b.cfg.CSBouncerKey == "" {
 		return
@@ -1085,7 +1098,7 @@ func (b *brain) pollDecisions() {
 		}
 		b.S.Bans++
 		b.gameBan()
-		msg := "banned on every port"
+		msg := banMsg
 		if !strings.HasPrefix(d.Scenario, "atlas-ice/") {
 			msg = "banned by CrowdSec (" + cut(d.Scenario, 40) + ")"
 		}
@@ -1149,7 +1162,7 @@ func (b *brain) routes() http.Handler {
 			out := map[string]any{
 				"seconds": b.S.Seconds, "bans": b.S.Bans, "ai": b.S.AI, "stages": b.S.Stages,
 				"countries": b.S.Countries, "community": b.S.Community, "now": b.nowOpen(), "version": version,
-				"game": b.gameView(), "bestiary": b.bestiaryView(public), "walls": b.wallsView(public), "public": public,
+				"game": b.gameFor(public), "bestiary": b.bestiaryView(public), "walls": b.wallsView(public), "public": public,
 				"decoys": b.decoysView(), "armed": armedTraps(b.cfg), "families": familiesView(b.families, public),
 				"home": map[string]any{"lat": b.cfg.HomeLat, "lon": b.cfg.HomeLon, "name": b.cfg.NodeName},
 			}
@@ -1188,6 +1201,7 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/api/cover", auth(b.coverAPI))         // least of all here: it says where the disguise is thin
 	mux.HandleFunc("/api/cover/briefing", auth(b.coverBriefAPI))
 	b.labRoutes(mux, auth)
+	b.canaryRoutes(mux, auth)
 	mux.HandleFunc("/api/events", auth(b.stream(false)))
 	publicOn := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -1323,6 +1337,7 @@ func main() {
 
 	b.labBackfill(cfg.BeelzebubLog, cfg.LuresLog)
 	b.coverBackfill(cfg.BeelzebubLog)
+	b.canaryBackfill(cfg.BeelzebubLog, cfg.LuresLog)
 
 	tTarpit := newTailer(b.newestTarpitLog, b.onTarpit)
 	tShell := newTailer(func() string { return cfg.BeelzebubLog }, b.onShell)
@@ -1339,7 +1354,7 @@ func main() {
 		b.flushWaiting(false)
 		if b.gameDirty {
 			b.gameDirty = false
-			b.send("game", b.gameView())
+			b.broadcast("game", b.gameFor(false), b.gameFor(true))
 		}
 		if b.bestiaryDirty {
 			b.bestiaryDirty = false

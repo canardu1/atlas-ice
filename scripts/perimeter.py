@@ -40,6 +40,7 @@ import time
 HOUR, DAY = 3600, 86400
 HOURS = 168
 SLOW = 15 * 60  # updates, antivirus, certificates
+SCAN_GRACE = 12 * HOUR  # a full scan of a big server takes hours
 MAX_IPS = 5000
 SERVICES = [("ssh", "SSH"), ("web", "Websites"), ("mail", "Mail"), ("panel", "Server panel"), ("ftp", "FTP"), ("repeat", "Repeat offenders"), ("other", "Other")]
 
@@ -489,7 +490,69 @@ def check_certs(s, now):
     return out
 
 
+WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+SCANNER = r"\bimunify(?:-antivirus|360-agent)\s+malware\s+on-demand\s+start\b|\bclamd?scan\b"
+CRON_NAMES = {"@weekly": "0 0 * * 0", "@daily": "0 0 * * *", "@midnight": "0 0 * * *"}
+
+
+def cron_days(field):
+    """The days of the week in a crontab field, Sunday = 0. None for what we do not read."""
+    def one(x):
+        return int(x) if re.fullmatch("[0-7]", x) else [d[:3].lower() for d in WEEKDAYS].index(x.lower())
+    out = set()
+    try:
+        for part in ("0-6" if field == "*" else field).split(","):
+            a, _, z = part.partition("-")
+            out.update(d % 7 for d in range(one(a), one(z or a) + 1))
+    except ValueError:
+        return None
+    return out or None
+
+
+def scan_jobs(s, now):
+    """Full scans started from a crontab, which the antivirus itself knows nothing about."""
+    plan, days_a_week, due = "", 0, 0
+    for f in ["/etc/crontab", "/var/spool/cron/root", "/var/spool/cron/crontabs/root"] + s.glob("/etc/cron.d/*"):
+        for line in (s.text(f) or "").splitlines():
+            if line.lstrip().startswith("#") or not re.search(SCANNER, line):
+                continue
+            word, _, rest = line.strip().partition(" ")
+            p = f"{CRON_NAMES[word]} {rest}".split() if word in CRON_NAMES else line.split()
+            days = cron_days(p[4]) if len(p) > 5 and p[2:4] == ["*", "*"] else None
+            if not days or len(days) <= days_a_week:
+                continue
+            days_a_week = len(days)
+            plan = "every day" if len(days) == 7 else "every " + " and ".join(WEEKDAYS[d] for d in sorted(days)) if len(days) < 3 else f"{len(days)} days a week"
+            due = 0
+            if p[0].isdigit() and p[1].isdigit():
+                t = time.localtime(now)
+                past = (time.mktime((t.tm_year, t.tm_mon, t.tm_mday - i, int(p[1]), int(p[0]), 0, 0, 0, -1)) for i in range(9))
+                due = next((int(x) for x in past if x <= now - SCAN_GRACE and (time.localtime(x).tm_wday + 1) % 7 in days), 0)
+                if due < s.mtime(f):  # written after that day: it could not have run
+                    due = 0
+    return plan, days_a_week, due
+
+
+def scan_late(av, now):
+    """Why the last full scan is too old, or nothing."""
+    if not av.get("scan"):
+        return ""
+    if av.get("due", 0) > av["scan"]:
+        return f"The antivirus scan of {time.strftime('%A %-d %B', time.localtime(av['due']))} did not run"
+    days = (now - av["scan"]) // DAY
+    return f"Last antivirus scan {days} days ago" if days > (8 if av.get("days") else 40) else ""
+
+
 def check_av(s, now):
+    av = av_engine(s, now)
+    if av["name"]:
+        plan, av["days"], av["due"] = scan_jobs(s, now)
+        if plan:
+            av["own"], av["plan"] = av["plan"] if av["plan"] != "off" else "", plan
+    return av
+
+
+def av_engine(s, now):
     p = "/var/imunify360/imunify360.db"
     if os.path.exists(s.path(p)):
         av = {"name": "ImunifyAV", "on": s.active("imunify-antivirus.service", "imunify-antivirus.socket"), "live": s.active("imunify-realtime-av.service"),
@@ -652,8 +715,8 @@ def alerts_of(st, now, ssh_ok, tools, slow):
             add("bad", f"{av['name']}: {plural(av['infected'], 'infected file')}")
         if av["scan"] == 0:
             add("warn", f"{av['name']} has no scan on record")
-        elif av["scan"] and av["scan"] < now - 40 * DAY:
-            add("warn", f"Last antivirus scan {(now - av['scan']) // DAY} days ago")
+        elif late := scan_late(av, now):
+            add("warn", late)
         if old > 7:
             add("warn", f"{av['name']} signatures are {old} days old")
     p = slow["patch"]
@@ -691,7 +754,7 @@ def summary(st, now, ssh_ok, tools, slow):
                 "ok7": sum(h.get("ok", 0) for h in hours), "fail7": sum(h.get("fail", 0) for h in hours),
                 "fail24": sum(h.get("fail", 0) for h in hours[-24:]), "logins": sorted(logins, key=lambda l: (l["mark"] != "new", -l["last"]))[:30]},
         "shield": {"tools": [{k: v for k, v in t.items() if k != "ok"} for t in tools], "rows": rows},
-        "av": slow["av"], "patch": slow["patch"],
+        "av": {**slow["av"], "late": bool(scan_late(slow["av"], now))} if slow["av"]["name"] else slow["av"], "patch": slow["patch"],
         "certs": {"days": sorted((c["end"] - now) // DAY for c in slow["certs"] if not c["self"]), "self": sum(c["self"] for c in slow["certs"])},
         "trip": {"watch": {k: len(v) for k, v in st["base"].items()},
                  "changes": [{k: c[k] for k in ("t", "level", "kind", "text", "ack")} for c in reversed(st["changes"])][:60]},

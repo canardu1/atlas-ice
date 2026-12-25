@@ -15,7 +15,9 @@ import (
 )
 
 var (
-	reKey = regexp.MustCompile(`AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}`)
+	reKey = regexp.MustCompile(`AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[abeprs]-[\w-]{10,}`)
+	// a Telegram bot token, cut short too, and a Discord webhook: whoever reads one owns the bot
+	reBotToken = regexp.MustCompile(`(?i)\b((?:bot)?)\d{6,12}(?::|%3A)(?:AA[\w-]{8,}|[\w-]{30,})|/webhooks/\d{10,}/[\w-]{20,}`)
 	// a 40-character AWS secret: base64 can start or end with / or +, where \b does not hold
 	reSecret40 = regexp.MustCompile(`(^|[^A-Za-z0-9/+])[A-Za-z0-9/+]{40}($|[^A-Za-z0-9/+])`)
 	reDLTarget = regexp.MustCompile(`(?i)^(?:[a-z]+://)?([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:/\S*)?$`)
@@ -23,9 +25,10 @@ var (
 	reQuoting  = regexp.MustCompile("[\"'`()]")
 )
 
-// maskKeys hides API keys and AWS secrets.
+// maskKeys hides API keys, bot tokens and AWS secrets.
 func maskKeys(s string) string {
 	s = reKey.ReplaceAllString(s, "[key]")
+	s = reBotToken.ReplaceAllString(s, "${1}[key]")
 	for i := 0; i < 2; i++ { // twice: two secrets side by side share the character between them
 		s = reSecret40.ReplaceAllString(s, "${1}[key]${2}")
 	}

@@ -321,6 +321,40 @@ class Health(Base):
         self.assertEqual(self.levels(d), [("bad", "ImunifyAV: 1 infected file")])
 
     @unittest.skipIf(os.geteuid() == 0, "root ignores the read-only directory")
+    # ---- scans planned in a crontab
+
+    def monday(self, hours):
+        """NOW, moved to so many hours after a Monday at 04:00."""
+        t = time.localtime(NOW)
+        return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday - t.tm_wday, 4 + hours, 0, 0, 0, 0, -1)))
+
+    def planned(self, now, scan, line="0\t4\t*\t*\tmon\timunify-antivirus malware on-demand start --path /var/www/vhosts", written=NOW - 30 * 86400, f="/var/spool/cron/crontabs/root"):
+        self.s.write(f, line + "\n", written)
+        av = dict(zip(("plan", "days", "due"), pm.scan_jobs(self.s, now)), scan=scan)
+        return av["plan"], pm.scan_late(av, now)
+
+    def test_a_scan_planned_every_monday(self):
+        now, day = self.monday(50), 86400
+        self.assertEqual(self.planned(now, now - 49 * 3600), ("every Monday", ""))
+        plan, late = self.planned(now, now - 5 * day)  # another scan on Friday does not hide it
+        self.assertEqual(plan, "every Monday")
+        self.assertRegex(late, r"^The antivirus scan of Monday \d+ \w+ did not run$")
+        self.assertEqual(self.planned(self.monday(5), self.monday(-100))[1], "")  # it may still be running
+        self.assertEqual(self.planned(now, now - 5 * day, written=now - 3600)[1], "")  # planned after that Monday
+        self.assertEqual(self.planned(now, now - 9 * day, written=now - 3600)[1], "Last antivirus scan 9 days ago")
+
+    def test_other_ways_to_plan_a_scan(self):
+        now = self.monday(50)
+        for line, want in (("30 2 * * * clamscan -r /var/www", "every day"), ("@weekly clamdscan /srv", "every Sunday"), ("5 1 * * 1,4 /usr/bin/clamscan /", "every Monday and Thursday"),
+                           ("5 1 * * 1-5 clamscan /", "5 days a week"), ("# 0 4 * * 1 clamscan /", ""), ("0 4 1 * * clamscan /", ""), ("0 4 * * nope clamscan /", ""), ("0 4 * * 1 echo clamscanner", ""), ("clamscan", "")):
+            self.assertEqual(self.planned(now, now - 60, line)[0], want, line)
+
+    def test_the_planned_scan_replaces_the_monthly_one(self):
+        self.imunify([(NOW - 3600, 9, "/w", "background")])
+        self.s.write("/var/spool/cron/crontabs/root", "0 4 * * mon imunify-antivirus malware on-demand start --path /w\n", NOW - 90 * 86400)
+        av = self.s.collect()["av"]
+        self.assertEqual((av["plan"], av["own"], av["late"]), ("every Monday", "monthly, day 25", False))
+
     def test_imunify_ignored_files_are_counted_apart(self):
         self.imunify([(NOW - 3600, 9, "/w", "user")],
                      [(1, "found", b"/w/venv/a.so", "file"), (1, "found", b"/w/venv/\xff.so", "file"), (1, "found", b"/w/one.php", "file"),

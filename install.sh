@@ -311,6 +311,11 @@ D_UHK="${URLHAUS_KEY:-$(getv URLHAUS_KEY "$SECRETS")}"
 ask_secret URLHAUS_KEY "URLhaus Auth-Key, free at auth.abuse.ch (empty = no URL checks or reports)" "$D_UHK"
 URLHAUS_DAILY="$(getv URLHAUS_DAILY "$CONF")"; URLHAUS_DAILY="${URLHAUS_DAILY:-100}"
 
+# ----- Spamhaus and Netcraft (optional): the lab's other two reports, one click each
+D_SPK="${SPAMHAUS_KEY:-$(getv SPAMHAUS_KEY "$SECRETS")}"
+ask_secret SPAMHAUS_KEY "Spamhaus submission key, free at auth.spamhaus.org (empty = no reports to Spamhaus)" "$D_SPK"
+NETCRAFT_EMAIL="${NETCRAFT_EMAIL:-$(getv NETCRAFT_EMAIL "$CONF")}"
+
 if [ "$PLESK" -eq 1 ]; then
   ask DASH_DOMAIN "Plesk domain for the dashboard (must exist, HTTPS on; empty = none)" "$D_DOMAIN"
 else
@@ -572,6 +577,7 @@ GOPOT_URL=$([ "$GOPOT_ON" = true ] && echo "http://127.0.0.1:$GOPOT_PORT")
 ABUSEIPDB_AUTO=$ABUSEIPDB_AUTO
 ABUSEIPDB_DAILY=$ABUSEIPDB_DAILY
 URLHAUS_DAILY=$URLHAUS_DAILY
+NETCRAFT_EMAIL=$NETCRAFT_EMAIL
 QUICKSAND=$QUICKSAND
 TARPIT_STEPS=$TARPIT_STEPS
 TARPIT_BAN=$TARPIT_BAN
@@ -618,6 +624,7 @@ BTC_WALLET_PASS=$BTC_WALLET_PASS
 BTC_SEED_WORDS="$BTC_SEED_WORDS"
 ABUSEIPDB_KEY=$ABUSEIPDB_KEY
 URLHAUS_KEY=$URLHAUS_KEY
+SPAMHAUS_KEY=$SPAMHAUS_KEY
 REPORT_TOKEN=$REPORT_TOKEN
 EOF
 umask 022

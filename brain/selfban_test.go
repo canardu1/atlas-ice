@@ -69,3 +69,36 @@ func TestLocalIPsAreRead(t *testing.T) {
 		t.Fatal("the loopback address is on every machine")
 	}
 }
+
+// What an earlier version saved about the server itself goes away with the first start.
+func TestTheServerIsNotAnAttacker(t *testing.T) {
+	b, _ := selfBrain(t)
+	beat := []Beat{{Msg: banMsg}}
+	b.S.Bans = 10
+	b.S.Profiles = map[string]*Profile{
+		"127.0.0.1":    {IP: "127.0.0.1", Counted: map[string]bool{"secrets": true, "miner": true}, Timeline: beat, Last: "2026-12-25T01:00:00Z"},
+		"203.0.113.80": {IP: "203.0.113.80", Counted: map[string]bool{"secrets": true}, Last: "2026-12-24T01:00:00Z"},
+		"198.51.100.4": {IP: "198.51.100.4", Counted: map[string]bool{"secrets": true}, Timeline: beat, Last: "2026-12-23T01:00:00Z"},
+	}
+	b.S.Species = map[string]*SpeciesStat{"secrets": {Count: 3, Latest: cardName("127.0.0.1", "secrets")}, "miner": {Count: 1}}
+	b.S.Decoys = map[string]*DecoyStat{"envcfg": {Hits: 9, Big: 5, Recent: []DecoyHit{{IP: "127.0.0.1"}, {IP: "198.51.100.4"}, {IP: "127.0.0.1"}}}}
+	for range 2 { // the second start finds nothing more to do
+		b.dropSelf()
+		if len(b.S.Profiles) != 1 || b.S.Profiles["198.51.100.4"] == nil || b.S.Bans != 9 {
+			t.Fatalf("%d attackers, %d bans", len(b.S.Profiles), b.S.Bans)
+		}
+		if s := b.S.Species; len(s) != 1 || s["secrets"].Count != 1 || s["secrets"].Latest != cardName("198.51.100.4", "secrets") {
+			t.Errorf("species: %+v", s["secrets"])
+		}
+		if d := b.S.Decoys["envcfg"]; d.Hits != 7 || d.Big != 3 || len(d.Recent) != 1 {
+			t.Errorf("decoy: %+v", d)
+		}
+	}
+	b.hist.add(histEv("2026-12-25T00:33:25Z", "127.0.0.1", banMsg, 3))
+	b.hist.add(histEv("2026-12-25T00:34:25Z", "198.51.100.4", banMsg, 3))
+	w := httptest.NewRecorder()
+	b.historyAPI(w, httptest.NewRequest("GET", "/api/history", nil))
+	if s := w.Body.String(); strings.Contains(s, "127.0.0.1") || !strings.Contains(s, "198.51.100.4") {
+		t.Errorf("history: %s", s)
+	}
+}
