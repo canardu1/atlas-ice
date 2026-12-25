@@ -278,6 +278,7 @@ type brain struct {
 
 	allowIPs  map[string]bool
 	allowNets []*net.IPNet
+	selfIPs   func() []net.IP // the server's own addresses, never banned
 
 	clients       map[chan []byte]bool
 	publicClients map[chan []byte]bool
@@ -330,6 +331,7 @@ func newBrain(cfg config) *brain {
 	}
 	b.pubLiveEvery = time.Second
 	b.netLookup, b.research = b.netForBan, map[string]bool{}
+	b.selfIPs = localIPs
 	b.pubKey = make([]byte, 32)
 	if _, err := crand.Read(b.pubKey); err != nil {
 		panic(err)
@@ -985,6 +987,10 @@ func (b *brain) ban(ip, reason string) { b.banTrap(ip, reason, "") }
 // banTrap bans ip and, the first time only, counts the ban for the weekly report
 // (on trap, when known).
 func (b *brain) banTrap(ip, reason, trap string) {
+	if b.isSelf(ip) {
+		log.Printf("ban skipped: %s is this server (%s)", ip, reason)
+		return
+	}
 	b.mu.Lock()
 	if ip == "" || b.pushed[ip] || b.allowed(ip) || b.research[ip] {
 		b.mu.Unlock()
