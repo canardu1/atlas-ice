@@ -647,7 +647,7 @@ To preview it before turning it on, open `brain/public/index.html` from this rep
 A ban blocks every port, the Plesk panel included. To stay safe:
 
 - **Use SSH keys** on your real SSH port. With no failed logins, CrowdSec has nothing to ban you for.
-- **Add yourself to the allowlist.** Allowlisted IPs are never banned and stay out of the weekly report, so your own tests show on the dashboard without skewing the numbers. `ALLOWLIST` takes IPs, CIDR ranges and hostnames. A home connection with a changing IP works with a dynamic-DNS name (DuckDNS, No-IP; many routers update it for you). ATLAS//ICE re-resolves it every 5 minutes. A VPN such as Tailscale with a fixed address works too.
+- **Add yourself to the allowlist.** Allowlisted IPs are never banned and stay out of the weekly report, so your own tests show on the dashboard without skewing the numbers. `ALLOWLIST` takes IPs, CIDR ranges and hostnames. A home connection with a changing IP works with a dynamic-DNS name (DuckDNS, No-IP; many routers update it for you). ATLAS//ICE re-resolves it every 5 minutes. A VPN such as Tailscale with a fixed address works too. The server's own addresses are never banned either, so a test you run on the machine itself cannot cut its services off.
 - **Test the traps from another network,** such as your phone's hotspot.
 - **If you are banned anyway:** bans expire after 24 hours. To get in at once, open your provider's web console (it ignores the firewall) and run `sudo atlas-ice unban YOUR_IP`.
 

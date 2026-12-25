@@ -217,6 +217,9 @@ func (b *brain) manualBan(ip, dur, reason string) error {
 	if ip == "" {
 		return fmt.Errorf("not an IP address")
 	}
+	if b.isSelf(ip) {
+		return fmt.Errorf("this is an address of this server: banning it would cut its own services off")
+	}
 	duration, ok := manualDurations[dur]
 	if !ok {
 		return fmt.Errorf("unknown duration")

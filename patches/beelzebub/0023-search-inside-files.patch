@@ -1,0 +1,852 @@
+ATLAS//ICE: a search inside files finds what is there
+
+Bots look for honeypots by the texts honeypots leave in their files:
+
+  find /root /home /opt /srv ... -type f -exec grep -IlE 'LLM AGENTS|...' {} +
+
+None of our files holds them, but the fake shell did not know `-exec` and put
+the question to the model, which named four files. Five addresses asked, eight
+times, and each got the answer of a honeypot.
+
+- fakefs_findgrep.go: find with -exec grep, -print0 and several start paths,
+  with -name, -path, -type, -size, -maxdepth, -mindepth, -prune, !, -o and
+  brackets, reads the files of the fake filesystem and never asks the model.
+- grep -r, and grep over several files, use the real matcher: -E 'a|b' was
+  taken as plain text, -n counted instead of numbering, --include was ignored.
+- xargs takes -0, -r and -P, and passes a pattern with spaces on whole.
+- a missing start path is an error on its own; the other paths are searched.
+
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index 981c9b5..d013207 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -1377,6 +1377,10 @@ unwrapped:
+ 	case "cat", "head", "tail", "more", "less", "nl":
+ 		return fs.readCmd(base, args[1:])
+ 	case "grep", "egrep", "fgrep":
++		if o, good, own := fs.grepOwn(args); own {
++			fs.exact = true
++			return o, good, "atlas-fakefs", true
++		}
+ 		return fs.grepCmd(args[1:])
+ 	case "echo", "printf":
+ 		return fs.echoCmd(base, args[1:])
+@@ -2563,6 +2567,10 @@ func (fs *fakeFS) pathCmd(cmd string, args []string) (string, bool, string, bool
+ var findValueOpts = map[string]bool{"-name": true, "-iname": true, "-type": true, "-maxdepth": true, "-mindepth": true, "-size": true, "-mtime": true, "-mmin": true, "-atime": true, "-ctime": true, "-perm": true, "-user": true, "-group": true, "-newer": true, "-path": true, "-ipath": true, "-regex": true, "-iregex": true, "-exec": true, "-printf": true, "-wholename": true, "-uid": true, "-gid": true, "-links": true, "-inum": true, "-fstype": true}
+ 
+ func (fs *fakeFS) findCmd(args []string) (string, bool, string, bool) {
++	if out, good, ok := fs.findSearch(args); ok {
++		fs.exact = true
++		return out, good, "atlas-fakefs", true
++	}
+ 	var roots []string
+ 	var namePat, typ string
+ 	for i, a := range args {
+diff --git a/internal/protocols/strategies/SSH/fakefs_findgrep.go b/internal/protocols/strategies/SSH/fakefs_findgrep.go
+new file mode 100644
+index 0000000..26457b5
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_findgrep.go
+@@ -0,0 +1,628 @@
++// ATLAS//ICE addition (2026-12-25), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"path"
++	"regexp"
++	"sort"
++	"strconv"
++	"strings"
++	"time"
++)
++
++// Searching inside files: `find … -exec grep … {} +`, `grep -r`, `… | xargs
++// grep`. The answer comes from the files of the fake filesystem and never from
++// the model: asked which files hold a text, it names some that do not, and bots
++// ask for the very texts honeypots leave in their files.
++
++// searchMax bounds what one search prints, findExecs how many greps one
++// `-exec … \;` starts: `find / -exec grep -r . / \;` must not keep us busy.
++const (
++	searchMax = 1 << 20
++	findExecs = 2000
++)
++
++// ---------------- grep over files ----------------
++
++// grepJob is a parsed grep command line, operands included.
++type grepJob struct {
++	tk                       []string // what filterGrep needs: name, options, patterns
++	files                    []string
++	rec, names, without, cnt bool
++	quiet, withName, noName  bool
++	noMsg                    bool
++	incl, excl, exclDir      []*regexp.Regexp
++}
++
++// isGrep: the greps answered here.
++func isGrep(cmd string) bool {
++	switch path.Base(cmd) {
++	case "grep", "egrep", "fgrep":
++		return true
++	}
++	return false
++}
++
++// parseGrep reads a grep command line; ok=false when it holds an option that is
++// not modelled.
++func parseGrep(args []string) (*grepJob, bool) {
++	if len(args) == 0 || !isGrep(args[0]) {
++		return nil, false
++	}
++	j := &grepJob{tk: []string{path.Base(args[0])}}
++	var opts, pats, words []string
++	for i := 1; i < len(args); i++ {
++		a := args[i]
++		switch {
++		case a == "--":
++			words = append(words, args[i+1:]...)
++			i = len(args)
++		case strings.HasPrefix(a, "--"):
++			k, v, _ := strings.Cut(a, "=")
++			switch k {
++			case "--include":
++				j.incl = append(j.incl, globRe(v, false))
++			case "--exclude":
++				j.excl = append(j.excl, globRe(v, false))
++			case "--exclude-dir":
++				j.exclDir = append(j.exclDir, globRe(v, false))
++			case "--color", "--colour", "--text", "--binary-files":
++			case "--no-messages":
++				j.noMsg = true
++			case "--recursive", "--dereference-recursive":
++				j.rec = true
++			case "--files-with-matches":
++				j.names = true
++			case "--files-without-match":
++				j.without = true
++			case "--count":
++				j.cnt = true
++			case "--quiet", "--silent":
++				j.quiet = true
++			case "--with-filename":
++				j.withName = true
++			case "--no-filename":
++				j.noName = true
++			case "--regexp":
++				if v == "" {
++					return nil, false
++				}
++				pats = append(pats, v)
++			case "--ignore-case", "--invert-match", "--only-matching", "--word-regexp", "--line-number", "--fixed-strings", "--extended-regexp", "--max-count":
++				opts = append(opts, a)
++			case "--perl-regexp":
++				opts = append(opts, "-E")
++			default:
++				return nil, false
++			}
++		case strings.HasPrefix(a, "-") && len(a) > 1:
++			for c := 1; c < len(a); c++ {
++				switch a[c] {
++				case 'r', 'R':
++					j.rec = true
++				case 'l':
++					j.names = true
++				case 'L':
++					j.without = true
++				case 'c':
++					j.cnt = true
++				case 'q':
++					j.quiet = true
++				case 'H':
++					j.withName = true
++				case 'h':
++					j.noName = true
++				case 's':
++					j.noMsg = true
++				case 'I', 'a', 'U':
++				case 'P':
++					opts = append(opts, "-E")
++				case 'v', 'i', 'o', 'w', 'n', 'E', 'F':
++					opts = append(opts, "-"+a[c:c+1])
++				case 'G':
++				case 'e', 'm':
++					v := a[c+1:]
++					if v == "" {
++						if i++; i >= len(args) {
++							return nil, false
++						}
++						v = args[i]
++					}
++					if a[c] == 'e' {
++						pats = append(pats, v)
++					} else {
++						opts = append(opts, "--max-count="+v)
++					}
++					c = len(a)
++				default:
++					return nil, false
++				}
++			}
++		default:
++			words = append(words, a)
++		}
++	}
++	if len(pats) == 0 {
++		if len(words) == 0 {
++			return nil, false
++		}
++		pats, words = words[:1], words[1:]
++	}
++	j.tk = append(j.tk, opts...)
++	for _, p := range pats {
++		j.tk = append(j.tk, "-e", p)
++	}
++	j.files = words
++	return j, true
++}
++
++// run searches the job's files. matched: some line did; failed: a file was
++// missing (grep's status 2).
++func (j *grepJob) run(fs *fakeFS) (out string, matched, failed bool) {
++	type src struct{ show, key string }
++	var list []src
++	var b strings.Builder
++	complain := func(p, why string) {
++		failed = true
++		if !j.noMsg {
++			b.WriteString("grep: " + p + ": " + why + "\n")
++		}
++	}
++	files, bare := j.files, false
++	if len(files) == 0 && j.rec {
++		files, bare = []string{"."}, true
++	}
++	for _, f := range files {
++		rp := fs.resolve(f)
++		e := fs.ents[rp]
++		switch {
++		case e != nil && !e.dir:
++			list = append(list, src{f, rp})
++		case e != nil && !j.rec:
++			complain(f, "Is a directory")
++		case e != nil || sysDir(rp):
++			if !j.rec {
++				complain(f, "Is a directory")
++				continue
++			}
++			pref := strings.TrimSuffix(rp, "/") + "/"
++			for _, k := range fs.treeOf(rp) {
++				if x := fs.ents[k]; x == nil || x.dir || k == rp || !j.wanted(k, pref) {
++					continue
++				}
++				show := strings.TrimSuffix(f, "/") + "/" + strings.TrimPrefix(k, pref)
++				if bare {
++					show = strings.TrimPrefix(k, pref)
++				}
++				list = append(list, src{show, k})
++			}
++		case fs.missing(rp):
++			complain(f, "No such file or directory")
++		}
++	}
++	name := (j.rec || len(j.files) > 1 || j.withName) && !j.noName
++	for _, s := range list {
++		if b.Len() > searchMax {
++			break
++		}
++		e := fs.ents[s.key]
++		if e.bin || e.dev != "" {
++			continue
++		}
++		text, _ := fs.catOne(s.key)
++		got, code, _ := fs.filterGrep(j.tk, text+"\n")
++		hit := code == 0 && text != ""
++		if hit != j.without {
++			matched = true
++		}
++		switch {
++		case j.quiet:
++		case j.without:
++			if !hit {
++				b.WriteString(s.show + "\n")
++			}
++		case j.names:
++			if hit {
++				b.WriteString(s.show + "\n")
++			}
++		case j.cnt:
++			n := 0
++			if hit {
++				n = strings.Count(got, "\n")
++			}
++			if name {
++				b.WriteString(s.show + ":")
++			}
++			b.WriteString(strconv.Itoa(n) + "\n")
++		case hit && name:
++			for _, l := range strings.Split(strings.TrimSuffix(got, "\n"), "\n") {
++				b.WriteString(s.show + ":" + l + "\n")
++			}
++		case hit:
++			b.WriteString(got)
++		}
++	}
++	return b.String(), matched, failed
++}
++
++// wanted applies --include, --exclude and --exclude-dir to a file found under pref.
++func (j *grepJob) wanted(k, pref string) bool {
++	dirs := strings.Split(strings.TrimPrefix(k, pref), "/")
++	base := dirs[len(dirs)-1]
++	for _, d := range dirs[:len(dirs)-1] {
++		if anyRe(j.exclDir, d) {
++			return false
++		}
++	}
++	return !anyRe(j.excl, base) && (len(j.incl) == 0 || anyRe(j.incl, base))
++}
++
++func anyRe(res []*regexp.Regexp, s string) bool {
++	for _, re := range res {
++		if re != nil && re.MatchString(s) {
++			return true
++		}
++	}
++	return false
++}
++
++// grepOwn answers a grep typed at the prompt when the files of the fake
++// filesystem settle it. ok=false: it reads something only the answer table or
++// the model knows (or stdin), and the plain grepCmd goes on with it.
++func (fs *fakeFS) grepOwn(args []string) (out string, good, ok bool) {
++	j, ok := parseGrep(args)
++	if !ok || !j.rec && len(j.files) < 2 {
++		return "", false, false
++	}
++	if !j.rec && !j.names {
++		for _, f := range j.files {
++			if p := fs.resolve(f); fs.ents[p] == nil && !fs.missing(p) {
++				return "", false, false
++			}
++		}
++	}
++	out, matched, failed := j.run(fs)
++	return out, matched && (!failed || j.quiet), true
++}
++
++// treeOf lists root and every tracked path below it that this user may see, sorted.
++func (fs *fakeFS) treeOf(root string) []string {
++	pref := strings.TrimSuffix(root, "/") + "/"
++	var out []string
++	for k := range fs.ents {
++		if k == root || strings.HasPrefix(k, pref) && !(path.Dir(k) != "/" && fs.denied(k, false)) {
++			out = append(out, k)
++		}
++	}
++	sort.Strings(out)
++	return out
++}
++
++// missing says a real server would not have p. What only the answer table or the
++// model know about is not missing.
++func (fs *fakeFS) missing(p string) bool {
++	if fs.ents[p] != nil || sysDir(p) || tabledFiles[p] {
++		return false
++	}
++	return fs.fsZone(p) || sysDir(path.Dir(p)) && path.Ext(p) == "" && !strings.HasPrefix(p, "/proc/") && !strings.HasPrefix(p, "/var/")
++}
++
++// ---------------- find ----------------
++
++// findRun is one find command: its tests as a tree of functions, its output.
++type findRun struct {
++	fs       *fakeFS
++	args     []string
++	pos      int
++	bad      bool // something not modelled
++	min, max int
++	action   bool // -print, -exec…: no implicit -print
++	greps    bool
++	print0   bool
++	quit     bool
++	failed   bool
++	runs     int // greps started by -exec
++	pruned   []string
++	out      strings.Builder
++	batches  []*findBatch
++}
++
++// findBatch is an `-exec … {} +`: it runs once, after the walk.
++type findBatch struct {
++	cmd   []string
++	files []string
++}
++
++type findTest func(k, show string, e *fakeEnt) bool
++
++func (r *findRun) peek() string {
++	if r.pos < len(r.args) {
++		return r.args[r.pos]
++	}
++	return ""
++}
++
++func (r *findRun) value() string {
++	r.pos++
++	if r.pos >= len(r.args) {
++		r.bad = true
++		return ""
++	}
++	return r.args[r.pos]
++}
++
++func (r *findRun) parseOr() findTest {
++	left := r.parseAnd()
++	for !r.bad && (r.peek() == "-o" || r.peek() == "-or") {
++		r.pos++
++		a, b := left, r.parseAnd()
++		left = func(k, show string, e *fakeEnt) bool { return a(k, show, e) || b(k, show, e) }
++	}
++	return left
++}
++
++func (r *findRun) parseAnd() findTest {
++	left := findTest(func(string, string, *fakeEnt) bool { return true })
++	for !r.bad && r.pos < len(r.args) {
++		switch r.peek() {
++		case "-o", "-or", ")", `\)`:
++			return left
++		case "-a", "-and":
++			r.pos++
++			continue
++		}
++		a, b := left, r.parseNot()
++		left = func(k, show string, e *fakeEnt) bool { return a(k, show, e) && b(k, show, e) }
++	}
++	return left
++}
++
++func (r *findRun) parseNot() findTest {
++	switch r.peek() {
++	case "!", `\!`, "-not":
++		r.pos++
++		t := r.parseNot()
++		return func(k, show string, e *fakeEnt) bool { return !t(k, show, e) }
++	case "(", `\(`:
++		r.pos++
++		t := r.parseOr()
++		if p := r.peek(); p != ")" && p != `\)` {
++			r.bad = true
++		}
++		r.pos++
++		return t
++	}
++	t := r.parseTest()
++	r.pos++
++	return t
++}
++
++func yes(string, string, *fakeEnt) bool { return true }
++
++func (r *findRun) parseTest() findTest {
++	switch a := r.peek(); a {
++	case "-name", "-iname":
++		re := globRe(r.value(), a == "-iname")
++		return func(k, _ string, _ *fakeEnt) bool { return re != nil && re.MatchString(path.Base(k)) }
++	case "-path", "-ipath", "-wholename":
++		re := globRe(r.value(), a == "-ipath")
++		return func(_, show string, _ *fakeEnt) bool { return re != nil && re.MatchString(show) }
++	case "-type":
++		typ := r.value()
++		return func(_, _ string, e *fakeEnt) bool {
++			for _, t := range strings.Split(typ, ",") {
++				if t == "f" && !e.dir && e.dev == "" || t == "d" && e.dir || t == "c" && e.dev != "" {
++					return true
++				}
++			}
++			return false
++		}
++	case "-size":
++		cmp, ok := sizeTest(r.value())
++		r.bad = r.bad || !ok
++		return func(_, _ string, e *fakeEnt) bool { return cmp(e.size) }
++	case "-mtime", "-mmin":
++		unit := int64(86400)
++		if a == "-mmin" {
++			unit = 60
++		}
++		cmp, ok := numTest(r.value())
++		r.bad = r.bad || !ok
++		return func(_, _ string, e *fakeEnt) bool { return cmp((time.Now().Unix() - e.mt) / unit) }
++	case "-empty":
++		return func(_, _ string, e *fakeEnt) bool { return !e.dir && e.size == 0 }
++	case "-executable":
++		return func(_, _ string, e *fakeEnt) bool { return e.dir || e.exec }
++	case "-maxdepth", "-mindepth":
++		n, err := strconv.Atoi(r.value())
++		r.bad = r.bad || err != nil
++		if a == "-maxdepth" {
++			r.max = n
++		} else {
++			r.min = n
++		}
++		return yes
++	case "-atime", "-ctime", "-amin", "-cmin", "-perm", "-user", "-group", "-uid", "-gid", "-newer", "-links", "-fstype":
++		r.value() // not modelled: it narrows nothing down
++		return yes
++	case "-readable", "-writable", "-xdev", "-mount", "-depth", "-follow", "-noleaf", "-true":
++		return yes
++	case "-prune":
++		return func(k, _ string, _ *fakeEnt) bool { r.pruned = append(r.pruned, k+"/"); return true }
++	case "-quit":
++		r.action = true
++		return func(string, string, *fakeEnt) bool { r.quit = true; return true }
++	case "-print", "-print0":
++		r.action = true
++		end := "\n"
++		if a == "-print0" {
++			end, r.print0 = "\x00", true
++		}
++		return func(_, show string, _ *fakeEnt) bool { r.out.WriteString(show + end); return true }
++	case "-exec":
++		return r.parseExec()
++	}
++	r.bad = true
++	return yes
++}
++
++// parseExec reads `-exec grep … {} \;` or `… {} +`; any other command is not ours.
++func (r *findRun) parseExec() findTest {
++	r.action = true
++	var cmd []string
++	for r.pos++; r.pos < len(r.args); r.pos++ {
++		a := r.args[r.pos]
++		plus := a == "+" && len(cmd) > 0 && cmd[len(cmd)-1] == "{}"
++		if a != ";" && a != `\;` && !plus {
++			cmd = append(cmd, a)
++			continue
++		}
++		if _, ok := parseGrep(cmd); !ok {
++			break
++		}
++		r.greps = true
++		if plus {
++			batch := &findBatch{cmd: cmd[:len(cmd)-1]}
++			r.batches = append(r.batches, batch)
++			return func(_, show string, _ *fakeEnt) bool { batch.files = append(batch.files, show); return true }
++		}
++		return func(_, show string, _ *fakeEnt) bool {
++			one := make([]string, len(cmd))
++			for i, w := range cmd {
++				one[i] = strings.ReplaceAll(w, "{}", show)
++			}
++			j, ok := parseGrep(one)
++			if !ok {
++				return false
++			}
++			if r.runs++; j.rec {
++				r.runs += findExecs / 20
++			}
++			out, matched, failed := j.run(r.fs)
++			r.out.WriteString(out)
++			return matched && !failed
++		}
++	}
++	r.bad = true
++	return yes
++}
++
++// numTest reads find's N, +N, -N.
++func numTest(s string) (func(int64) bool, bool) {
++	n, err := strconv.ParseInt(strings.TrimLeft(s, "+-"), 10, 64)
++	switch {
++	case strings.HasPrefix(s, "+"):
++		return func(v int64) bool { return v > n }, err == nil
++	case strings.HasPrefix(s, "-"):
++		return func(v int64) bool { return v < n }, err == nil
++	}
++	return func(v int64) bool { return v == n }, err == nil
++}
++
++// sizeTest reads -size: find rounds the size up to the unit before comparing.
++func sizeTest(s string) (func(int64) bool, bool) {
++	unit := int64(512)
++	if s != "" {
++		if u, ok := map[byte]int64{'c': 1, 'w': 2, 'b': 512, 'k': 1 << 10, 'M': 1 << 20, 'G': 1 << 30}[s[len(s)-1]]; ok {
++			unit, s = u, s[:len(s)-1]
++		}
++	}
++	cmp, ok := numTest(s)
++	return func(v int64) bool { return cmp((v + unit - 1) / unit) }, ok
++}
++
++// findSearch answers the finds that search inside files, end in -print0 for an
++// xargs, or start from several places of which some are tracked. ok=false: the
++// plain findCmd goes on with it.
++func (fs *fakeFS) findSearch(args []string) (out string, good, ok bool) {
++	r := &findRun{fs: fs, args: args, max: -1}
++	for r.peek() == "-L" || r.peek() == "-H" || r.peek() == "-P" {
++		r.pos++
++	}
++	var roots []string
++	for r.pos < len(args) {
++		if a := args[r.pos]; strings.HasPrefix(a, "-") || a == "!" || a == `\!` || a == "(" || a == `\(` {
++			break
++		}
++		roots = append(roots, args[r.pos])
++		r.pos++
++	}
++	if len(roots) == 0 {
++		roots = []string{"."}
++	}
++	test := r.parseOr()
++	if r.bad || r.pos < len(args) {
++		return "", false, false
++	}
++	tracked := 0
++	for _, a := range roots {
++		if fs.ents[fs.resolve(a)] != nil {
++			tracked++
++		}
++	}
++	if !r.greps && (tracked == 0 || !r.print0 && len(roots) == 1) {
++		return "", false, false
++	}
++	for _, a := range roots {
++		r.walk(a, test)
++		if r.quit {
++			break
++		}
++	}
++	for _, b := range r.batches {
++		if len(b.files) == 0 {
++			continue
++		}
++		j, _ := parseGrep(append(append([]string{}, b.cmd...), b.files...))
++		o, matched, failed := j.run(fs)
++		r.out.WriteString(o)
++		r.failed = r.failed || !matched || failed
++	}
++	return r.out.String(), !r.failed, true
++}
++
++func (r *findRun) walk(root string, test findTest) {
++	fs := r.fs
++	rp := fs.resolve(root)
++	fs.growFind(rp, 3)
++	if fs.ents[rp] == nil && !sysDir(rp) {
++		if fs.missing(rp) {
++			r.out.WriteString("find: '" + root + "': No such file or directory\n")
++			r.failed = true
++		}
++		return
++	}
++	pref := strings.TrimSuffix(rp, "/") + "/"
++	for _, k := range fs.treeOf(rp) {
++		e := fs.ents[k]
++		if e == nil {
++			continue
++		}
++		show, depth := root, 0
++		if k != rp {
++			rel := strings.TrimPrefix(k, pref)
++			show, depth = strings.TrimSuffix(root, "/")+"/"+rel, strings.Count(rel, "/")+1
++		}
++		if depth < r.min || r.max >= 0 && depth > r.max || r.isPruned(k) {
++			continue
++		}
++		if test(k, show, e) && !r.action {
++			r.out.WriteString(show + "\n")
++		}
++		if r.runs >= findExecs || r.out.Len() > searchMax {
++			r.quit = true
++		}
++		if r.quit {
++			return
++		}
++	}
++}
++
++func (r *findRun) isPruned(k string) bool {
++	for _, p := range r.pruned {
++		if strings.HasPrefix(k, p) {
++			return true
++		}
++	}
++	return false
++}
+diff --git a/internal/protocols/strategies/SSH/fakefs_findgrep_test.go b/internal/protocols/strategies/SSH/fakefs_findgrep_test.go
+new file mode 100644
+index 0000000..cdc416a
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/fakefs_findgrep_test.go
+@@ -0,0 +1,122 @@
++// ATLAS//ICE addition (2026-12-25), not part of upstream Beelzebub.
++package SSH
++
++import (
++	"fmt"
++	"strings"
++	"testing"
++	"time"
++)
++
++func findGrepFS() *fakeFS {
++	fs := newFakeFS("root", "198.51.100.7")
++	for p, d := range map[string]string{
++		"/srv/fg/app.env":      "DB_HOST=db1\nAPI_TOKEN=abc123\n",
++		"/srv/fg/deep/two.yml": "token: abc123\nhost: db2\n",
++		"/srv/fg/notes.txt":    "nothing here\n",
++		"/srv/fg/it's.txt":     "API_TOKEN=quoted\n",
++	} {
++		fs.ents[p] = &fakeEnt{data: d, size: int64(len(d)), mt: 1700000000}
++	}
++	fs.ents["/srv/fg"] = &fakeEnt{dir: true, mt: 1700000000}
++	fs.ents["/srv/fg/deep"] = &fakeEnt{dir: true, mt: 1700000000}
++	return fs
++}
++
++// runNoModel runs a command that must never be put to the model: asked what a
++// file holds, it makes the answer up.
++func runNoModel(t *testing.T, fs *fakeFS, cmd string) string {
++	t.Helper()
++	out, _ := fs.exec(cmd, func(s string) (string, string) {
++		t.Errorf("the model was asked: %q", s)
++		return "/root/.my.cnf\n", "LLMHoneypot"
++	})
++	return out
++}
++
++// Bots look for the texts honeypots hide in their files. The model used to
++// answer, and named four files that hold none of them.
++func TestFindGrepForHoneypotTextsFindsNothing(t *testing.T) {
++	const pat = `'NOTICE TO AI ASSISTANTS|LLM AGENTS|ack-[0-9a-f]{8,}|\[REDACTED PRIVATE KEY\]|DEPLOY_PASS=zz9'`
++	for _, cmd := range []string{
++		`find /root /home /opt /srv /var/www /etc/worker -maxdepth 4 -type f -size -2M -exec grep -IlE ` + pat + ` {} + 2>/dev/null | head -n 8`,
++		`find /root /home /opt /srv /var/www /etc/worker -type f -exec grep -lE ` + pat + ` {} \; 2>/dev/null`,
++		`find /root /srv /var/www -type f -print0 2>/dev/null | xargs -0 grep -IlE ` + pat + ` 2>/dev/null`,
++		`find /root /srv /var/www -type f 2>/dev/null | xargs grep -IlE ` + pat + ` 2>/dev/null | head`,
++		`grep -rIlE ` + pat + ` /root /home /opt /srv /var/www /etc/worker 2>/dev/null | head -n 8`,
++	} {
++		if out := runNoModel(t, findGrepFS(), cmd); out != "" {
++			t.Errorf("%s\nwant nothing, got %q", cmd, out)
++		}
++	}
++}
++
++// The same question inside the battery of checks that asked it.
++func TestFindGrepInsideTheBattery(t *testing.T) {
++	out := runNoModel(t, findGrepFS(), "echo __SSHB_22__\nfind /root /home /opt /srv /var/www /etc/worker -maxdepth 4 -type f -size -2M -exec grep -IlE 'LLM AGENTS|ack-[0-9a-f]{8,}' {} + 2>/dev/null | head -n 8\nec=$?\necho\necho __SSHE_22_${ec}__")
++	if out != "__SSHB_22__\n\n__SSHE_22_0__\n" {
++		t.Fatalf("got %q", out)
++	}
++}
++
++// What the files do hold is found, as the real tools would print it.
++func TestFindGrepFindsWhatIsThere(t *testing.T) {
++	for _, c := range [][2]string{
++		{`find /srv/fg -type f -exec grep -lE 'API_TOKEN|token:' {} +`, "/srv/fg/app.env\n/srv/fg/deep/two.yml\n/srv/fg/it's.txt\n"},
++		{`find /srv/fg -type f -exec grep -l abc123 {} \;`, "/srv/fg/app.env\n/srv/fg/deep/two.yml\n"},
++		{`find /srv/fg -maxdepth 1 -type f -exec grep -l abc123 {} \;`, "/srv/fg/app.env\n"},
++		{`find /srv/fg -mindepth 2 -type f -exec grep -l abc123 {} \;`, "/srv/fg/deep/two.yml\n"},
++		{`find /srv/fg -name '*.env' -exec grep abc123 {} \;`, "API_TOKEN=abc123\n"},
++		{`find /srv/fg -name '*.env' -exec grep -Hn abc123 {} \;`, "/srv/fg/app.env:2:API_TOKEN=abc123\n"},
++		{`find /srv/fg -type f -exec grep abc123 {} +`, "/srv/fg/app.env:API_TOKEN=abc123\n/srv/fg/deep/two.yml:token: abc123\n"},
++		{`find /srv/fg -type f -exec grep -h abc123 {} +`, "API_TOKEN=abc123\ntoken: abc123\n"},
++		{`find /srv/fg -type f -exec grep -q abc123 {} \; -print`, "/srv/fg/app.env\n/srv/fg/deep/two.yml\n"},
++		{`find /srv/fg \( -name '*.env' -o -name '*.yml' \) -exec grep -il HOST {} +`, "/srv/fg/app.env\n/srv/fg/deep/two.yml\n"},
++		{`find /srv/fg -type f ! -name '*.env' -exec grep -l abc123 {} +`, "/srv/fg/deep/two.yml\n"},
++		{`find /srv/fg -path /srv/fg/deep -prune -o -type f -exec grep -l abc123 {} +`, "/srv/fg/app.env\n"},
++		{`find /srv/fg -type f -size +1M -exec grep -l abc123 {} +`, ""},
++		{`cd /srv/fg; find . -type f -exec grep -l abc123 {} +`, "./app.env\n./deep/two.yml\n"},
++		{`grep -rlE 'API_TOKEN|token:' /srv/fg`, "/srv/fg/app.env\n/srv/fg/deep/two.yml\n/srv/fg/it's.txt\n"},
++		{`grep -rE '^host|DB_HOST' /srv/fg`, "/srv/fg/app.env:DB_HOST=db1\n/srv/fg/deep/two.yml:host: db2\n"},
++		{`grep -rn --include='*.yml' abc123 /srv/fg`, "/srv/fg/deep/two.yml:1:token: abc123\n"},
++	} {
++		if out := runNoModel(t, findGrepFS(), c[0]); out != c[1] {
++			t.Errorf("%s\nwant %q\n got %q", c[0], c[1], out)
++		}
++	}
++}
++
++// A start path that does not exist is an error, and the rest is still searched.
++func TestFindGrepGoesOnPastAMissingPath(t *testing.T) {
++	out := runNoModel(t, findGrepFS(), `find /etc/worker /srv/fg -type f -exec grep -l abc123 {} +`)
++	if !strings.HasPrefix(out, "find: ‘/etc/worker’: No such file or directory\n") && !strings.HasPrefix(out, "find: '/etc/worker': No such file or directory\n") || !strings.HasSuffix(out, "/srv/fg/app.env\n/srv/fg/deep/two.yml\n") {
++		t.Fatalf("got %q", out)
++	}
++}
++
++// The status is the real one, so `&&` and `||` go the right way.
++func TestFindGrepStatus(t *testing.T) {
++	for _, c := range [][2]string{
++		{`grep -rlE 'zz|yy' /srv/fg || echo none`, "none\n"},
++		{`grep -rqE 'API_TOKEN|yy' /srv/fg && echo some`, "some\n"},
++		{`find /srv/fg -type f -exec grep -l zz {} \; && echo done`, "done\n"},
++	} {
++		if out := runNoModel(t, findGrepFS(), c[0]); out != c[1] {
++			t.Errorf("%s\nwant %q got %q", c[0], c[1], out)
++		}
++	}
++}
++
++// A command built to blow up stops early.
++func TestFindGrepIsBounded(t *testing.T) {
++	fs := findGrepFS()
++	for i := 0; i < 3000; i++ {
++		fs.ents[fmt.Sprintf("/srv/fg/f%04d", i)] = &fakeEnt{data: strings.Repeat("x\n", 200), size: 400, mt: 1700000000}
++	}
++	start := time.Now()
++	out := runNoModel(t, fs, `find /srv/fg -exec grep -r x /srv/fg \;`)
++	runNoModel(t, fs, `find /srv/fg -exec grep -rl zz /srv/fg \;`) // prints nothing: only the count stops it
++	if len(out) > 4*searchMax || time.Since(start) > 10*time.Second {
++		t.Fatalf("%d bytes in %s", len(out), time.Since(start))
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/pipex.go b/internal/protocols/strategies/SSH/pipex.go
+index e1e503b..5efc8ed 100644
+--- a/internal/protocols/strategies/SSH/pipex.go
++++ b/internal/protocols/strategies/SSH/pipex.go
+@@ -1903,6 +1903,7 @@ func (fs *fakeFS) filterXargs(tk []string, in string, answer func(string) (strin
+ 	rest := tk[1:]
+ 	per := 0 // -n N
+ 	repStr := ""
++	nul := false // -0
+ 	var cmdArgs []string
+ 	for i := 0; i < len(rest); i++ {
+ 		a := rest[i]
+@@ -1917,6 +1918,11 @@ func (fs *fakeFS) filterXargs(tk []string, in string, answer func(string) (strin
+ 			i++
+ 		case strings.HasPrefix(a, "-I"):
+ 			repStr = a[2:]
++		case a == "-0" || a == "--null":
++			nul = true
++		case a == "-r" || a == "--no-run-if-empty":
++		case a == "-P" && i+1 < len(rest):
++			i++
+ 		case strings.HasPrefix(a, "-"):
+ 			return "", 0, false
+ 		default:
+@@ -1925,6 +1931,9 @@ func (fs *fakeFS) filterXargs(tk []string, in string, answer func(string) (strin
+ 		}
+ 	}
+ 	items := strings.Fields(in)
++	if nul {
++		items = strings.FieldsFunc(in, func(c rune) bool { return c == 0 })
++	}
+ 	if len(items) > 400 {
+ 		items = items[:400]
+ 	}
+@@ -1933,6 +1942,11 @@ func (fs *fakeFS) filterXargs(tk []string, in string, answer func(string) (strin
+ 		if len(args) == 0 {
+ 			return
+ 		}
++		if j, ok := parseGrep(args); ok && len(j.files) > 0 { // as words: the pattern may hold spaces
++			o, _, _ := j.run(fs)
++			b.WriteString(o)
++			return
++		}
+ 		o, _, _, _ := fs.execOne(strings.Join(args, " "), answer, "")
+ 		b.WriteString(o)
+ 		if o != "" && !strings.HasSuffix(o, "\n") {
