@@ -56,6 +56,8 @@ type Game struct {
 	LabTraps    int               `json:"labTraps"`    // most traps one strain was caught on
 	LabLinks    int               `json:"labLinks"`    // links standing at once on the trace board
 	LabCross    int               `json:"labCross"`    // 1 once a link joined two traps
+	KeysUsed    int               `json:"keysUsed"`    // stolen canary keys tried somewhere (canary.go)
+	KeysTraced  int               `json:"keysTraced"`  // of which the thief is known
 	Unlocked    map[string]string `json:"unlocked"`    // achievement id -> date
 
 	TodayDay string         `json:"todayDay"`
@@ -211,8 +213,13 @@ var achievements = []achDef{
 	{"down_dark", "Lights out", "An address you reported went offline", 1, func(g *Game) float64 { return float64(g.DownDark) }, false},
 	{"down_dark_ten", "Blackout", "10 addresses you reported went offline", 10, func(g *Game) float64 { return float64(g.DownDark) }, false},
 	{"down_host", "Direct line", "Wrote to the provider that hosts the malware", 1, func(g *Game) float64 { return float64(g.DownHosts) }, false},
+	{"key_used", "It bites back", "A key stolen from the bait files was used, and told on whoever tried it", 1, func(g *Game) float64 { return float64(g.KeysUsed) }, false},
+	{"key_traced", "Whodunit", "Traced a stolen key back to the visitor who took it", 1, func(g *Game) float64 { return float64(g.KeysTraced) }, false},
 	{"down_open", "Codebreaker", "Decrypted an address an attacker had hidden", 1, func(g *Game) float64 { return float64(g.DownOpened) }, false},
 }
+
+// privateAchievements would tell the public page that the bait keys are watched.
+var privateAchievements = map[string]bool{"key_used": true, "key_traced": true}
 
 // pastAchievements are no longer offered, since the lab stopped giving names to
 // attacks: who has them keeps them.
@@ -407,7 +414,11 @@ func (b *brain) checkAchievements() {
 			continue
 		}
 		g.Unlocked[a.ID] = time.Now().Format("2006-01-02")
-		b.toast("achievement", a.Name, a.Desc, achXP)
+		if t := map[string]any{"kind": "achievement", "title": a.Name, "text": a.Desc, "xp": achXP}; privateAchievements[a.ID] {
+			b.broadcast("toast", t, nil)
+		} else {
+			b.send("toast", t)
+		}
 		b.addXP("bonus", achXP)
 	}
 }
@@ -526,6 +537,15 @@ func (b *brain) gameBan() {
 }
 
 // ---------- view for the dashboard ----------
+
+// gameFor is the game as the private or the public page may see it.
+func (b *brain) gameFor(public bool) map[string]any {
+	v := b.gameView()
+	if public {
+		v["achievements"] = slices.DeleteFunc(v["achievements"].([]map[string]any), func(a map[string]any) bool { return privateAchievements[a["id"].(string)] })
+	}
+	return v
+}
 
 func (b *brain) gameView() map[string]any {
 	now := time.Now()

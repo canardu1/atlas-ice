@@ -83,6 +83,8 @@ type downView struct {
 	Paid      bool              `json:"paid"`    // the bounty was given
 	Fresh     bool              `json:"fresh"`   // and the operator has not watched it yet
 	Decided   int               `json:"decided"` // XP for reporting it or setting it aside
+	Shots     []downShot        `json:"shots"`   // the three services
+	Reason    string            `json:"reason"`  // what Spamhaus and Netcraft are told
 }
 
 type downStats struct {
@@ -105,6 +107,11 @@ func (n *urlNote) reported() string {
 	for _, t := range n.Told {
 		if at == "" || t < at {
 			at = t
+		}
+	}
+	for _, s := range n.Shots {
+		if !s.Already && (at == "" || s.At < at) {
+			at = s.At
 		}
 	}
 	return at
@@ -345,6 +352,7 @@ func (b *brain) downView(u string, n *urlNote, attackers int, now time.Time) dow
 	v.Worth, v.Paid, v.Decided = bountySum(v.Bounty), n.Paid != "", n.Points
 	v.Fresh = v.Paid && n.Prize != nil && n.Watch == ""
 	v.CanSend = n.canSend(u, now)
+	v.Shots, v.Reason = b.downShots(u, n, now), b.shotReason(u, n)
 	if v.State == "down" {
 		v.Off, v.After = n.offAt()
 	}
@@ -508,16 +516,11 @@ func (b *brain) sendURLs(ctx context.Context, urls []string) (sent []string, sai
 // downSend reports one address from the lab.
 func (b *brain) downSend(ctx context.Context, u string) error {
 	b.mu.Lock()
-	n, ip := b.S.URLInfo[u], ""
-	if n == nil {
+	if b.S.URLInfo[u] == nil {
 		b.mu.Unlock()
 		return errLabGone
 	}
-	for x, p := range b.S.Profiles {
-		if slices.Contains(p.URLs, u) && (ip == "" || x < ip) {
-			ip = x
-		}
-	}
+	ip := b.downWho(u)
 	b.mu.Unlock()
 	sent, _, err := b.sendURLs(ctx, []string{u})
 	if len(sent) > 0 && ip != "" {
@@ -675,6 +678,7 @@ func (b *brain) downTick(ctx context.Context, now time.Time) {
 	b.mu.Unlock()
 	if pick != "" {
 		b.downAsk(ctx, pick)
+		b.downFollow(ctx, pick)
 	}
 }
 

@@ -89,6 +89,7 @@ type historyQuery struct {
 	Day    string // only this day
 	Cursor string // "day:line": go on with the lines before this one
 	Limit  int
+	Skip   func(ip string) bool // whose events to leave out
 }
 
 type historyPage struct {
@@ -143,6 +144,9 @@ func (h *history) query(q historyQuery) historyPage {
 			if needle != "" && !strings.Contains(strings.ToLower(ev.IP+" "+ev.Msg+" "+ev.Country), needle) {
 				continue
 			}
+			if q.Skip != nil && q.Skip(ev.IP) {
+				continue
+			}
 			page.Events = append(page.Events, ev)
 			if len(page.Events) == q.Limit {
 				if i > 0 || d != days[len(days)-1] {
@@ -176,7 +180,7 @@ func (b *brain) historyAPI(w http.ResponseWriter, r *http.Request) {
 	v := r.URL.Query()
 	stage, _ := strconv.Atoi(v.Get("stage"))
 	limit, _ := strconv.Atoi(v.Get("limit"))
-	page := b.hist.query(historyQuery{Q: v.Get("q"), Stage: stage, Kind: cut(v.Get("kind"), 12), Day: v.Get("day"), Cursor: v.Get("cursor"), Limit: limit})
+	page := b.hist.query(historyQuery{Q: v.Get("q"), Stage: stage, Kind: cut(v.Get("kind"), 12), Day: v.Get("day"), Cursor: v.Get("cursor"), Limit: limit, Skip: b.selfCheck()})
 	j, _ := json.Marshal(page)
 	w.Header().Set("content-type", "application/json")
 	w.Header().Set("cache-control", "no-store")

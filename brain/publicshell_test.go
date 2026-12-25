@@ -148,3 +148,30 @@ func TestSanitizeHidesEmails(t *testing.T) {
 		t.Errorf("email reached a public wall: %q", s)
 	}
 }
+
+// A bot's own Telegram token in its script: whoever reads it owns the bot. Made up here.
+func TestTokensNeverShow(t *testing.T) {
+	tok := "123456789:AA" + strings.Repeat("Hx9_", 8) + "Q"
+	for _, in := range []string{
+		"TOKEN=" + tok, "BOT_TOKEN='" + tok + "' CHAT=1", tok[:26],
+		"curl -s https://api.telegram.org/bot" + tok + "/sendMessage", "api.telegram.org/bot" + tok,
+		"export T=" + strings.Replace(tok, ":", "%3A", 1),
+	} {
+		for name, got := range map[string]string{"sanitize": sanitize(in), "shell": maskShellText(in, nil, 300), "cover": coverMask(in)} {
+			if strings.Contains(got, "Hx9_") {
+				t.Errorf("%s shows the token: %q", name, got)
+			}
+		}
+	}
+	for _, in := range []string{"xoxb-" + strings.Repeat("1a", 12), "github_pat_" + strings.Repeat("Ab1", 10), "gho_" + strings.Repeat("Ab1", 10),
+		"discord.com/api/webhooks/123456789012345678/" + strings.Repeat("Zz-", 20)} {
+		if got := maskKeys(in); !strings.Contains(got, "[key]") || strings.Contains(got, "Ab1Ab1") || strings.Contains(got, "1a1a") || strings.Contains(got, "Zz-Zz") {
+			t.Errorf("%q -> %q", in, got)
+		}
+	}
+	for _, in := range []string{"12:30:45 up 3 days", "fe80::1234:AAbb", "11211:x:0:0", "sshd:1234567:AA"} {
+		if got := maskKeys(in); got != in {
+			t.Errorf("%q -> %q", in, got)
+		}
+	}
+}

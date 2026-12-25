@@ -672,6 +672,9 @@ func (b *brain) dossier(ip string) map[string]any {
 			}
 		}
 	}
+	if c := b.canaryOf(p.IP); c != nil {
+		out["canary"] = c
+	}
 	if len(p.HumanWhy) > 0 {
 		out["human"] = p.HumanWhy
 	}

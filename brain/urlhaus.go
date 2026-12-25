@@ -63,6 +63,8 @@ type urlNote struct {
 	Points int               `json:"points,omitempty"` // and what that paid
 	Host   *urlHost          `json:"host,omitempty"`   // who hosts it
 
+	Shots map[string]*urlShot `json:"shots,omitempty"` // spamhaus, netcraft: see shots.go
+
 	layers []downLayer // what downLayers found in Cmd
 	peeled bool
 }

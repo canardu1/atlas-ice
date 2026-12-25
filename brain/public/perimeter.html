@@ -372,7 +372,7 @@ const drawCross=()=>flat('cross',S.cross.slice(0,6).map(o=>`<div style="--c:${PI
 const drawAv=()=>animate($('av'),(x,w,h,p)=>{
   const a=S.av;$('av')._hit=[];
   if(!a.name){nothing(x,w,h,'no antivirus found on this server');say('av','No antivirus found');return}
-  const never=a.scan===0,d=a.scan?Math.floor((S.now-a.scan)/86400):0,bad=a.infected>0||a.on===false,c=bad?RD:never||d>40?AMBER:a.scan?GRN:DIM,R=Math.min(h/2-10,w*.25),cx=R+10,cy=h/2,N=40,A=2*Math.PI/N,on=never?N:a.scan?Math.min(N,Math.max(1,d)):0;
+  const never=a.scan===0,d=a.scan?Math.floor((S.now-a.scan)/86400):0,bad=a.infected>0||a.on===false,c=bad?RD:never||(a.late??d>40)?AMBER:a.scan?GRN:DIM,R=Math.min(h/2-10,w*.25),cx=R+10,cy=h/2,N=40,A=2*Math.PI/N,on=never?N:a.scan?Math.min(N,Math.max(1,d)):0;
   for(let r=0;r<3;r++)for(let i=0;i<N;i++){
     const s=-Math.PI/2+i*A,o=R-r*R*.15,q=i<on*p;
     x.beginPath();x.arc(cx,cy,o,s+.025,s+A-.025);x.arc(cx,cy,o-R*.115,s+A-.028,s+.028,true);x.closePath();
@@ -386,7 +386,7 @@ const drawAv=()=>animate($('av'),(x,w,h,p)=>{
   row('INFECTED FILES',a.infected==null?'unknown':never?'not known yet':num(a.infected)+(a.ignored?` + ${num(a.ignored)} ignored`:''),a.infected?RD:INK,1);
   row('SIGNATURES',sd==null?'unknown':sd?day(sd)+' old':'today',sd>7?AMBER:INK,2);
   row(a.plan?'FULL SCAN':'LIVE PROTECTION',a.plan||(a.live?'on':'off'),INK,3);
-  $('av')._hit=[{x:0,y:0,w,h,html:`${esc(a.name)}\nlast full scan: ${a.scan==null?'no record':ago(a.scan)}${a.files?`, ${num(a.files)} files`:''}\nlive protection ${a.live?'on':'off'}`}];
+  $('av')._hit=[{x:0,y:0,w,h,html:`${esc(a.name)}\nlast full scan: ${a.scan==null?'no record':ago(a.scan)}${a.files?`, ${num(a.files)} files`:''}${a.plan?`\nplanned: ${esc(a.plan)}${a.own?`, and by itself ${esc(a.own)}`:''}`:''}${a.late?'\nthe planned scan did not run':''}\nlive protection ${a.live?'on':'off'}`}];
   say('av',`${a.name}: last scan ${a.scan==null?'not recorded':ago(a.scan)}, infected files ${a.infected==null||never?'unknown':num(a.infected)}${a.ignored?`, ${num(a.ignored)} in the ignore list`:''}`);
 });
 

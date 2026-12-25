@@ -61,6 +61,7 @@ type coverCrack struct {
 }
 
 type coverState struct {
+	Rules   int                    `json:"rules"` // the coverRules that called the cracks mended
 	Version string                 `json:"version"`
 	Updated int64                  `json:"updated"` // when this version started
 	Visits  []*coverVisit          `json:"visits"`
@@ -93,6 +94,41 @@ var (
 	reCoverPlain  = regexp.MustCompile("[;|&<>$`(){}\n]")
 	reCoverOwn    = regexp.MustCompile(`^(?:/tmp|/var/tmp|/dev/shm|/var/run|/run)/|^(?:\.|~)?/?[^/]*$`) // what they brought or left themselves
 )
+
+// coverRules goes up when "mended" gets stricter: what the old rules called mended is asked again.
+const coverRules = 2
+
+var (
+	// a prompt, a goodbye: the model played the whole terminal
+	reCoverPrompt = regexp.MustCompile(`^[\w.-]{1,32}@[\w.-]{1,64}:[^\s#$]{0,80}[#$](?:\s+(.*))?$`)
+	reCoverClosed = regexp.MustCompile(`^Connection to \S+ closed\.?$`)
+	reCoverStray  = regexp.MustCompile(`^(?:whoami|exit|logout|uname -a|ls -la)$`)
+	reCoverSyntax = regexp.MustCompile("syntax error near unexpected token [`'](then|elif|else|fi|do|done|esac|})'")
+	reCoverFunc   = regexp.MustCompile(`^[\w.:-]+\s*\(`)
+	reCoverSpoken = regexp.MustCompile(`\b(?:echo|printf|cat|history|tail|head|grep|less|more|strings|ssh|exit|logout)\b`)
+
+	// what opens the words that close or go on
+	coverOpens = map[string]string{"then": "if", "elif": "if", "else": "if", "fi": "if", "do": "do", "done": "do", "esac": "case", "}": "{"}
+)
+
+// coverChat finds a line that no command prints: what the model wrote after the answer.
+func coverChat(cmd, out string) string {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	for _, l := range lines {
+		l = strings.TrimSpace(l)
+		if len(l) > 200 {
+			continue
+		}
+		if reCoverPrompt.MatchString(l) && !strings.Contains(cmd, "@") && !strings.Contains(cmd, "history") {
+			return l
+		}
+		// these can come out of a file or of a login
+		if (reCoverClosed.MatchString(l) || reCoverStray.MatchString(l) && len(lines) > 1) && !strings.Contains(cmd, l) && !reCoverSpoken.MatchString(cmd) {
+			return l
+		}
+	}
+	return ""
+}
 
 func wordSet(s string) map[string]bool {
 	m := map[string]bool{}
@@ -175,8 +211,19 @@ func coverJudge(cmd, out string) []coverVerdict {
 		}
 		return vs
 	}
+	first := segs[max(slices.IndexFunc(segs, func(s string) bool { return coverFam(s) != "" }), 0)] // not a cd or a loop
+	if l := coverChat(cmd, out); l != "" {
+		add("chat", first, l)
+	}
 	for _, l := range strings.Split(out, "\n") {
 		l = strings.TrimSpace(l)
+		if m := reCoverSyntax.FindStringSubmatch(l); m != nil && len(l) < 200 && !strings.Contains(cmd, l) {
+			// only when the script opens what it closes
+			if words := strings.Fields(strings.NewReplacer(";", " ", "(", " ", ")", " ").Replace(cmd)); slices.Contains(words, coverOpens[m[1]]) {
+				add("syntax", segs[0], l)
+			}
+			continue
+		}
 		if len(l) > 300 || !strings.Contains(l, "not found") && !strings.Contains(l, "No such file") {
 			continue
 		}
@@ -187,8 +234,7 @@ func coverJudge(cmd, out string) []coverVerdict {
 		if l == "command not found" {
 			// the shell answers this on purpose to text meant for an AI
 			if !reInjection.MatchString(cmd) {
-				first := slices.IndexFunc(segs, func(s string) bool { return coverFam(s) != "" }) // not a cd or a loop
-				add("bare", segs[max(first, 0)], l)
+				add("bare", first, l)
 			}
 			continue
 		}
@@ -218,10 +264,16 @@ func coverRight(id, asked, cmd, out string) bool {
 	}
 	kind, what, _ := strings.Cut(id, ":")
 	switch kind {
-	case "bare":
-		return strings.Contains(out, ": command not found")
+	case "bare", "chat", "syntax":
+		// the names in these scripts change every time: the same command, or a function again
+		return slices.ContainsFunc(coverSegs(cmd), func(s string) bool {
+			return segVerb(s) == segVerb(asked) || reCoverFunc.MatchString(s) && reCoverFunc.MatchString(asked)
+		})
 	case "twice":
 		return strings.TrimSpace(cmd) == what
+	}
+	if kind == "mute" && reCoverPlain.MatchString(strings.TrimSpace(cmd)) { // what was printed may be its neighbour's
+		return false
 	}
 	for _, s := range coverSegs(cmd) {
 		if strings.Contains(s, "2>") { // the error would not show
@@ -260,6 +312,10 @@ func coverShould(id string) string {
 		return what + " always prints something, if only an error"
 	case "twice":
 		return "the same answer as before"
+	case "chat":
+		return "a command never prints a prompt, the next command or a goodbye"
+	case "syntax":
+		return "the script is right: bash runs it"
 	}
 	return "bash names the command: “bash: line 1: …: command not found”"
 }
@@ -329,8 +385,16 @@ func (b *brain) coverLoad() {
 	if c.Cracks == nil {
 		c.Cracks = map[string]*coverCrack{}
 	}
+	if c.Rules < coverRules {
+		for id, k := range c.Cracks {
+			if id == "bare" || strings.HasPrefix(id, "mute:") {
+				k.Good = 0
+			}
+		}
+		c.Rules, b.coverDirty = coverRules, err == nil
+	}
 	if c.Version != version || c.Updated == 0 {
-		c.Version, c.Updated, b.coverDirty = version, time.Now().Unix(), err == nil
+		c.Version, c.Updated, b.coverDirty = version, time.Now().Unix(), b.coverDirty || err == nil
 	}
 	b.coverOpen = map[string]*coverVisit{}
 	for _, v := range c.Visits {
@@ -446,6 +510,7 @@ func (b *brain) coverCmd(at time.Time, ip, host, cmd, out string) {
 		test("names")
 	}
 	bad := coverJudge(cmd, out)
+	made := slices.ContainsFunc(bad, func(x coverVerdict) bool { return x.id == "chat" || x.id == "syntax" })
 	if q := strings.TrimSpace(cmd); coverFixed[q] && strings.TrimSpace(out) != "" {
 		if v.said == nil {
 			v.said = map[string]string{}
@@ -458,7 +523,7 @@ func (b *brain) coverCmd(at time.Time, ip, host, cmd, out string) {
 		}
 	}
 	for id, k := range b.cover.Cracks {
-		if now > k.Good && !slices.ContainsFunc(bad, func(x coverVerdict) bool { return x.id == id }) && coverRight(id, k.Cmd, cmd, out) {
+		if now > k.Good && !made && !slices.ContainsFunc(bad, func(x coverVerdict) bool { return x.id == id }) && coverRight(id, k.Cmd, cmd, out) {
 			k.Good = now
 		}
 	}

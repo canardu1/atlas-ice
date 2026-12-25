@@ -138,6 +138,13 @@ func (b *brain) labRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.H
 		if _, err := b.downAsk(ctx, q.URL); err != nil {
 			return nil, err
 		}
+		b.downFollow(ctx, q.URL)
+		return b.downOne(q.URL)
+	}))
+	mux.HandleFunc("/api/lab/shoot", postFree(func(ctx context.Context, q body) (any, error) {
+		if err := b.downShoot(context.WithoutCancel(ctx), q.URL, q.What); err != nil {
+			return nil, err
+		}
 		return b.downOne(q.URL)
 	}))
 	mux.HandleFunc("/api/lab/send", postFree(func(ctx context.Context, q body) (any, error) {

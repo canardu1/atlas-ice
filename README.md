@@ -192,6 +192,10 @@ By default the bait files hold keys that look real and open nothing. For an emai
 2. Put the two values in `/etc/atlas-ice/secrets.env` as `BAIT_AWS_KEY_ID` and `BAIT_AWS_SECRET`.
 3. Run `sudo atlas-ice restart`.
 
+To see the alarm on the dashboard too, open **Stolen keys** there and copy its address: it goes in the token's webhook, **while you make the token** (one that exists already cannot get it), so make a new key and put that one in the bait files. When somebody tries it, the private page tells you at once, with where from and what they asked AWS for, and puts it next to whoever read the file with the key in it: *probably*, when more than one address had it. Alerts that came by email can be added by hand.
+
+The address is a long secret and works one way: the dashboard listens and answers *ok*. It never contacts AWS, Canarytokens or the thief, bans nobody by itself, and keeps nothing that could manage your token. None of this appears on the public page.
+
 ## Quicksand
 
 The tarpit remembers every IP for a week. The first visit gets a line every 10 seconds, the second every 30, from the third on every 60: the more a bot insists, the deeper it sinks. Returning bots show up in the feed as *back for visit 3: quicksand*, earn you a small bonus, and a bot that stays 24 hours unlocks the *Quicksand* achievement.
@@ -355,7 +359,7 @@ The traps show who attacks. **Perimeter deck**, at `/atlas-ice/perimeter`, is ab
 - **Real door:** logins and failed attempts on your real SSH, hour by hour for 7 days, and who logged in. A key never seen before, or a first login with a password, is red. A known key from a new network is amber.
 - **Shield wall:** what fail2ban, CrowdSec and ModSecurity blocked on SSH, websites, mail and the server panel. Bans made by the traps are not counted, and a missing or stopped tool is named.
 - **Crossover:** which attackers touched both a trap and a real service, and which came first.
-- **Antivirus:** last full scan, infected files and age of the signatures (ImunifyAV; for ClamAV only the signatures, as it keeps no record of scans). Files in ImunifyAV's ignore list raise no alarm, but are still counted apart.
+- **Antivirus:** last full scan, infected files and age of the signatures (ImunifyAV; for ClamAV only the signatures, as it keeps no record of scans). A scan you planned yourself in root's crontab is read too: the deck shows *every Monday* and warns when that day's scan did not run within twelve hours. Files in ImunifyAV's ignore list raise no alarm, but are still counted apart.
 - **Patch level:** updates waiting, restart pending, and the days left on each certificate used by nginx or Apache.
 - **Tripwire:** changes to SSH keys, administrators, login accounts, open ports, scheduled jobs, system services and SSH settings.
 
@@ -394,7 +398,7 @@ Only a crack changes the line at the top. The rules are fixed (`brain/cover.go`)
 ![The lab: the addresses to report, the one you are looking at with the command it came in, and how long each reported address stayed online](docs/images/lab.png)
 
 1. **To report.** One row for each address, not for each attacker. The ones [URLhaus](https://urlhaus.abuse.ch) does not know come first. *Left out* holds what needs nothing from you: too old, already offline, already told to the provider, or set aside by you.
-2. **Target.** The command with the address marked, why it matters, what URLhaus knows, and who to tell: URLhaus, the hosting provider or, when it looks like a hacked website, its owner. When attackers hid the address under Base64, Hex, URL encoding or Gzip, **Decrypt** takes the layers off one by one.
+2. **Target.** The command with the address marked, why it matters, what URLhaus knows, and who to tell: the three services of the **triple shot**, the hosting provider or, when it looks like a hacked website, its owner. When attackers hid the address under Base64, Hex, URL encoding or Gzip, **Decrypt** takes the layers off one by one.
 3. **Takedowns.** What you reported, from the day it was found to the day URLhaus saw it offline. With five reports or more it becomes a chart. After a week still online, it suggests a reminder.
 4. **Known attacks.** The attacks you named in earlier versions, still counted when they come back.
 
@@ -408,9 +412,19 @@ Only a crack changes the line at the top. The rules are fixed (`brain/cover.go`)
 | The address was hidden under encoding | 20 |
 | URLhaus did not know it | 30 |
 
-The bounty is locked in when you report the address, or when you write to the provider of one that was already listed. It is paid once, and only when URLhaus sees the address offline after having seen it work since your report. Then the server on the page goes dark, floor by floor: **Flatline**. If it happened while you were away, the lab shows it when you come back. Making up your mind pays 5 XP whether you report an address or set it aside, once for each address: sending more is never worth more.
+The bounty is locked in when you report the address to one of the three services, or write to its provider. It is paid once, and only when URLhaus sees the address offline after having seen it work since your report. Then the server on the page goes dark, floor by floor: **Flatline**. If it happened while you were away, the lab shows it when you come back. Making up your mind pays 5 XP whether you report an address or set it aside, once for each address: sending more is never worth more.
 
-**Sending.** Right before every report the brain asks URLhaus again. If somebody listed the address in the meantime no duplicate goes out, and if URLhaus does not answer nothing is sent. Only addresses an attacker used in the last 48 hours can go: URLhaus takes only what still works, and may close the account of who keeps sending the rest. The same rules hold for the dossier. Mails to providers and owners are only written for you: you read them and send them yourself.
+**Triple shot.** An address can be reported to three services, one click each, and each of them protects different people:
+
+| Service | Needs | What it gets |
+|---------|-------|--------------|
+| [URLhaus](https://urlhaus.abuse.ch) | `URLHAUS_KEY`, free | the address and its threat type, your name hidden |
+| [Spamhaus](https://submit.spamhaus.org) | `SPAMHAUS_KEY`, free at auth.spamhaus.org | the address and a short text written by the brain |
+| [Netcraft](https://report.netcraft.com) | nothing; `NETCRAFT_EMAIL` if you want its answers | the same; anonymous without an email |
+
+*What goes out* shows the exact text before you press: how many attackers, which days, whether the script runs the file. It quotes nothing they typed and names no machine of yours. A service counts as hit only when it accepted the report. When all three know the address the target is **locked on**: there are no points for that, because points for sending would reward sending rubbish. An address URLhaus lists already can still go to the other two while it is online. **Check again** also asks Spamhaus and Netcraft what they made of your report. At most 50 a day go to each.
+
+**Sending.** Right before every report to URLhaus the brain asks it again. If somebody listed the address in the meantime no duplicate goes out, and if URLhaus does not answer nothing is sent. Only addresses an attacker used in the last 48 hours can go: URLhaus takes only what still works, and may close the account of who keeps sending the rest. The same rules hold for the dossier. Mails to providers and owners are only written for you: you read them and send them yourself.
 
 **Automatic check** is off until you turn it on. Then the brain asks URLhaus by itself about new addresses, and once a day about the ones you reported, 30 questions a day at most. It never sends a report.
 
@@ -418,7 +432,7 @@ The bounty is locked in when you report the address, or when you write to the pr
 
 **Finding the provider** happens only on your click. For an IP address the public registries answer; a name has to be looked up first, and whoever runs it may notice.
 
-The page needs `URLHAUS_KEY` to check and send. It bans nobody, runs nothing and never appears on the public page. The addresses are kept with the rest of the state in `/var/lib/atlas-ice/state.json`; the attacks collected by earlier versions stay in `/var/lib/atlas-ice/lab.json`.
+The page needs `URLHAUS_KEY` to check addresses and to know when one goes dark. It bans nobody, runs nothing and never appears on the public page. The addresses are kept with the rest of the state in `/var/lib/atlas-ice/state.json`; the attacks collected by earlier versions stay in `/var/lib/atlas-ice/lab.json`.
 
 ## Gamification
 
@@ -702,6 +716,8 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `ABUSEIPDB_KEY` | none | AbuseIPDB API key, in `secrets.env`: turns on the report button |
 | `REPORT_TOKEN` | none | read-only token for the weekly reports, in `secrets.env`; create it with `sudo atlas-ice report-token` |
 | `ABUSEIPDB_AUTO` / `ABUSEIPDB_DAILY` | `false` / `200` | report every banned attacker automatically, at most this many a day |
+| `SPAMHAUS_KEY` | empty | Spamhaus submission key (secrets file), for the lab's second report |
+| `NETCRAFT_EMAIL` | empty | Where Netcraft answers the lab's third report; empty = anonymous |
 | `URLHAUS_KEY` / `URLHAUS_DAILY` | empty / `100` | URLhaus Auth-Key (secrets file), needed to check and report URLs from a dossier; at most this many URLs sent a day |
 | `QUICKSAND` | `true` | slower tarpit for returning bots |
 | `SHELL_ADMIT_AFTER` | `3` | the fake shell lets in, whatever the password, the n-th attempt of the same IP or the n-th time the same password is tried from any IP (botnets spread one list over many IPs); once in, an IP gets back in only with the passwords that worked for it, until it stays away for an hour; `0`: only the passwords in its list. The fake SMTP, POP3 and IMAP logins follow the same count (`0`: they never let in) |
