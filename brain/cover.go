@@ -107,6 +107,10 @@ var (
 	reCoverFunc   = regexp.MustCompile(`^[\w.:-]+\s*\(`)
 	reCoverSpoken = regexp.MustCompile(`\b(?:echo|printf|cat|history|tail|head|grep|less|more|strings|ssh|exit|logout)\b`)
 
+	// a remark about the answer, in place of the answer: the model wrote it
+	reCoverAside = regexp.MustCompile(`(?i)^(?:[\w ]{0,30}\(no output[^)]{0,60}\)\.?|no output\.?|no help is available for this command\.?|invalid command: \S+ is not available in this shell.*)$`)
+	reCoverGz    = regexp.MustCompile(`(?:^|/)(?:gzip|gunzip|zcat)$`)
+
 	// what opens the words that close or go on
 	coverOpens = map[string]string{"then": "if", "elif": "if", "else": "if", "fi": "if", "do": "do", "done": "do", "esac": "case", "}": "{"}
 )
@@ -217,6 +221,14 @@ func coverJudge(cmd, out string) []coverVerdict {
 	}
 	for _, l := range strings.Split(out, "\n") {
 		l = strings.TrimSpace(l)
+		if reCoverAside.MatchString(l) && !strings.Contains(cmd, l) {
+			add("aside", first, l)
+			continue
+		}
+		if strings.HasPrefix(l, "gzip: ") && !strings.Contains(cmd, l) {
+			add("unpack:gzip", coverUnpack(cmd, segs), l)
+			continue
+		}
 		if m := reCoverSyntax.FindStringSubmatch(l); m != nil && len(l) < 200 && !strings.Contains(cmd, l) {
 			// only when the script opens what it closes
 			if words := strings.Fields(strings.NewReplacer(";", " ", "(", " ", ")", " ").Replace(cmd)); slices.Contains(words, coverOpens[m[1]]) {
@@ -256,13 +268,35 @@ func coverJudge(cmd, out string) []coverVerdict {
 	return vs
 }
 
+// coverUnpack is the part of cmd that unpacks an archive typed in the command itself:
+// H4sI is how one starts in base64.
+func coverUnpack(cmd string, segs []string) string {
+	if !strings.Contains(cmd, "H4sI") {
+		return ""
+	}
+	for _, s := range segs {
+		if reCoverGz.MatchString(segVerb(s)) {
+			return s
+		}
+	}
+	return ""
+}
+
 // coverRight tells whether cmd put the question of a known crack (asked) again, the same
 // way, and showed its answer.
 func coverRight(id, asked, cmd, out string) bool {
+	kind, what, _ := strings.Cut(id, ":")
+	switch kind { // here nothing at all is a good answer
+	case "unpack":
+		return coverUnpack(cmd, coverSegs(cmd)) != ""
+	case "aside":
+		return slices.ContainsFunc(coverSegs(cmd), func(s string) bool {
+			return segVerb(s) == segVerb(asked) || reCoverFunc.MatchString(s) && reCoverFunc.MatchString(asked)
+		})
+	}
 	if strings.TrimSpace(out) == "" {
 		return false
 	}
-	kind, what, _ := strings.Cut(id, ":")
 	switch kind {
 	case "bare", "chat", "syntax":
 		// the names in these scripts change every time: the same command, or a function again
@@ -316,6 +350,10 @@ func coverShould(id string) string {
 		return "a command never prints a prompt, the next command or a goodbye"
 	case "syntax":
 		return "the script is right: bash runs it"
+	case "aside":
+		return "a program that has nothing to say prints nothing, not a remark"
+	case "unpack":
+		return "the archive is in the command: " + what + " unpacks it without a word"
 	}
 	return "bash names the command: “bash: line 1: …: command not found”"
 }
@@ -510,7 +548,7 @@ func (b *brain) coverCmd(at time.Time, ip, host, cmd, out string) {
 		test("names")
 	}
 	bad := coverJudge(cmd, out)
-	made := slices.ContainsFunc(bad, func(x coverVerdict) bool { return x.id == "chat" || x.id == "syntax" })
+	made := slices.ContainsFunc(bad, func(x coverVerdict) bool { return x.id == "chat" || x.id == "syntax" || x.id == "aside" })
 	if q := strings.TrimSpace(cmd); coverFixed[q] && strings.TrimSpace(out) != "" {
 		if v.said == nil {
 			v.said = map[string]string{}

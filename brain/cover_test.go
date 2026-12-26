@@ -50,7 +50,18 @@ func TestCoverJudge(t *testing.T) {
 		{"id", "uid=0(root)\nConnection to 198.51.100.4 closed.", "chat"},
 		{"if true; then id; fi", "uid=0(root)\nwhoami\nroot", "chat"},
 		{"if true; then id; fi", "bash: line 1: syntax error near unexpected token `fi'", "syntax"},
+		// a remark in place of an answer
+		{"ps -ef | grep miner", "(no output)", "aside"},
+		{"set -- a b", "Argument list set (no output).", "aside"},
+		{"sh -c 'id'", "No help is available for this command.\n", "aside"},
+		// an archive typed in the command, and gzip does not see it
+		{"sh -c '{ printf %s H4sIAAAA | base64 -d | gzip -d; } | sh'", "gzip: compressed data not read from a terminal. Use -f to force decompression.\n", "unpack:gzip"},
+		{"echo H4sIAAAA | base64 -d | /bin/zcat | sh", "\ngzip: stdin: unexpected end of file\n", "unpack:gzip"},
 		// right answers
+		{"echo hi | gzip -d", "\ngzip: stdin: not in gzip format\n", none},
+		{"echo 'No output.'", "No output.", none},
+		{"systemctl status x", "No output has been seen from this unit for 10 minutes", none},
+		{"echo H4sIAAAA | base64 -d | gzip -d | sh", "", none},
 		{"echo 'root@x:~# id'", "root@x:~# id", none},
 		{"exit", "logout", none},
 		{"ssh nas-01 id", "uid=0(root)\nConnection to nas-01 closed.", none},
@@ -127,6 +138,26 @@ func TestCoverCrackLife(t *testing.T) {
 	}
 	if v = b.coverView(now.AddDate(0, 0, coverCrackDays+1)); len(v.Cracks) != 0 || v.State != "quiet" {
 		t.Fatalf("too old to show: %+v", v)
+	}
+}
+
+func TestCoverSilenceMends(t *testing.T) {
+	b := coverOf(t)
+	b.coverTyped(coverT0, "198.51.100.7",
+		"printf %s H4sIAAAA | base64 -d | gzip -d | sh", "gzip: compressed data not read from a terminal. Use -f to force decompression.\nNo help is available for this command.\n",
+		"ps -ef | grep miner", "(no output)")
+	now := coverT0.Add(time.Hour)
+	if got := crackIDs(b, now); !strings.Contains(got, "unpack:gzip open") || !strings.Contains(got, "aside open") {
+		t.Fatal(got)
+	}
+	b.cover.Updated = now.Unix()
+	b.coverTyped(now.Add(time.Minute), "198.51.100.8", "gzip -d /tmp/a.gz", "")
+	if got := crackIDs(b, now.Add(time.Hour)); !strings.Contains(got, "unpack:gzip waiting") {
+		t.Fatalf("another archive proves nothing: %s", got)
+	}
+	b.coverTyped(now.Add(2*time.Minute), "198.51.100.8", "printf %s H4sIBBBB | base64 -d | gzip -d | sh", "", "ps -ef | grep xmrig", "")
+	if got := crackIDs(b, now.Add(time.Hour)); !strings.Contains(got, "unpack:gzip held") || !strings.Contains(got, "aside held") {
+		t.Fatal(got)
 	}
 }
 
