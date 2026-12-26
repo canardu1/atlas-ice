@@ -49,7 +49,7 @@ Settings live in `/etc/atlas-ice/atlas-ice.env`; run `sudo atlas-ice restart` af
 | `REPORT_TOKEN` | none | read-only token for the weekly reports, in `secrets.env`; create it with `sudo atlas-ice report-token` |
 | `ABUSEIPDB_AUTO` / `ABUSEIPDB_DAILY` | `false` / `200` | report every banned attacker automatically, at most this many a day |
 | `SPAMHAUS_KEY` | empty | Spamhaus submission key (secrets file), for the lab's second report |
-| `NETCRAFT_EMAIL` | empty | Where Netcraft answers the lab's third report; empty = anonymous |
+| `NETCRAFT_EMAIL` | empty | Goes with every report to Netcraft, which answers there; empty = no reports to Netcraft |
 | `URLHAUS_KEY` / `URLHAUS_DAILY` | empty / `100` | URLhaus Auth-Key (secrets file), needed to check and report URLs from a dossier; at most this many URLs sent a day |
 | `QUICKSAND` | `true` | slower tarpit for returning bots |
 | `SHELL_ADMIT_AFTER` | `3` | the fake shell lets in, whatever the password, the n-th attempt of the same IP or the n-th time the same password is tried from any IP (botnets spread one list over many IPs); once in, an IP gets back in only with the passwords that worked for it, until it stays away for an hour; `0`: only the passwords in its list. The fake SMTP, POP3 and IMAP logins follow the same count (`0`: they never let in) |

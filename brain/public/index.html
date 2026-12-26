@@ -826,9 +826,9 @@ option{background:var(--tile);color:var(--ink)}
     <label for="s_URLHAUS_DAILY">At most this many a day</label><input type="number" min="1" max="1000" id="s_URLHAUS_DAILY" data-k="URLHAUS_DAILY"></div>
   </fieldset>
   <fieldset><legend>Spamhaus and Netcraft</legend>
-    <p class="help" style="margin-top:0">The other two of the Lab's triple shot. Spamhaus needs a free key: sign in at <a href="https://auth.spamhaus.org/account" target="_blank" rel="noopener noreferrer">auth.spamhaus.org</a> and create one under <b>API Key Creation</b>; it is shown once. Netcraft needs none and reports are anonymous, unless you give an email for its answers. Nothing is sent without a click.</p>
+    <p class="help" style="margin-top:0">The other two of the Lab's triple shot. Spamhaus takes only servers reached by IP address and needs a free key: sign in at <a href="https://auth.spamhaus.org/account" target="_blank" rel="noopener noreferrer">auth.spamhaus.org</a> and create one under <b>API Key Creation</b>; it is shown once. Netcraft needs no key but takes no anonymous reports: it wants an email, and sends its answers there. Nothing is sent without a click.</p>
     <div class="row2"><label for="s_SPAMHAUS_KEY">Spamhaus key</label><div data-sec="SPAMHAUS_KEY"></div>
-    <label for="s_NETCRAFT_EMAIL">Email for Netcraft</label><input type="email" id="s_NETCRAFT_EMAIL" data-k="NETCRAFT_EMAIL" placeholder="empty = anonymous" spellcheck="false" autocomplete="off"></div>
+    <label for="s_NETCRAFT_EMAIL">Email for Netcraft</label><input type="email" id="s_NETCRAFT_EMAIL" data-k="NETCRAFT_EMAIL" placeholder="empty = no reports to Netcraft" spellcheck="false" autocomplete="off"></div>
   </fieldset>
   <fieldset><legend>Galah: an LLM answers unknown web paths</legend>
     <p class="help" style="margin-top:0">Paths no decoy knows get a believable page written by the AI provider above, instead of a 404. Each new path costs one AI call; a path already answered comes from Galah's cache for 30 days, free. Needs a provider other than <i>none</i>.</p>

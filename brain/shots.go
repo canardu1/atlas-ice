@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -32,7 +33,8 @@ type urlShot struct {
 	Checked string `json:"checked,omitempty"`
 }
 
-// downShot is one of the three as the lab shows it: off (no key), ready, closed
+// downShot is one of the three as the lab shows it: none (it does not take this kind), off (no key,
+// or no email), ready, closed
 // (too old, or down), hit, or known (somebody told them first).
 type downShot struct {
 	ID    string `json:"id"`
@@ -42,13 +44,25 @@ type downShot struct {
 }
 
 var (
-	errSpamKey = errors.New("set the Spamhaus key in the settings first")
-	errShot    = errors.New("this address cannot be reported: too old, already offline, set aside or already sent")
+	errSpamKey  = errors.New("set the Spamhaus key in the settings first")
+	errSpamName = errors.New("Spamhaus takes only servers reached by IP address, and this one has a name")
+	errNetMail  = errors.New("set the email for Netcraft in the settings first")
+	errShot     = errors.New("this address cannot be reported: too old, already offline, set aside or already sent")
 )
 
 // canShoot: a public download that still works as far as anyone knows.
 func (n *urlNote) canShoot(u string, now time.Time) bool {
 	return shareable(u) && n.Skip == "" && (n.Listed == "online" || n.fresh(now) && (n.Listed != "offline" || n.Used > n.Checked))
+}
+
+// ipHost is the server of an address when it is written as an IP, or nothing.
+func ipHost(u string) string {
+	if pu, err := url.Parse(u); err == nil {
+		if a, err := netip.ParseAddr(pu.Hostname()); err == nil {
+			return a.Unmap().String()
+		}
+	}
+	return ""
 }
 
 func (b *brain) downShots(u string, n *urlNote, now time.Time) []downShot {
@@ -72,7 +86,9 @@ func (b *brain) downShots(u string, n *urlNote, now time.Time) []downShot {
 			if x.Already {
 				s.State = "known"
 			}
-		case id == "spamhaus" && b.cfg.SpamhausKey == "":
+		case id == "spamhaus" && ipHost(u) == "":
+			s.State = "none"
+		case id == "spamhaus" && b.cfg.SpamhausKey == "", id == "netcraft" && b.cfg.NetcraftEmail == "":
 			s.State = "off"
 		case n.canShoot(u, now):
 			s.State = "ready"
@@ -119,8 +135,12 @@ func (b *brain) downShoot(ctx context.Context, u, to string) error {
 		err = errLabInput
 	case n == nil:
 		err = errLabGone
+	case to == "spamhaus" && ipHost(u) == "":
+		err = errSpamName
 	case to == "spamhaus" && key == "":
 		err = errSpamKey
+	case to == "netcraft" && mail == "":
+		err = errNetMail
 	case n.Shots[to] != nil || !n.canShoot(u, now) || b.urlhausBusy[busy]:
 		err = errShot
 	case count >= shotsPerDay:
@@ -228,8 +248,9 @@ func spamhausSays(code int, raw []byte) error {
 	return fmt.Errorf("Spamhaus answered %d %s", code, plain(j.Message, 120))
 }
 
-// spamhausThreat asks once a day which kinds of threat a URL can be reported for:
-// the codes are theirs and may change.
+// spamhausThreat asks once a day what Spamhaus calls an attacking IP: the codes are
+// theirs and may change. It has no malware type, for an IP or for a URL, and calling
+// a malware link spam or phishing would be a false report.
 func (b *brain) spamhausThreat(ctx context.Context, key string) (string, error) {
 	b.mu.Lock()
 	got, at := b.spamThreat, b.spamThreatAt
@@ -245,41 +266,26 @@ func (b *brain) spamhausThreat(ctx context.Context, key string) (string, error) 
 	if code != 200 {
 		return "", spamhausSays(code, raw)
 	}
-	best, rank := "", 0
 	for _, t := range list {
-		if t.Type != "url" && t.Type != "*" {
-			continue
-		}
-		r := 0
-		if strings.Contains(strings.ToLower(t.Code), "malware") {
-			r = 3
-		} else if strings.Contains(strings.ToLower(t.Desc), "malware") {
-			r = 1
-		}
-		if r > 0 && t.Type == "url" {
-			r++
-		}
-		if r > rank {
-			best, rank = t.Code, r
+		if (t.Type == "ip" || t.Type == "*") && strings.Contains(strings.ToLower(t.Code+" "+t.Desc), "attack") {
+			b.mu.Lock()
+			b.spamThreat, b.spamThreatAt = t.Code, time.Now()
+			b.mu.Unlock()
+			return t.Code, nil
 		}
 	}
-	if best == "" {
-		return "", errors.New("Spamhaus lists no malware type for addresses: nothing was sent")
-	}
-	b.mu.Lock()
-	b.spamThreat, b.spamThreatAt = best, time.Now()
-	b.mu.Unlock()
-	return best, nil
+	return "", errors.New("Spamhaus lists no attack type for IP addresses: nothing was sent")
 }
 
+// shootSpamhaus reports the server, not the link: see spamhausThreat.
 func (b *brain) shootSpamhaus(ctx context.Context, u, reason, key string) (urlShot, error) {
 	threat, err := b.spamhausThreat(ctx, key)
 	if err != nil {
 		return urlShot{}, err
 	}
 	var j struct{ ID string }
-	code, raw, err := talk(ctx, "Spamhaus", http.MethodPost, spamhausURL("submissions/add/url"), key,
-		map[string]any{"threat_type": threat, "reason": reason, "source": map[string]string{"object": u}}, &j)
+	code, raw, err := talk(ctx, "Spamhaus", http.MethodPost, spamhausURL("submissions/add/ip"), key,
+		map[string]any{"threat_type": threat, "reason": reason + " Full address: " + u, "source": map[string]string{"object": ipHost(u)}}, &j)
 	switch {
 	case code == 208:
 		return urlShot{Already: true}, nil
@@ -310,13 +316,10 @@ func netcraftSays(code int, raw []byte) error {
 	return fmt.Errorf("Netcraft answered %d %s", code, plain(say, 160))
 }
 
+// shootNetcraft: it takes no anonymous reports, the email is required, and a field
+// it does not know makes it refuse the whole report.
 func shootNetcraft(ctx context.Context, u, reason, mail string) (urlShot, error) {
-	in := map[string]any{"reason": reason, "urls": []map[string]string{{"url": u}}}
-	if mail != "" {
-		in["email"] = mail
-	} else {
-		in["is_anonymous"] = true
-	}
+	in := map[string]any{"email": mail, "reason": reason, "urls": []map[string]string{{"url": u}}}
 	var j struct{ UUID string }
 	code, raw, err := talk(ctx, "Netcraft", http.MethodPost, netcraftURL("report/urls"), "", in, &j)
 	switch {
