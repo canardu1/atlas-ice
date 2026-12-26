@@ -258,6 +258,8 @@ const TEXT={
 // the triple shot: three services, one click each
 const SVC={urlhaus:{n:'URLhaus',col:'accent',who:'Firewalls, antivirus and other defenders read its list.'},spamhaus:{n:'Spamhaus',col:'yellow',who:'Mail servers and DNS filters all over the world block what it lists.'},netcraft:{n:'Netcraft',col:'pink',who:'It checks the address itself, then passes it on to browsers and security companies.'}};
 const isHit=s=>s.state==='hit'||s.state==='known',hits=c=>c.shots.filter(isHit).length,armed=c=>c.shots.some(s=>s.state==='ready');
+// not every service takes every address
+const takers=c=>c.shots.filter(s=>s.state!=='none').length,full=c=>hits(c)===takers(c);
 const TABS=c=>[['url','Triple shot'],['host','Hosting provider'],...(c.kind==='site'?[['owner','Site owner']]:[])];
 const WHY={url:()=>'Three services, each one protects different people. One click, one report: nothing goes out by itself, and what you report may become public.',
   host:c=>c.larted?'URLhaus says this provider was already told: a second mail is rarely worth it.':'The only one who can switch the machine off. You send the mail yourself.',
@@ -304,7 +306,7 @@ const bar=(kind,text,sub,col,t0,d=0)=>el('div',{className:'load '+kind,role:'sta
 const row=c=>{const lk=locked(c);
   return el('button',{type:'button',className:'u '+(lk?'lock':c.state),data:{u:c.url},'aria-pressed':String(c.url===SEL),onclick:()=>pick(c.url,true)},
     el('span',{},el('code',{},lk?'░▒▓ encoded address ▓▒░':short(c.url)),el('em',{},lk?'Needs decrypting':NAME[c.state]),` · ${plural(c.attackers,'attacker')} · ${c.run?'runs it':'only downloads'}`,el('br'),
-    (lk?plural(c.layers.length,'layer')+' of encoding':KIND[c.kind])+(c.reported?` · reported ${ago(c.reported)}`:` · last used ${ago(c.used)}`)+(!lk&&hits(c)&&!LEFT.includes(c.state)&&c.state!=='down'?` · ${hits(c)}/3 told`:'')),pay(c))};
+    (lk?plural(c.layers.length,'layer')+' of encoding':KIND[c.kind])+(c.reported?` · reported ${ago(c.reported)}`:` · last used ${ago(c.used)}`)+(!lk&&hits(c)&&!LEFT.includes(c.state)&&c.state!=='down'?` · ${hits(c)}/${takers(c)} told`:'')),pay(c))};
 const drawTop=()=>{const s=D.stats,left=s.waiting;
   $('sys').style.setProperty('--c',left?'var(--yellow)':'var(--green)');
   $('sysT').textContent=s.new?`${plural(s.new,'address','addresses')} new to URLhaus`:left?`${plural(left,'address','addresses')} waiting for you`:'Nothing left to report';
@@ -351,7 +353,7 @@ const tell=c=>{const m=my(c.url),tabs=TABS(c);if(!tabs.some(t=>t[0]===TAB))TAB='
   if(TAB!=='url'){area.value=m.text[TAB]??TEXT[TAB](c);area.oninput=()=>m.text[TAB]=area.value}
   const act=[];let body=area;
   if(TAB==='url'){
-    body=[el('ul',{className:'shots'},c.shots.map((s,i)=>shot(c,s,i))),el('details',{className:'goes',open:!!m.goes,ontoggle:e=>m.goes=e.target.open},el('summary',{},'What goes out'),el('pre',{},`${vis(c.url)}\n\nURLhaus: the address and "malware_download", your name hidden.\nSpamhaus and Netcraft: the address and this text:\n\n${vis(c.reason)}`))];
+    body=[el('ul',{className:'shots'},c.shots.map((s,i)=>shot(c,s,i))),el('details',{className:'goes',open:!!m.goes,ontoggle:e=>m.goes=e.target.open},el('summary',{},'What goes out'),el('pre',{},`${vis(c.url)}\n\nURLhaus: the address and "malware_download", your name hidden.\nNetcraft: the address, the email from your settings and the text below.\n${c.shots.some(s=>s.id==='spamhaus'&&s.state==='none')?'Spamhaus: nothing, it takes only IP addresses.':'Spamhaus: the IP address of the server as an attack, and the same text with the full address.'}\n\n${vis(c.reason)}`))];
   }else if(TAB==='host'&&!c.host){
     const name=c.kind!=='box';
     body=el('p',{className:'why'},name?'To find the provider, this server has to look the name up. Whoever runs the name may notice the question, so it happens only when you press.':'The public registries say who runs the network of this address.');
@@ -366,9 +368,9 @@ const tell=c=>{const m=my(c.url),tabs=TABS(c);if(!tabs.some(t=>t[0]===TAB))TAB='
   else if(TODO.includes(c.state)||c.state==='old')act.push(el('button',{type:'button',className:'btn',id:'skip',onclick:()=>aside(c.url)},'Not malware, set aside'));
   return[el('h4',{},'Who to tell'),el('div',{className:'tabs',role:'group','aria-label':'Who to tell'},tabs.map(t=>el('button',{type:'button',className:'btn',id:'t_'+t[0],'aria-pressed':String(t[0]===TAB),onclick:()=>{TAB=t[0];m.said='';drawCase()}},t[1],did(t[0])&&el('i',{},' ✓')))),el('p',{className:'why'},WHY[TAB](c)),body,el('div',{className:'act'},...act,msg)]};
 const shot=(c,s,i)=>{const v=SVC[s.id],m=my(c.url),mine=m.busy&&m.gun===s.id;
-  const say={off:'Needs a free key: add it in the settings of the main deck.',closed:c.state==='skip'?'You set the address aside.':['down','gone'].includes(c.state)?'The server is already offline.':'Nobody used the address in the last 48 hours: too old to report.',ready:v.who,
+  const say={none:'It has no category for malware links: only servers reached by IP can go, and this one has a name.',off:s.id==='netcraft'?'Needs your email, it takes no anonymous reports: add it in the settings of the main deck.':'Needs a free key: add it in the settings of the main deck.',closed:c.state==='skip'?'You set the address aside.':['down','gone'].includes(c.state)?'The server is already offline.':'Nobody used the address in the last 48 hours: too old to report.',ready:v.who,
     hit:`Sent ${since(s.at)}.${s.note?` It says: ${vis(s.note)}.`:' Nothing back yet.'}`,known:s.id==='urlhaus'?'It lists it already.':'It was told about it before.'}[s.state];
-  return el('li',{className:s.state+(m.now===s.id?' now':''),'--k':`var(--${['off','closed'].includes(s.state)?'dim':v.col})`},el('b',{'aria-hidden':'true'},String(i+1)),
+  return el('li',{className:s.state+(m.now===s.id?' now':''),'--k':`var(--${['off','closed','none'].includes(s.state)?'dim':v.col})`},el('b',{'aria-hidden':'true'},String(i+1)),
     el('div',{},el('h5',{},v.n,isHit(s)&&el('em',{},s.state==='hit'?'HIT':'KNOWS IT')),el('p',{},say)),
     mine?m.busy():s.state==='ready'&&el('button',{type:'button',className:'btn fire',id:'f_'+s.id,disabled:!!m.busy,onclick:()=>fire(c.url,s.id)},'Report'))};
 const drawCase=hit=>{
@@ -377,7 +379,7 @@ const drawCase=hit=>{
   const lk=locked(c),m=my(c.url);$('tgt').hidden=false;
   const dying=PLAY===c.url;$('tgt').className='tgt '+(lk?'lock':dying?'up':c.state);$('cu').textContent=lk?'Encoded address':short(c.url);
   $('cp').replaceChildren(...(lk?[b_('Needs decrypting'),el('br'),'They hid the address on purpose']:[b_(dying?'Losing signal':NAME[c.state]),' · '+KIND[c.kind],el('br'),`Found ${ago(c.first)}, last used ${ago(c.used)}`]));
-  const s=$('stamp'),st=dying?'':hits(c)===3&&['sent','up','unknown'].includes(c.state)?'LOCKED ON':{down:c.paid?'FLATLINE':'OFFLINE',gone:'OFFLINE',sent:'REPORTED',up:'REPORTED',known:'LISTED',covered:'LISTED'}[c.state];
+  const s=$('stamp'),st=dying?'':full(c)&&['sent','up','unknown'].includes(c.state)?'LOCKED ON':{down:c.paid?'FLATLINE':'OFFLINE',gone:'OFFLINE',sent:'REPORTED',up:'REPORTED',known:'LISTED',covered:'LISTED'}[c.state];
   s.style.setProperty('--c',st==='FLATLINE'?'var(--green)':'');s.hidden=lk||!st;s.textContent=st||'';s.classList.remove('hit');if(hit&&st&&!STILL){void s.offsetWidth;s.classList.add('hit')}
   const typed=[el('h4',{},'What they typed',!lk&&c.layers.length>0&&el('span',{className:'ok'},' · decrypted')),command(c)],why=[el('h4',{},'Why it matters'),reasons(c)];
   m.fresh=false;
@@ -410,7 +412,7 @@ const ask=async u=>{if(my(u).busy)return;const was=find(u).state;
   settle(u,was,await during(u,'Asking URLhaus','the question goes to abuse.ch, never to the attacker’s server','accent',()=>post('check',{url:u})))};
 // one shot: aim (what we know of the target), fire, and the hit only when the service took it
 const facts=c=>[plural(c.attackers,'attacker'),c.run?'runs the file':'only downloads',c.hidden&&'was hidden',c.malware&&vis(c.malware),`last used ${ago(c.used)}`].filter(Boolean).join(' · ');
-const fire=async(u,id)=>{const m=my(u),c0=find(u);if(m.busy||!c0)return;const v=SVC[id],k=c0.shots.findIndex(s=>s.id===id),was=hits(c0);
+const fire=async(u,id)=>{const m=my(u),c0=find(u);if(m.busy||!c0)return;const v=SVC[id],k=c0.shots.findIndex(s=>s.id===id),was=full(c0);
   m.gun=id;m.now='';m.err='';
   if(!STILL){const t0=performance.now();LOCK=t0;m.busy=()=>bar('run','Taking aim',facts(c0),v.col,t0,1100);show(u);await wait(1100)}
   if(id==='urlhaus')await send(u);
@@ -419,8 +421,8 @@ const fire=async(u,id)=>{const m=my(u),c0=find(u);if(m.busy||!c0)return;const v=
     await settle(u,st,r,had)}
   const c=find(u),bad=m.err;m.gun='';
   if(c&&isHit(c.shots[k])&&id==='urlhaus')struck(u,k);
-  if(c&&isHit(c.shots[k])){m.now=id;show(u,hits(c)===3&&was<3);setTimeout(()=>m.now='',800);
-    if(hits(c)===3&&was<3)toast('Locked on','All three know it. The bounty pays when the server goes dark.');else if(c0.decided||!c.decided)toast(`${hits(c)} of 3`,c.shots[k].state==='hit'?`${v.n} took the report.`:`${v.n} knew it already.`)}
+  if(c&&isHit(c.shots[k])){m.now=id;show(u,full(c)&&!was);setTimeout(()=>m.now='',800);
+    if(full(c)&&!was)toast('Locked on','Every service that takes it knows it. The bounty pays when the server goes dark.');else if(c0.decided||!c.decided)toast(`${hits(c)} of ${takers(c)}`,c.shots[k].state==='hit'?`${v.n} took the report.`:`${v.n} knew it already.`)}
   else if(bad){show(u);toast('Missed',bad[0].toUpperCase()+bad.slice(1)+'.')}};
 let SHOT=null;const struck=(u,k)=>{if(!STILL)SHOT={u,k,t:performance.now()}};
 const send=async u=>{if(my(u).busy&&!my(u).gun)return;const was=find(u).state,had=find(u).decided;

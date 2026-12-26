@@ -303,7 +303,7 @@ type brain struct {
 	families      []*Family
 	familiesJSON  string
 	urlhausBusy   map[string]bool // being sent right now
-	spamThreat    string          // Spamhaus's word for malware, asked once a day
+	spamThreat    string          // Spamhaus's word for an attacking IP, asked once a day
 	spamThreatAt  time.Time
 	acctSeen      map[string]int64      // shell-accounts entries already folded in
 	lab           labState              // what was never seen before (lab.go), in lab.json

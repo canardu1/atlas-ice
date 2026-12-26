@@ -93,15 +93,15 @@ Linked attackers form a **family** with a generated name, such as *Rusty Hydra*.
 
 The bounty is locked in when you report the address to one of the three services, or write to its provider. It is paid once, and only when URLhaus sees the address offline after having seen it work since your report. Then the server on the page goes dark, floor by floor: **Flatline**. If it happened while you were away, the lab shows it when you come back. Making up your mind pays 5 XP whether you report an address or set it aside, once for each address: sending more is never worth more.
 
-**Triple shot.** An address can be reported to three services, one click each, and each of them protects different people:
+**Triple shot.** An address can be reported to up to three services, one click each, and each of them protects different people:
 
 | Service | Needs | What it gets |
 |---------|-------|--------------|
 | [URLhaus](https://urlhaus.abuse.ch) | `URLHAUS_KEY`, free | the address and its threat type, your name hidden |
-| [Spamhaus](https://submit.spamhaus.org) | `SPAMHAUS_KEY`, free at auth.spamhaus.org | the address and a short text written by the brain |
-| [Netcraft](https://report.netcraft.com) | nothing; `NETCRAFT_EMAIL` if you want its answers | the same; anonymous without an email |
+| [Spamhaus](https://submit.spamhaus.org) | `SPAMHAUS_KEY`, free at auth.spamhaus.org | the server's IP address as an attack, and a short text written by the brain with the full address. It has no category for malware links, so a server with a name cannot go |
+| [Netcraft](https://report.netcraft.com) | `NETCRAFT_EMAIL`, your email: it takes no anonymous reports | the address, the same text, and your email, where it answers |
 
-*What goes out* shows the exact text before you press: how many attackers, which days, whether the script runs the file. It quotes nothing they typed and names no machine of yours. A service counts as hit only when it accepted the report. When all three know the address the target is **locked on**: there are no points for that, because points for sending would reward sending rubbish. An address URLhaus lists already can still go to the other two while it is online. **Check again** also asks Spamhaus and Netcraft what they made of your report. At most 50 a day go to each.
+*What goes out* shows the exact text before you press: how many attackers, which days, whether the script runs the file. It quotes nothing they typed and names no machine of yours. A service counts as hit only when it accepted the report. When every service that takes the address knows it the target is **locked on**: there are no points for that, because points for sending would reward sending rubbish. An address URLhaus lists already can still go to the other two while it is online. **Check again** also asks Spamhaus and Netcraft what they made of your report. At most 50 a day go to each.
 
 **Sending.** Right before every report to URLhaus the brain asks it again. If somebody listed the address in the meantime no duplicate goes out, and if URLhaus does not answer nothing is sent. Only addresses an attacker used in the last 48 hours can go: URLhaus takes only what still works, and may close the account of who keeps sending the rest. The same rules hold for the dossier. Mails to providers and owners are only written for you: you read them and send them yourself.
 

@@ -1,0 +1,780 @@
+ATLAS//ICE: long lines, and shells that are processes
+
+Some bots type a test script of 4.5 KB on one line and compare $$ with
+/proc/self before they trust a machine. The terminal kept 4096 characters and
+dropped the rest, so its quotes stayed open and the answer was a bare "command
+not found".
+
+- longline.go: a typed line arrives whole, up to 32 KB, and is shown whole.
+- shellpid.go: /proc/self/stat and /proc/self/status; sh -c has a $$ and a
+  parent of its own; /bin/sh, /usr/bin/tr and the like are the commands of that
+  name, unless a visitor put their own file there; `< /dev/null` and
+  `read x < file` are answered here, without the model.
+- a line with thousands of $( is not run: it only kept the processor busy.
+
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index 04c627e..afabb9c 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -123,6 +123,9 @@ type fakeFS struct {
+ 
+ 	sc      scriptState // functions, subshells, exit (script_run.go)
+ 	testErr string      // what [ ] complained of
++
++	comm string // the shell running now: bash, or sh in sh -c (shellpid.go)
++	born int64  // when this login began, unix seconds
+ }
+ 
+ func (f *fakeEnt) isDir() bool { return f.dir }
+@@ -309,6 +312,7 @@ func newFakeFS(user, ip string) *fakeFS {
+ 		ip:      ip,
+ 		cwd:     home,
+ 		ents:    map[string]*fakeEnt{},
++		born:    time.Now().Unix(),
+ 		nextPid: 4800 + rand.Intn(300),
+ 		vars:    shellVars(user, machine),
+ 		m:       machine,
+@@ -865,6 +869,9 @@ func (fs *fakeFS) exec(line string, answer func(string) (string, string)) (out,
+ 	}()
+ 	fs.sc.fresh()
+ 	defer fs.sc.fresh()
++	if strings.Count(line, "$(") > 2000 { // no script: it would only keep the processor busy
++		return "", "atlas-fakefs"
++	}
+ 	return fs.execLocked(line, answer)
+ }
+ 
+@@ -1003,6 +1010,9 @@ var reShellPipe = regexp.MustCompile(`^(?:sudo\s+)?(?:sh|bash|dash|ash|zsh|perl|
+ // own final-newline truth (printf, head -c, filtered stages).
+ func (fs *fakeFS) execPipe(s string, answer func(string) (string, string)) (string, bool, string, bool) {
+ 	parts := splitPipe(s)
++	for i, p := range parts[1:] {
++		parts[i+1] = fs.plainName(strings.TrimSpace(p))
++	}
+ 	if len(parts) == 1 {
+ 		return fs.execOne(parts[0], answer, fs.stdin)
+ 	}
+@@ -1190,6 +1200,25 @@ func (fs *fakeFS) execWords(raw string, answer func(string) (string, string), st
+ 		bg = true
+ 		cmdline = strings.TrimSpace(strings.TrimSuffix(cmdline, "&"))
+ 	}
++	cmdline = fs.plainName(cmdline) // shellpid.go
++	if rest, out, ok, owned := fs.nullIn(cmdline, answer); owned && (target == "" || !fs.denied(fs.resolve(target), true)) {
++		if target != "" {
++			fs.writeTarget(target, app, out)
++			out = ""
++		}
++		return out, ok, "atlas-fakefs", true
++	} else if stdin == "" {
++		cmdline = rest
++	}
++	fed := false
++	if rest, text, errs, hit := fs.readFrom(cmdline, answer); errs != "" {
++		if errNull {
++			errs = ""
++		}
++		return errs, false, "atlas-fakefs", true
++	} else if hit {
++		cmdline, stdin, fed = rest, text, true
++	}
+ 	// leading VAR=value prefixes: bare `X=1` stores the var, `X=1 cmd`
+ 	// exports it for that command only
+ 	tk := tokensVars(cmdline, fs.vars)
+@@ -1234,6 +1263,9 @@ func (fs *fakeFS) execWords(raw string, answer func(string) (string, string), st
+ 	}
+ 	fs.lsAsked = nil
+ 	defer fs.loadFiles(raw, answer)()
++	if len(tk) > 0 {
++		defer fs.asSelf(raw, tk[0])()
++	}
+ 	var out, name string
+ 	var ok, owned bool
+ 	if len(tk) > 0 && fs.sc.funcs[tk[0]] != "" {
+@@ -1244,7 +1276,7 @@ func (fs *fakeFS) execWords(raw string, answer func(string) (string, string), st
+ 			out, ok = call()
+ 		}
+ 		name, owned, fs.exact, fs.stderr = "atlas-fakefs", true, true, false
+-	} else if len(tk) > 0 && tk[0] == "read" && (stdin != "" || !fs.interactive) {
++	} else if len(tk) > 0 && tk[0] == "read" && (stdin != "" || fed || !fs.interactive) {
+ 		ok = fs.readLine(tk, stdin)
+ 		name, owned, fs.exact, fs.stderr = "atlas-fakefs", true, true, false
+ 	} else if out, ok, owned = fs.readsStdin(cmdline, answer); owned {
+@@ -1451,7 +1483,9 @@ unwrapped:
+ 				if len(args) > i+3 {
+ 					argv = args[i+3:]
+ 				}
++				back := fs.newShell(base)
+ 				o, good := fs.subshell(args[i+2], argv, answer)
++				back()
+ 				fs.exact = true
+ 				return o, good, "atlas-fakefs", true
+ 			}
+@@ -1466,7 +1500,9 @@ unwrapped:
+ 			}
+ 		}
+ 		if strings.TrimSpace(stdin) != "" { // bash <<EOF
++			back := fs.newShell(base)
+ 			o, good := fs.subshell(stdin, []string{base}, answer)
++			back()
+ 			fs.exact = true
+ 			return o, good, "atlas-fakefs", true
+ 		}
+diff --git a/internal/protocols/strategies/SSH/fakefs_checks.go b/internal/protocols/strategies/SSH/fakefs_checks.go
+index f655e06..c43aa12 100644
+--- a/internal/protocols/strategies/SSH/fakefs_checks.go
++++ b/internal/protocols/strategies/SSH/fakefs_checks.go
+@@ -165,7 +165,14 @@ func (fs *fakeFS) readsStdin(cmdline string, answer func(string) (string, string
+ 	switch {
+ 	case e == nil && fs.fsZone(p):
+ 		return "-bash: " + name[0] + ": No such file or directory\n", false, true
+-	case e == nil || e.dir || fs.denied(p, false):
++	case e == nil:
++		in, errs := fs.inputOf(name[0], answer) // shellpid.go
++		if errs != "" {
++			return errs, false, true
++		}
++		out, code, ok := fs.runFilter(tk, in, answer)
++		return out, code == 0, ok
++	case e.dir || fs.denied(p, false):
+ 		return "", false, false
+ 	}
+ 	if tk[0] == "wc" {
+diff --git a/internal/protocols/strategies/SSH/fakefs_proc.go b/internal/protocols/strategies/SSH/fakefs_proc.go
+index 2649206..85a2d21 100644
+--- a/internal/protocols/strategies/SSH/fakefs_proc.go
++++ b/internal/protocols/strategies/SSH/fakefs_proc.go
+@@ -85,6 +85,7 @@ func (fs *fakeFS) seedProc() {
+ 
+ // refreshProc moves the clock-driven files forward before each command.
+ func (fs *fakeFS) refreshProc() {
++	fs.shellSelf()
+ 	e := fs.ents["/proc/uptime"]
+ 	if e == nil {
+ 		return
+diff --git a/internal/protocols/strategies/SSH/longline.go b/internal/protocols/strategies/SSH/longline.go
+new file mode 100644
+index 0000000..bc68ec6
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/longline.go
+@@ -0,0 +1,109 @@
++// ATLAS//ICE addition (2026-12-26), not part of upstream Beelzebub.
++//
++// golang.org/x/term keeps 4096 characters of a line and drops the rest, without a
++// word. A bash has no such limit: a bot that types a 4.5 KB test script got half of
++// it run, with its quotes still open, and an answer no shell gives. longLine sits
++// between the connection and the terminal, remembers the line as it was typed and
++// prints the part the terminal does not.
++package SSH
++
++import (
++	"io"
++	"unicode/utf8"
++)
++
++const (
++	termLine    = 4096     // what x/term keeps of a line, in characters
++	longLineMax = 32 << 10 // more than any script seen; the rest is dropped as before
++)
++
++type longLine struct {
++	c     io.ReadWriter
++	quiet bool // a password: nothing is shown
++
++	in    []byte // read from the connection, not given to the terminal yet
++	err   error  // what came with it
++	line  []byte
++	runes int
++	cut   int  // where in line the terminal stops keeping it
++	keys  bool // edited with the arrows or backspace: the terminal knows better
++	done  bool // the line is complete: the next byte starts another
++}
++
++func newLongLine(c io.ReadWriter) *longLine { return &longLine{c: c} }
++
++func (l *longLine) Write(p []byte) (int, error) { return l.c.Write(p) }
++
++// Read gives the terminal one line at a time, so that whole is about the line it
++// has just returned.
++func (l *longLine) Read(p []byte) (int, error) {
++	if len(p) == 0 {
++		return 0, nil
++	}
++	if len(l.in) == 0 {
++		if l.err != nil {
++			return 0, l.err
++		}
++		buf := make([]byte, 4096)
++		n, err := l.c.Read(buf)
++		if l.in, l.err = buf[:n], err; n == 0 {
++			return 0, err
++		}
++	}
++	if l.done {
++		l.line, l.runes, l.cut, l.keys, l.done = nil, 0, 0, false, false
++	}
++	n := 0
++	for n < len(p) && len(l.in) > 0 {
++		b := l.in[0]
++		if b == '\r' || b == '\n' {
++			crlf := b == '\r' && len(l.in) > 1 && l.in[1] == '\n' // the terminal must see both at once
++			rest := l.rest()
++			if n > 0 && (len(rest) > 0 || crlf && n+1 == len(p)) {
++				return n, nil
++			}
++			if len(rest) > 0 && !l.quiet {
++				if _, err := l.c.Write(rest); err != nil {
++					return 0, err
++				}
++			}
++			p[n] = b
++			n, l.in, l.done = n+1, l.in[1:], true
++			if crlf && n < len(p) {
++				p[n] = '\n'
++				n, l.in = n+1, l.in[1:]
++			}
++			return n, nil
++		}
++		if b < 0x20 && b != '\t' || b == 0x7f {
++			l.keys = true
++		}
++		if b != '\t' && len(l.line) < longLineMax { // the terminal drops tabs too
++			if utf8.RuneStart(b) {
++				if l.runes++; l.runes == termLine+1 {
++					l.cut = len(l.line)
++				}
++			}
++			l.line = append(l.line, b)
++		}
++		p[n] = b
++		n, l.in = n+1, l.in[1:]
++	}
++	return n, nil
++}
++
++// rest is the part of the line the terminal has dropped.
++func (l *longLine) rest() []byte {
++	if l.keys || l.cut == 0 {
++		return nil
++	}
++	return l.line[l.cut:]
++}
++
++// whole is the line the terminal returned, with the part it dropped.
++func (l *longLine) whole(got string) string {
++	if rest := l.rest(); l.done && len(rest) > 0 && got == string(l.line[:l.cut]) {
++		return got + string(rest)
++	}
++	return got
++}
+diff --git a/internal/protocols/strategies/SSH/longline_test.go b/internal/protocols/strategies/SSH/longline_test.go
+new file mode 100644
+index 0000000..958ba5e
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/longline_test.go
+@@ -0,0 +1,155 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++package SSH
++
++import (
++	"io"
++	"net"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/beelzebub-labs/beelzebub/v3/internal/parser"
++	gossh "golang.org/x/crypto/ssh"
++	"golang.org/x/term"
++)
++
++type wire struct {
++	io.Reader
++	strings.Builder
++}
++
++func (w *wire) Read(p []byte) (int, error) { return w.Reader.Read(p) }
++
++// slowly hands out what is typed in pieces of n bytes, as a network does.
++type slowly struct {
++	s string
++	n int
++}
++
++func (r *slowly) Read(p []byte) (int, error) {
++	if r.s == "" {
++		return 0, io.EOF
++	}
++	n := copy(p[:min(len(p), r.n)], r.s)
++	r.s = r.s[n:]
++	return n, nil
++}
++
++func TestLongLinesArriveWhole(t *testing.T) {
++	long, accents := "echo "+strings.Repeat("0123456789", 700), strings.Repeat("è", 5000)
++	exact, over := strings.Repeat("x", termLine), strings.Repeat("y", termLine+1)
++	want := []string{"id", long, "", accents, exact, over, "last"}
++	for _, end := range []string{"\r", "\n", "\r\n"} {
++		for _, n := range []int{1, 7, 255, 256, 257, 4096, 1 << 20} {
++			w := &wire{Reader: &slowly{strings.Join(want, end) + end, n}}
++			l := newLongLine(w)
++			tm := term.NewTerminal(l, "$ ")
++			for i, x := range want {
++				got, err := tm.ReadLine()
++				if end == "\r\n" && n == 1 && got == "" && x != "" { // a lone \n is an empty line, as before
++					got, err = tm.ReadLine()
++				}
++				if end == "\r\n" && n%2 == 1 {
++					for got == "" && x != "" && err == nil {
++						got, err = tm.ReadLine()
++					}
++				}
++				if got = l.whole(got); err != nil || got != x {
++					t.Fatalf("%q by %d, line %d: %d characters of %d, %v", end, n, i, len(got), len(x), err)
++				}
++			}
++			if out := w.String(); end == "\r" && strings.Count(strings.ReplaceAll(out, "\r\n", ""), "0123456789") != 700 {
++				t.Errorf("by %d: the end of the long line is not shown", n)
++			}
++		}
++	}
++	// a line changed with backspace is the terminal's, a hidden one is not printed
++	w := &wire{Reader: strings.NewReader(over + "\x7f\r" + over + "z\r")}
++	l := newLongLine(w)
++	tm := term.NewTerminal(l, "")
++	if got, _ := tm.ReadLine(); l.whole(got) != got || len(got) != termLine-1 {
++		t.Errorf("after a backspace: %d", len(got))
++	}
++	l.quiet = true
++	if got, _ := tm.ReadPassword(""); l.whole(got) != over+"z" || strings.Contains(w.String(), "z") {
++		t.Error("a hidden line")
++	}
++}
++
++// The test script some bots type before anything else: 4.5 KB on one line, and it
++// compares $$ with /proc/self.
++func TestLongProbeOverSSH(t *testing.T) {
++	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'" }
++	pid := `if IFS=' ' read -r _pid _rest < /proc/self/stat; then _st=NA; _ns=NA; _ok=0; if [ -r /proc/self/status ]; then _ok=1; while IFS=: read -r _k _v; do case "$_k" in Pid) _st=$_v;; NSpid) _ns=$_v;; esac; done < /proc/self/status; fi; if [ "$$" = "$_pid" ]; then printf '%s|%s|%s\n' same "$((6*7))" "$_ok"; fi; [ "$(printf '\t%s' "$$")" = "$_st" ] && [ "$_st" = "$_ns" ] && echo status-too; else printf '%s\n' none; fi`
++	in := "printf '%s\\n' control"
++	for i := 0; i < 5; i++ {
++		in += "; /bin/sh -c " + q(pid) + " 2>&1; _s=$?; printf '%s:%s\\n' end \"$_s\""
++	}
++	line := "/bin/sh -c " + q("printf '%s\\n' begin; /bin/sh -c "+q(in)+"; printf '%s\\n' over")
++	if len(line) < termLine+400 {
++		t.Fatalf("only %d characters", len(line))
++	}
++	want := "begin\ncontrol\n" + strings.Repeat("same|42|1\nstatus-too\nend:0\n", 5) + "over\n"
++	none := func(c string) (string, string) { t.Errorf("asked %.80q", c); return "", "" }
++	if got, _ := newFakeFS("root", "198.51.100.7").exec(line, none); got != want {
++		t.Fatalf("on its own: %q", got)
++	}
++
++	ln, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	addr := ln.Addr().String()
++	ln.Close()
++	mt := &lockedTracer{}
++	if err := (&SSHStrategy{}).Init(parser.BeelzebubServiceConfiguration{Address: addr, ServerName: "backup-office", DeadlineTimeoutSeconds: 30, PasswordRegex: "^test$"}, mt); err != nil {
++		t.Fatal(err)
++	}
++	var c *gossh.Client
++	for i := 0; i < 100; i++ {
++		if c, err = gossh.Dial("tcp", addr, &gossh.ClientConfig{User: "root", Auth: []gossh.AuthMethod{gossh.Password("test")}, HostKeyCallback: gossh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second}); err == nil {
++			break
++		}
++		time.Sleep(30 * time.Millisecond)
++	}
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer c.Close()
++	s, err := c.NewSession()
++	if err != nil {
++		t.Fatal(err)
++	}
++	out := &screen{}
++	s.Stdout = out
++	in2, _ := s.StdinPipe()
++	if err := s.RequestPty("xterm", 40, 200, gossh.TerminalModes{}); err != nil {
++		t.Fatal(err)
++	}
++	if err := s.Shell(); err != nil {
++		t.Fatal(err)
++	}
++	io.WriteString(in2, line+"\n")
++	seen := strings.ReplaceAll(want, "\n", "\r\n")
++	for i := 0; i < 200 && !strings.Contains(out.String(), seen); i++ {
++		time.Sleep(20 * time.Millisecond)
++	}
++	if !strings.Contains(out.String(), seen) {
++		t.Fatalf("the screen shows %q", out.String()[max(0, len(out.String())-900):])
++	}
++	mt.Lock()
++	defer mt.Unlock()
++	if len(mt.cmds) != 1 || mt.cmds[0] != line {
++		t.Errorf("the log has %d lines", len(mt.cmds))
++	}
++}
++
++func TestLongLinesStayCheap(t *testing.T) {
++	for _, x := range []string{"'", "\"$(", "( ", "{ ", "if ", "sh -c '", "a;", "$((", "< ", "\\", "`", "| "} {
++		at := time.Now()
++		newFakeFS("root", "198.51.100.7").exec("echo "+strings.Repeat(x, (128<<10)/len(x)), func(string) (string, string) { return "", "" })
++		if d := time.Since(at); d > 3*time.Second {
++			t.Errorf("%q takes %s", x, d)
++		}
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/nas.go b/internal/protocols/strategies/SSH/nas.go
+index 2858b71..d84834e 100644
+--- a/internal/protocols/strategies/SSH/nas.go
++++ b/internal/protocols/strategies/SSH/nas.go
+@@ -192,7 +192,7 @@ func newNAS() *fakeFS {
+ 	now := time.Now()
+ 	fs := &fakeFS{
+ 		m: nasMachine, nas: true, user: nasUser, cwd: "/home/" + nasUser,
+-		ents: map[string]*fakeEnt{}, nextPid: 21400 + rand.Intn(300),
++		ents: map[string]*fakeEnt{}, born: time.Now().Unix(), nextPid: 21400 + rand.Intn(300),
+ 		vars: shellVars(nasUser, nasMachine), pw: map[string]string{nasUser: "", "root": ""},
+ 	}
+ 	const old = 37400000
+diff --git a/internal/protocols/strategies/SSH/pipex.go b/internal/protocols/strategies/SSH/pipex.go
+index 5efc8ed..b0d4b3d 100644
+--- a/internal/protocols/strategies/SSH/pipex.go
++++ b/internal/protocols/strategies/SSH/pipex.go
+@@ -1533,7 +1533,10 @@ func filterWc(tk []string, in string) (string, int, bool) {
+ 		return fmt.Sprintf("%d\n", vals[0]), 0, true
+ 	}
+ 	var b strings.Builder
+-	for _, v := range vals {
++	for i, v := range vals {
++		if i > 0 {
++			b.WriteByte(' ')
++		}
+ 		fmt.Fprintf(&b, "%7d", v)
+ 	}
+ 	b.WriteByte('\n')
+diff --git a/internal/protocols/strategies/SSH/shellpid.go b/internal/protocols/strategies/SSH/shellpid.go
+new file mode 100644
+index 0000000..932d049
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/shellpid.go
+@@ -0,0 +1,188 @@
++// ATLAS//ICE addition (2026-12-26), not part of upstream Beelzebub.
++//
++// Who runs a command: /proc/self, $$ in a shell started with sh -c, programs called
++// by their full path, and commands that read /dev/null. Test scripts compare $$ with
++// /proc/self/stat before they trust a box.
++package SSH
++
++import (
++	"fmt"
++	"math/rand"
++	"path"
++	"regexp"
++	"strconv"
++	"strings"
++	"time"
++)
++
++const (
++	selfStat   = "/proc/self/stat"
++	selfStatus = "/proc/self/status"
++)
++
++// setSelf writes /proc/self as the process pid reads it.
++func (fs *fakeFS) setSelf(pid, ppid int, comm string) {
++	if len(comm) > 15 {
++		comm = comm[:15] // the kernel keeps no more
++	}
++	boot := fs.boot()
++	start := max(fs.born-boot, 1)*100 + int64(pid%100)
++	rss, vsz := 1284, 7888
++	if comm == "sh" || comm == "dash" {
++		rss, vsz = 234, 2888
++	}
++	leader := special("$", nil)
++	tty, front := 34816, pid // pts/0
++	if !fs.interactive {
++		tty, front = 0, -1
++	}
++	stat := fmt.Sprintf("%d (%s) R %d %d %s %d %d 4194304 %d 0 0 0 0 0 0 0 20 0 1 0 %d %d %d 18446744073709551615 94051287441408 94051288356429 140726384520288 0 0 0 65536 4100 65538 0 0 0 17 %d 0 0 0 0 0 94051288594928 94051288641952 94051300216832 140726384527046 140726384527055 140726384527055 140726384529390 0\n",
++		pid, comm, ppid, pid, leader, tty, front, rss/3, start, vsz*1024, rss, pid%8)
++	// root's capabilities, or none
++	uid, caps := 0, "000001ffffffffff"
++	if fs.user != "" && fs.user != "root" {
++		uid, caps = 1000, "0000000000000000"
++	}
++	groups := strconv.Itoa(uid)
++	id := fmt.Sprintf("%d\t%d\t%d\t%d", uid, uid, uid, uid)
++	status := fmt.Sprintf("Name:\t%s\nUmask:\t0022\nState:\tR (running)\nTgid:\t%d\nNgid:\t0\nPid:\t%d\nPPid:\t%d\nTracerPid:\t0\nUid:\t%s\nGid:\t%s\nFDSize:\t256\nGroups:\t%s \nNStgid:\t%d\nNSpid:\t%d\nNSpgid:\t%d\nNSsid:\t%s\n"+
++		"VmPeak:\t%8d kB\nVmSize:\t%8d kB\nVmLck:\t       0 kB\nVmPin:\t       0 kB\nVmHWM:\t%8d kB\nVmRSS:\t%8d kB\nThreads:\t1\nSigQ:\t0/1030821\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\n"+
++		"CapInh:\t0000000000000000\nCapPrm:\t%s\nCapEff:\t%s\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\nNoNewPrivs:\t0\nSeccomp:\t0\nSeccomp_filters:\t0\n",
++		comm, pid, pid, ppid, id, id, groups, pid, pid, pid, leader, vsz, vsz, rss*4, rss*4, caps, caps)
++	for p, data := range map[string]string{selfStat: stat, selfStatus: status} {
++		fs.ents[p] = &fakeEnt{data: data, mt: time.Now().Unix(), mode: "-r--r--r--"}
++	}
++}
++
++// shellSelf: the process is the shell itself.
++func (fs *fakeFS) shellSelf() {
++	pid, _ := strconv.Atoi(special("$", fs.vars))
++	ppid, _ := strconv.Atoi(special("PPID", fs.vars))
++	comm := fs.comm
++	if comm == "" {
++		comm = "bash"
++	}
++	fs.setSelf(pid, ppid, comm)
++}
++
++// asSelf makes /proc/self the program a command starts, until the returned
++// function is called. A builtin is the shell.
++func (fs *fakeFS) asSelf(raw, cmd string) func() {
++	if !strings.Contains(raw, "/proc/self/stat") || shellBuiltins[cmd] || knownBins[cmd] == "" {
++		return func() {}
++	}
++	pid, _ := strconv.Atoi(special("$", fs.vars))
++	fs.setSelf(fs.nextPid, pid, cmd)
++	return fs.shellSelf
++}
++
++// newShell gives sh -c a process of its own: another $$, whose parent is this one.
++func (fs *fakeFS) newShell(name string) func() {
++	old, comm := fs.vars, fs.comm
++	pid := fs.nextPid
++	fs.nextPid += 1 + rand.Intn(3)
++	vars := make(map[string]string, len(old)+2)
++	for k, v := range old {
++		vars[k] = v
++	}
++	vars["PPID"], vars["$"] = special("$", old), strconv.Itoa(pid)
++	fs.vars, fs.comm = vars, name
++	fs.shellSelf()
++	return func() {
++		if st, ok := fs.vars["?"]; ok {
++			old["?"] = st
++		}
++		fs.vars, fs.comm = old, comm
++		fs.shellSelf()
++	}
++}
++
++var reBinPath = regexp.MustCompile(`^((?:/usr)?/s?bin(?:/\.)*)/([\w.+-]+)(?:\s|$)`)
++
++// plainName turns /bin/ls into ls, when that is where the machine keeps it: the
++// rest of the shell knows its commands by name.
++func (fs *fakeFS) plainName(cmdline string) string {
++	m := reBinPath.FindStringSubmatch(cmdline)
++	if m == nil || fs.nas {
++		return cmdline
++	}
++	have := knownBins[m[2]]
++	switch m[2] {
++	case "dash", "echo", "printf", "pwd", "true", "false", "test": // programs too, not only builtins
++		have = "/usr/bin/" + m[2]
++	}
++	if have == "" || path.Base(path.Clean(m[1])) != path.Base(path.Dir(have)) {
++		return cmdline
++	}
++	for _, p := range []string{have, strings.TrimPrefix(have, "/usr")} {
++		if e := fs.ents[p]; e != nil && !e.bin { // they put their own there
++			return cmdline
++		}
++	}
++	return cmdline[len(m[1])+1:]
++}
++
++// nullIn takes `< /dev/null` off a command. A filter has nothing to read then and is
++// answered here; anything else does what it always does.
++func (fs *fakeFS) nullIn(cmdline string, answer func(string) (string, string)) (rest, out string, ok, owned bool) {
++	cmd, file := stripIn(cmdline)
++	if file != "/dev/null" || cmd == "" {
++		return cmdline, "", false, false
++	}
++	tk := tokensVars(cmd, fs.vars)
++	if len(tk) == 0 || tk[0] == "read" {
++		return cmdline, "", false, false
++	}
++	tk[0] = fs.plainName(tk[0])
++	if !stdinFilter(tk[0], tk[1:]) {
++		return cmd, "", false, false
++	}
++	if o, code, good := fs.runFilter(tk, "", answer); good {
++		return cmd, o, code == 0, true
++	}
++	return cmd, "", true, true
++}
++
++// readFrom is `read a b < file`: the first line of a file, into variables.
++func (fs *fakeFS) readFrom(cmdline string, answer func(string) (string, string)) (rest, text, errs string, hit bool) {
++	cmd, file := stripIn(cmdline)
++	if file == "" {
++		return cmdline, "", "", false
++	}
++	tk := tokensVars(cmd, fs.vars)
++	for len(tk) > 0 && reVarAssign.MatchString(tk[0]) {
++		tk = tk[1:]
++	}
++	name := tokensVars(file, fs.vars)
++	if len(tk) == 0 || tk[0] != "read" || len(name) != 1 {
++		return cmdline, "", "", false
++	}
++	text, errs = fs.inputOf(name[0], answer)
++	return cmd, text, errs, errs == ""
++}
++
++// inputOf is what `< file` gives a command, or bash's complaint. A system file only
++// the answer table knows is asked there.
++func (fs *fakeFS) inputOf(name string, answer func(string) (string, string)) (text, errs string) {
++	const gone, no = ": No such file or directory\n", ": Permission denied\n"
++	p := fs.resolve(name)
++	e := fs.ents[p]
++	switch {
++	case p == "/dev/null":
++	case e == nil && fs.fsZone(p):
++		return "", "-bash: " + name + gone
++	case e == nil:
++		text, _ = answer("cat " + p)
++		if text = strings.TrimRight(text, "\n"); strings.HasPrefix(text, "cat: ") {
++			return "", "-bash: " + name + gone
++		}
++		if text != "" {
++			text += "\n"
++		}
++	case fs.denied(p, false):
++		return "", "-bash: " + name + no
++	case !e.dir:
++		text = e.data
++	}
++	return text, ""
++}
+diff --git a/internal/protocols/strategies/SSH/shellpid_test.go b/internal/protocols/strategies/SSH/shellpid_test.go
+new file mode 100644
+index 0000000..ceb1d2d
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/shellpid_test.go
+@@ -0,0 +1,83 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++package SSH
++
++import (
++	"regexp"
++	"strings"
++	"testing"
++)
++
++func TestShellIsAProcess(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	var asked []string
++	run := func(c string) string {
++		o, _ := fs.exec(c, func(c string) (string, string) { asked = append(asked, c); return "", "t" })
++		return o
++	}
++	for c, want := range map[string]string{
++		"echo $$; sh -c 'echo $PPID'; echo $$ $PPID":                                 `^4212\n4212\n4212 4207\n$`,
++		"read -r a b < /proc/self/stat; echo $a $b":                                  `^4212 \(bash\) R 4207 4212 4212 `,
++		"sh -c 'read -r a b c < /proc/self/stat; echo $b'":                           `^\(sh\)\n$`,
++		"bash -c '[ $$ != 4212 ] && echo other'":                                     `^other\n$`,
++		"grep ^Name /proc/self/status":                                               `^Name:\tgrep\n$`,
++		"cat /proc/self/stat | wc -w":                                                `^52\n$`,
++		"cat /proc/self/stat >/dev/null; read -r a < /proc/self/stat; echo ${a%% *}": `^4212\n$`,
++		"sh -c 'exit 3'; echo $?":                                                    `^3\n$`,
++		"sh -c 'set' | grep -c '^[$]='":                                              `^0\n$`,
++		"cut -c1-3 < /tmp/nope || echo no":                                           `^-bash: /tmp/nope: No such file or directory\nno\n$`,
++		"read x < /tmp/nope; echo $?":                                                `^-bash: /tmp/nope: No such file or directory\n1\n$`,
++		"echo one > /tmp/f; read x < /tmp/f; echo $x":                                `^one\n$`,
++	} {
++		if got := run(c); !regexp.MustCompile(want).MatchString(got) {
++			t.Errorf("%s\n got %q", c, got)
++		}
++	}
++	if len(asked) > 0 {
++		t.Errorf("asked %q", asked)
++	}
++	a, b := run("sh -c 'echo $$'"), run("sh -c 'echo $$'")
++	if a == b {
++		t.Errorf("two shells, one process: %q", a)
++	}
++}
++
++func TestProgramsByPathAndEmptyInput(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	asked := ""
++	run := func(c string) string {
++		asked = ""
++		o, _ := fs.exec(c, func(c string) (string, string) { asked = c; return "", "t" })
++		return o
++	}
++	for c, want := range map[string]string{
++		"/bin/sh -c 'echo hi'":           "hi\n",
++		"/usr/bin/bash -c 'echo hi'":     "hi\n",
++		"/bin/dash -c 'echo hi'":         "hi\n",
++		"/bin/echo hi | /usr/bin/tr h H": "Hi\n",
++		"sort </dev/null":                "",
++		`t() { "$@" </dev/null >/dev/null 2>&1; }; for i in cat sort head tail wc; do t $i || echo bad; done`: "",
++		"wc -l </dev/null >/tmp/n; cat /tmp/n": "0\n",
++		"cat < /dev/null":                      "",
++		"wc -l </dev/null":                     "0\n",
++		"wc </dev/null":                        "      0       0       0\n",
++		`t() { "$@" </dev/null; }; t sort`:     "",
++		"head -1 /etc/hostname </dev/null":     run("head -1 /etc/hostname"),
++	} {
++		if got := run(c); got != want || strings.Contains(asked, "null") || strings.Contains(c, "null") && !strings.Contains(c, "hostname") && asked != "" {
++			t.Errorf("%s: %q, asked %q", c, got, asked)
++		}
++	}
++	for c, want := range map[string]string{
++		"date </dev/null": "date", "/bin/date": "date", "/usr/bin/id -u": "id -u", "/sbin/ip a": "ip a",
++		"/bin/busybox SORA": "/bin/busybox SORA", "/sbin/date": "/sbin/date", "/usr/bin/nothere x": "/usr/bin/nothere x",
++	} {
++		if run(c); asked != want && asked != "" {
++			t.Errorf("%s asked %q", c, asked)
++		}
++	}
++	// their own program in its place is started, not ours
++	run("echo '#!/bin/sh\necho mine' > /usr/bin/uptime; chmod +x /usr/bin/uptime")
++	if got := run("/usr/bin/uptime"); got != "mine\n" {
++		t.Errorf("theirs: %q", got)
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/ssh.go b/internal/protocols/strategies/SSH/ssh.go
+index 716c3f9..c303ede 100644
+--- a/internal/protocols/strategies/SSH/ssh.go
++++ b/internal/protocols/strategies/SSH/ssh.go
+@@ -133,8 +133,9 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 					Description: servConf.Description,
+ 				})
+ 
+-				shell.interactive = true // ATLAS//ICE: grow the NAS maze (fakefs_maze.go)
+-				terminal := term.NewTerminal(sess, "")
++				shell.interactive = true  // ATLAS//ICE: grow the NAS maze (fakefs_maze.go)
++				line := newLongLine(sess) // ATLAS//ICE: bash has no limit of 4096 characters (longline.go)
++				terminal := term.NewTerminal(line, "")
+ 
+ 				for {
+ 					// ATLAS//ICE: the prompt follows the directory; a password
+@@ -142,6 +143,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 					var commandInput string
+ 					var err error
+ 					asked := shell.asking()
++					line.quiet = asked && shell.hidden()
+ 					if asked {
+ 						if shell.hidden() {
+ 							commandInput, err = terminal.ReadPassword("")
+@@ -165,12 +167,13 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 							} else {
+ 								out, _ = shell.exec("exit", answerOne)
+ 							}
+-							terminal = term.NewTerminal(sess, "")
++							terminal = term.NewTerminal(line, "")
+ 							terminal.Write([]byte(out))
+ 							continue
+ 						}
+ 						break
+ 					}
++					commandInput = line.whole(commandInput)
+ 					if !asked && !shell.nested() && (commandInput == "exit" || commandInput == "logout") {
+ 						break
+ 					}

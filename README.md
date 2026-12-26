@@ -151,7 +151,7 @@ Want to show it off? The [public page](docs/manual/dashboard.md#public-showcase)
              F L A T L I N E   +150 XP
 ```
 
-- **[The Lab](docs/manual/hunt.md#lab)** puts a bounty on every address that spreads malware. Report it to three services, one click each. When the server goes offline, you collect.
+- **[The Lab](docs/manual/hunt.md#lab)** puts a bounty on every address that spreads malware. Report it to up to three services, one click each. When the server goes offline, you collect.
 - **[Stolen keys](docs/manual/traps.md#canary-keys)** shows who took a canary key, how long after it was used, and from where.
 - **[Dossiers](docs/manual/hunt.md#attacker-dossier)** keep everything one attacker did: logins, commands, files, goals.
 - **[Botnet families](docs/manual/hunt.md#botnet-families)** link the attackers that share a password, a key or a script.
