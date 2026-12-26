@@ -90,7 +90,7 @@ A trap works while they believe it. **Cover deck**, at `/atlas-ice/cover`, reads
 ![The cover deck: a spectrogram of the commands typed second by second, the cracks found, how attackers test the shell, visits cut short, what they did not find and which programs came back](../images/cover-deck.png)
 
 - **Polygraph:** a spectrogram of the last two weeks. All visits start together at the first command; each line is a command, brighter the more often it was typed at that second, with a red × where our answer was wrong. Pick a program to see its print alone, or press **Listen** to hear it. A thin strip below counts visits and wrong answers per day.
-- **Cracks:** answers a real Linux would never give, such as a missing `/proc/meminfo` or an `ls -la` that prints nothing. *Open*: it still happens. *Waiting*: nobody has asked again since the last update. *Mended*: asked again, and answered well.
+- **Cracks:** answers a real Linux would never give, such as a missing `/proc/meminfo`, an `ls -la` that prints nothing, a remark like "(no output)", or an archive typed in the command that `gzip` does not unpack. *Open*: it still happens. *Waiting*: nobody has asked again since the last update. *Mended*: asked again, and answered well.
 - **Interrogation:** how they test the shell (honeypot names, batteries of checks, virtual machine checks, a random password after getting in) and whether they carry on afterwards.
 - **Walkouts:** each visit against the usual length of the same program. A short one is a clue, not proof: the line may just have dropped.
 - **Wish list:** files and programs they asked for and did not find, and the web paths no trap answers.

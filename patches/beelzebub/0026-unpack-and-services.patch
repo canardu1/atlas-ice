@@ -1,0 +1,1235 @@
+ATLAS//ICE: archives that unpack, top without a terminal, a visitor's services
+
+On 26 December an installer arrived as `printf … | base64 -d | gzip -d | sh`.
+gzip was the model's, which cannot see the data: it answered that it does not
+read from a terminal, and the installer never ran.
+
+- unpack.go: gzip, gunzip and zcat really pack and unpack, in memory and up to
+  1 MB, with gzip's own complaints and exit codes. What comes out runs in this
+  shell like any script; nothing is run on the machine. `top` without -b says
+  that TERM is not set, or shows one screen in a typed session.
+- units.go: systemctl for the unit files a visitor wrote, and for units nobody
+  has. The machine's own services stay with the answer table.
+- `command x` is x and not a function of that name; `unset -f` forgets one.
+- head and tail count bytes of a file (`head -c 4 f` looked for a file "4").
+- "(no output)" and the like, which the model writes when a program would print
+  nothing, are not shown.
+- A command sent on its own ends with its exit status when a program set it on
+  purpose; upstream always says 0. A plain failure still says 0: it is a guess.
+- stderr of these programs goes to the terminal, not down the pipe.
+
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index afabb9c..43b64cf 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -124,8 +124,11 @@ type fakeFS struct {
+ 	sc      scriptState // functions, subshells, exit (script_run.go)
+ 	testErr string      // what [ ] complained of
+ 
+-	comm string // the shell running now: bash, or sh in sh -c (shellpid.go)
+-	born int64  // when this login began, unix seconds
++	comm               string          // the shell running now: bash, or sh in sh -c (shellpid.go)
++	born               int64           // when this login began, unix seconds
++	side               string          // what the last program wrote to stderr (unpack.go)
++	codeSure, codeKept bool            // the last status was set on purpose; it was copied out of a block
++	units              map[string]bool // services a visitor enabled ("on x") or started ("up x") (units.go)
+ }
+ 
+ func (f *fakeEnt) isDir() bool { return f.dir }
+@@ -887,7 +890,8 @@ func (fs *fakeFS) execLocked(line string, answer func(string) (string, string))
+ 	if len(fs.hist) > 600 {
+ 		fs.hist = fs.hist[len(fs.hist)-600:]
+ 	}
+-	return fs.feedLine(line, answer)
++	out, name := fs.feedLine(line, answer)
++	return out + fs.takeSide(), name
+ }
+ 
+ // feedLine gives a line to whatever is waiting for one, or runs it.
+@@ -1037,12 +1041,15 @@ func (fs *fakeFS) execPipe(s string, answer func(string) (string, string)) (stri
+ 		fs.pend.pipe = strings.Join(parts[1:], " | ")
+ 		return out, ok, name, exact
+ 	}
++	side := fs.takeSide() // to the terminal, not down the pipe
+ 	out, ok, exact = fs.pipeStages(parts[1:], out, ok, exact, answer)
+-	return out, ok, name, exact
++	return side + out, ok, name, exact
+ }
+ 
+ // pipeStages runs the stages after the first |, each on what the one before printed.
+-func (fs *fakeFS) pipeStages(stages []string, out string, ok, exact bool, answer func(string) (string, string)) (string, bool, bool) {
++func (fs *fakeFS) pipeStages(stages []string, out string, ok, exact bool, answer func(string) (string, string)) (res string, good, whole bool) {
++	var side strings.Builder
++	defer func() { res = side.String() + res }()
+ 	for _, seg := range stages {
+ 		// a command's last line ends in a newline for the next stage too
+ 		if out != "" && !exact && !strings.HasSuffix(out, "\n") {
+@@ -1085,6 +1092,9 @@ func (fs *fakeFS) pipeStages(stages []string, out string, ok, exact bool, answer
+ 			out = filtered
+ 			ok = code == 0
+ 			exact = true
++			if s := fs.takeSide(); !quiet {
++				side.WriteString(s)
++			}
+ 			if target != "" {
+ 				fs.writeTarget(target, app, out)
+ 				out = ""
+@@ -1171,12 +1181,13 @@ func (fs *fakeFS) execOne(seg string, answer func(string) (string, string), stdi
+ }
+ 
+ // execWords runs one simple command whose $( ) are already worked out.
+-func (fs *fakeFS) execWords(raw string, answer func(string) (string, string), stdin string) (string, bool, string, bool) {
++func (fs *fakeFS) execWords(raw string, answer func(string) (string, string), stdin string) (res string, good bool, by string, whole bool) {
+ 	// heredoc <<EOF / herestring <<<word bind stdin before redirections
+ 	var hdDelim string
+ 	var hdTabs bool
+ 	raw, stdin, hdDelim, hdTabs = stripHere(raw, stdin)
+ 	errNull := reStderrNull.MatchString(raw)
++	defer func() { res += fs.sideOut(errNull) }()
+ 	cmdline, target, app := stripRedir(raw)
+ 	if target != "" {
+ 		if tt := tokensVars(target, fs.vars); len(tt) == 1 {
+@@ -1261,6 +1272,10 @@ func (fs *fakeFS) execWords(raw string, answer func(string) (string, string), st
+ 		}
+ 		tk, cmdline = tk[nAssign:], strings.Join(words, " ")
+ 	}
++	plain := len(tk) > 1 && tk[0] == "command" && !strings.HasPrefix(tk[1], "-")
++	if plain { // the program itself, not a function of that name
++		tk, cmdline = tk[1:], fs.plainName(strings.TrimSpace(strings.TrimPrefix(cmdline, "command")))
++	}
+ 	fs.lsAsked = nil
+ 	defer fs.loadFiles(raw, answer)()
+ 	if len(tk) > 0 {
+@@ -1268,7 +1283,7 @@ func (fs *fakeFS) execWords(raw string, answer func(string) (string, string), st
+ 	}
+ 	var out, name string
+ 	var ok, owned bool
+-	if len(tk) > 0 && fs.sc.funcs[tk[0]] != "" {
++	if len(tk) > 0 && !plain && fs.sc.funcs[tk[0]] != "" {
+ 		call := func() (string, bool) { return fs.callFunc(tk, stdin, answer) }
+ 		if errNull {
+ 			out, _, ok = fs.apart(call)
+@@ -1294,6 +1309,7 @@ func (fs *fakeFS) execWords(raw string, answer func(string) (string, string), st
+ 			cmdline = shShow(tk)
+ 		}
+ 		out, name = answer(cmdline)
++		out = dropRemarks(out)
+ 		fs.sc.waited += time.Since(asked)
+ 		ok = !fs.nas || out == ""
+ 		if modelChatter(out) { // a chat assistant's sentence would give the box away
+@@ -1584,7 +1600,25 @@ unwrapped:
+ 		return fs.teeCmd(args[1:], stdin)
+ 	case "tar":
+ 		return fs.tarCmd(args[1:])
+-	case "unzip", "gunzip", "gzip", "bzip2", "xz", "zip", "rar", "7z":
++	case "gzip", "gunzip", "zcat":
++		if o, code, hit := fs.gzipCmd(base, args[1:], stdin, stdin != ""); hit {
++			fs.exact = true
++			return o, code == 0, "atlas-fakefs", true
++		}
++		return "", true, "", false
++	case "systemctl":
++		if o, good, hit := fs.unitCmd(args[1:]); hit {
++			fs.exact = true
++			return o, good, "atlas-fakefs", true
++		}
++		return "", true, "", false
++	case "top":
++		if o, good, hit := fs.topCmd(args[1:], answer); hit {
++			fs.exact = true
++			return o, good, "atlas-fakefs", true
++		}
++		return "", true, "", false
++	case "unzip", "bzip2", "xz", "zip", "rar", "7z":
+ 		return fs.archiveCmd(base, args[1:])
+ 	case "stat":
+ 		return fs.statCmd(args[1:])
+@@ -1784,6 +1818,16 @@ func (fs *fakeFS) readCmd(cmd string, args []string) (string, bool, string, bool
+ 			return out, ok, name, owned
+ 		}
+ 	}
++	// head and tail of one file whose bytes we hold: as in a pipe
++	if last := len(args) - 1; last >= 0 && (cmd == "head" || cmd == "tail") {
++		p := fs.resolve(args[last])
++		if e := fs.ents[p]; e != nil && !e.dir && e.dev == "" && e.data != "" && int64(len(e.data)) == e.size && !fs.denied(p, false) {
++			if out, _, ok := filterHeadTail(append([]string{cmd}, args[:last]...), e.data); ok {
++				fs.exact = true
++				return out, true, "atlas-fakefs", true
++			}
++		}
++	}
+ 	n := 10
+ 	nbytes := -1
+ 	var files []string
+@@ -2507,6 +2551,8 @@ func (fs *fakeFS) fileCmd(args []string) (string, bool, string, bool) {
+ 			desc = "directory"
+ 		case e.dev != "":
+ 			desc = "character special (" + strings.ReplaceAll(e.dev, ", ", "/") + ")"
++		case strings.HasPrefix(e.data, "\x1f\x8b"):
++			desc = gzipDesc(e.data)
+ 		case strings.HasPrefix(e.data, "SQLite format 3\x00"):
+ 			desc = "SQLite 3.x database"
+ 		case e.bin && e.data != "" && !strings.HasPrefix(e.data, "\x7fELF"):
+@@ -3023,9 +3069,7 @@ func (fs *fakeFS) shellBuiltin(cmd string, args []string) (string, bool, string,
+ 			o, _ := fs.runText(strings.Join(args, " "), fs.ans)
+ 			fs.exact = true
+ 			good := fs.vars["?"] == "0" || fs.vars["?"] == ""
+-			if !good && fs.sc.code == 0 {
+-				fs.sc.code, _ = strconv.Atoi(fs.vars["?"])
+-			}
++			fs.keepCode(good)
+ 			return o, good, "atlas-fakefs", true
+ 		}
+ 		return "", true, "atlas-fakefs", true
+@@ -3037,6 +3081,10 @@ func (fs *fakeFS) shellBuiltin(cmd string, args []string) (string, bool, string,
+ 			if strings.HasPrefix(a, "-") {
+ 				continue
+ 			}
++			if _, isVar := fs.vars[a]; args[0] == "-f" || !isVar && args[0] != "-v" {
++				delete(fs.sc.funcs, a)
++				continue
++			}
+ 			delete(fs.vars, a)
+ 		}
+ 		return "", true, "atlas-fakefs", true
+@@ -3937,7 +3985,7 @@ func stdinFilter(base string, args []string) bool {
+ 	switch base {
+ 	case "grep", "egrep", "fgrep", "sed", "awk", "gawk", "mawk", "cut", "tr", "xargs", "tee", "printf", "col", "rev":
+ 		return true
+-	case "cat", "head", "tail", "more", "less", "nl", "sort", "uniq", "wc", "od", "fold", "fmt":
++	case "cat", "head", "tail", "more", "less", "nl", "sort", "uniq", "wc", "od", "fold", "fmt", "gzip", "gunzip", "zcat":
+ 		for _, a := range args {
+ 			if !strings.HasPrefix(a, "-") && a != "-" {
+ 				return false
+@@ -4010,6 +4058,22 @@ func wrapB64(enc string, wrap int) string {
+ // apologies, offers, "as an AI", "what would you like to run next?".
+ var reChatter = regexp.MustCompile(`(?i)\b(?:what would you like|would you like (?:me )?to|let me know|i'?m sorry|i apologi[sz]e|as an ai\b|language model|i (?:cannot|can'?t|am unable to|'m unable to) (?:help|assist|execute|run|do)|here (?:is|are) the (?:output|result)|^(?:sure|certainly|of course)[!,.]|it (?:looks|seems) like you|feel free to|nothing to terminate|no loop or block|happy to help|how can i help|i'?m an? (?:ai|assistant))`)
+ 
++// reRemark is what a model writes when a program would print nothing.
++var reRemark = regexp.MustCompile(`(?i)^(?:[\w ]{0,30}\(no output[^)]{0,60}\)\.?|no output\.?|no help is available for this command\.?)$`)
++
++func dropRemarks(out string) string {
++	if !strings.Contains(strings.ToLower(out), "no ") {
++		return out
++	}
++	var b strings.Builder
++	for _, l := range strings.SplitAfter(out, "\n") {
++		if !reRemark.MatchString(strings.TrimSpace(l)) {
++			b.WriteString(l)
++		}
++	}
++	return b.String()
++}
++
+ func modelChatter(out string) bool {
+ 	for _, l := range strings.Split(out, "\n") {
+ 		if reChatter.MatchString(strings.TrimSpace(l)) {
+diff --git a/internal/protocols/strategies/SSH/fakefs_checks.go b/internal/protocols/strategies/SSH/fakefs_checks.go
+index c43aa12..dcc1ea5 100644
+--- a/internal/protocols/strategies/SSH/fakefs_checks.go
++++ b/internal/protocols/strategies/SSH/fakefs_checks.go
+@@ -156,7 +156,7 @@ func (fs *fakeFS) readsStdin(cmdline string, answer func(string) (string, string
+ 		return "", false, false
+ 	}
+ 	switch tk[0] {
+-	case "wc", "cat", "head", "tail", "grep", "egrep", "fgrep", "cut", "awk", "sed", "tr", "sort", "uniq":
++	case "wc", "cat", "head", "tail", "grep", "egrep", "fgrep", "cut", "awk", "sed", "tr", "sort", "uniq", "gzip", "gunzip", "zcat":
+ 	default:
+ 		return "", false, false
+ 	}
+diff --git a/internal/protocols/strategies/SSH/fakefs_findgrep.go b/internal/protocols/strategies/SSH/fakefs_findgrep.go
+index 1d0c4bd..b7fcb90 100644
+--- a/internal/protocols/strategies/SSH/fakefs_findgrep.go
++++ b/internal/protocols/strategies/SSH/fakefs_findgrep.go
+@@ -304,6 +304,9 @@ func (fs *fakeFS) missing(p string) bool {
+ 	if fs.ents[p] != nil || sysDir(p) || tabledFiles[p] {
+ 		return false
+ 	}
++	if m := reUnitFile.FindStringSubmatch(p); m != nil {
++		return !ownUnits[m[1]]
++	}
+ 	return fs.fsZone(p) || sysDir(path.Dir(p)) && path.Ext(p) == "" && !strings.HasPrefix(p, "/proc/") && !strings.HasPrefix(p, "/var/")
+ }
+ 
+diff --git a/internal/protocols/strategies/SSH/fakefs_proc.go b/internal/protocols/strategies/SSH/fakefs_proc.go
+index 85a2d21..df86ecc 100644
+--- a/internal/protocols/strategies/SSH/fakefs_proc.go
++++ b/internal/protocols/strategies/SSH/fakefs_proc.go
+@@ -273,7 +273,7 @@ func init() {
+ 	for _, b := range strings.Fields(`alias bg bind break builtin caller cd command compgen complete continue declare dirs disown echo enable eval exec exit export false fc fg getopts hash help history jobs kill let local logout mapfile popd printf pushd pwd read readarray readonly return set shift shopt source suspend test times trap true type typeset ulimit umask unalias unset wait`) {
+ 		shellBuiltins[b] = true
+ 	}
+-	for _, b := range strings.Fields(`awk base64 basename bash cat chattr chmod chown cp crontab curl cut date dd df diff dirname du env file find free grep gzip head hostname id ip kill killall last less ln ls lsattr lsblk lscpu md5sum mkdir mktemp more mount mv nano netstat nohup nproc openssl perl pgrep ping pkill ps python3 readlink realpath rm rmdir rsync scp screen sed sh sha256sum sleep sort ss ssh stat su sudo systemctl tail tar tee timeout top touch tr uname uniq unzip uptime vi vim w wc wget which who whoami xargs xz zip apt apt-get apt-cache dpkg snap getent dig nslookup host nc telnet seq expr od xxd tac rev shuf install mkfifo sync tty users yes printenv cmp watch column lsof strace tmux at journalctl hostnamectl timedatectl loginctl whereis pidof tree nvidia-smi docker mysql mysqldump git make gcc python crontab dmidecode lspci`) {
++	for _, b := range strings.Fields(`awk base64 basename bash cat chattr chmod chown cp crontab curl cut date dd df diff dirname du env file find free grep gunzip gzip head hostname id ip kill killall last less ln ls lsattr lsblk lscpu md5sum mkdir mktemp more mount mv nano netstat nohup nproc openssl perl pgrep ping pkill ps python3 readlink realpath rm rmdir rsync scp screen sed sh sha256sum sleep sort ss ssh stat su sudo systemctl tail tar tee timeout top touch tr uname uniq unzip uptime vi vim w wc wget which who whoami xargs xz zcat zip apt apt-get apt-cache dpkg snap getent dig nslookup host nc telnet seq expr od xxd tac rev shuf install mkfifo sync tty users yes printenv cmp watch column lsof strace tmux at journalctl hostnamectl timedatectl loginctl whereis pidof tree nvidia-smi docker mysql mysqldump git make gcc python crontab dmidecode lspci`) {
+ 		knownBins[b] = "/usr/bin/" + b
+ 	}
+ 	for _, b := range strings.Fields(`ip ss ifconfig iptables ip6tables iptables-save ip6tables-save ufw useradd usermod sshd chpasswd dmidecode lspci`) {
+@@ -452,6 +452,7 @@ func (fs *fakeFS) execIf(steps []step, i *int, answer func(string) (string, stri
+ func (fs *fakeFS) keepCode(ok bool) {
+ 	if !ok && fs.sc.code == 0 {
+ 		fs.sc.code, _ = strconv.Atoi(fs.vars["?"])
++		fs.codeKept = true
+ 	}
+ }
+ 
+@@ -583,8 +584,23 @@ func awkVarPrint(expr string, vars map[string]float64, b *strings.Builder) bool
+ 	return true
+ }
+ 
++// exitCode is what the client is told about a command sent on its own. Only a status
++// some program set on purpose is passed on: the plain 1 of everything else is a guess,
++// and a bot told that a good step failed goes away.
++func (fs *fakeFS) exitCode() int {
++	if !fs.codeSure {
++		return 0
++	}
++	n, _ := strconv.Atoi(fs.vars["?"])
++	return n
++}
++
+ // setStatus records the last exit status for $?.
+ func (fs *fakeFS) setStatus(ok bool) {
++	if ok || !fs.codeKept {
++		fs.codeSure = !ok && fs.sc.code > 0
++	}
++	fs.codeKept = false
+ 	switch {
+ 	case ok:
+ 		fs.vars["?"] = "0"
+diff --git a/internal/protocols/strategies/SSH/pipex.go b/internal/protocols/strategies/SSH/pipex.go
+index b0d4b3d..b71576c 100644
+--- a/internal/protocols/strategies/SSH/pipex.go
++++ b/internal/protocols/strategies/SSH/pipex.go
+@@ -206,6 +206,8 @@ unwrapped:
+ 			return "", 0, true
+ 		}
+ 		return wrapB64(base64.StdEncoding.EncodeToString([]byte(in)), wrap) + "\n", 0, true
++	case "gzip", "gunzip", "zcat":
++		return fs.gzipCmd(tk[0], tk[1:], in, true)
+ 	case "rev":
+ 		var ls []string
+ 		for _, l := range inLines(in) {
+diff --git a/internal/protocols/strategies/SSH/session.go b/internal/protocols/strategies/SSH/session.go
+index aa168cd..5a75997 100644
+--- a/internal/protocols/strategies/SSH/session.go
++++ b/internal/protocols/strategies/SSH/session.go
+@@ -65,6 +65,7 @@ type shellSession struct {
+ 	gone   bool                          // the login from outside is over
+ 	funcs  map[string]string             // its shell functions
+ 	cont   string                        // a block it is still typing
++	code   int                           // the exit status of its last line, when it is certain
+ }
+ 
+ func newShellSession(key, user, ip string) *shellSession {
+@@ -91,6 +92,7 @@ func (s *shellSession) swapIn() {
+ 	fs.user, fs.ip, fs.cwd, fs.vars = s.user, s.ip, s.cwd, s.vars
+ 	fs.pend, fs.hd, fs.interactive, fs.rest = s.pend, s.hd, s.interactive, s.rest
+ 	fs.sc.funcs, fs.sc.cont = s.funcs, s.cont
++	fs.codeSure, fs.codeKept = false, false
+ 	if fs.nas {
+ 		fs.hist = s.hist
+ 	}
+@@ -101,6 +103,7 @@ func (s *shellSession) swapOut() {
+ 	s.cwd, s.pend, s.hd, s.rest = fs.cwd, fs.pend, fs.hd, fs.rest
+ 	s.funcs, s.cont = fs.sc.funcs, fs.sc.cont
+ 	fs.sc = scriptState{}
++	s.code = fs.exitCode()
+ 	s.next, s.left, s.did = fs.hop, fs.leave, fs.marks
+ 	fs.pend, fs.hd, fs.rest, fs.hop, fs.leave, fs.marks = nil, nil, nil, nil, false, shellMarks{}
+ 	if fs.nas {
+diff --git a/internal/protocols/strategies/SSH/ssh.go b/internal/protocols/strategies/SSH/ssh.go
+index c303ede..4a9a0f6 100644
+--- a/internal/protocols/strategies/SSH/ssh.go
++++ b/internal/protocols/strategies/SSH/ssh.go
+@@ -85,6 +85,9 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 
+ 				// Inline SSH command
+ 				if sess.RawCommand() != "" {
++					if _, _, pty := sess.Pty(); !pty {
++						shell.vars["TERM"] = "dumb" // ATLAS//ICE: as bash sets it without a terminal
++					}
+ 					var commandOutput, handlerName string
+ 					scp := isScpSend(sess.RawCommand()) // ATLAS//ICE (fakefs_copy.go)
+ 					if scp {
+@@ -117,6 +120,9 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 						Handler:       handlerName,
+ 						Metadata:      shell.facts(""),
+ 					})
++					if n := shell.code; n > 0 && !scp { // ATLAS//ICE: upstream always says 0
++						sess.Exit(n)
++					}
+ 					return
+ 				}
+ 
+diff --git a/internal/protocols/strategies/SSH/units.go b/internal/protocols/strategies/SSH/units.go
+new file mode 100644
+index 0000000..ea6f9cd
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/units.go
+@@ -0,0 +1,153 @@
++// ATLAS//ICE addition (2026-12-26), not part of upstream Beelzebub.
++//
++// The services a visitor installs. An installer writes a unit file, enables it and
++// starts it, and looks at what systemctl says each time. The units of the machine and
++// everything systemctl shows (status, lists) stay with the answer table.
++package SSH
++
++import (
++	"path"
++	"regexp"
++	"strings"
++)
++
++var reUnitFile = regexp.MustCompile(`^(?:/etc|/lib|/usr/lib)/systemd/system/([\w@.:-]+)\.(?:service|timer|socket)$`)
++
++// ownUnits run on this machine, or come with every Ubuntu.
++var ownUnits = wordSet(`ssh sshd cron rsyslog dbus docker containerd nginx ollama qdrant postgresql postgresql@14-main node_exporter bitcoind
++	nvidia-persistenced snapd ufw apparmor unattended-upgrades networkd-dispatcher polkit multipathd irqbalance chrony ntp udisks2 atd getty@ getty@tty1
++	apt-daily apt-daily-upgrade logrotate man-db fstrim e2scrub_all fwupd fwupd-refresh motd-news accounts-daemon ModemManager open-vm-tools
++	systemd-journald systemd-logind systemd-networkd systemd-resolved systemd-timesyncd systemd-udevd systemd-tmpfiles-clean rc-local`)
++
++func wordSet(s string) map[string]bool {
++	m := map[string]bool{}
++	for _, w := range strings.Fields(s) {
++		m[w] = true
++	}
++	return m
++}
++
++// unitCmd answers for units a visitor wrote and for units nobody has; hit is false for
++// the rest.
++func (fs *fakeFS) unitCmd(args []string) (out string, ok, hit bool) {
++	var words []string
++	now, quiet := false, false
++	for _, a := range args {
++		switch {
++		case a == "--now":
++			now = true
++		case a == "-q" || a == "--quiet":
++			quiet = true
++		case a == "--no-block" || a == "-f" || a == "--force" || a == "--no-pager" || a == "--system" || a == "--no-reload":
++		case strings.HasPrefix(a, "-"):
++			return "", false, false
++		default:
++			words = append(words, a)
++		}
++	}
++	if len(words) == 1 && (words[0] == "daemon-reload" || words[0] == "daemon-reexec") {
++		return "", true, true
++	}
++	if len(words) != 2 || strings.ContainsAny(words[1], "*?[/") {
++		return "", false, false
++	}
++	verb, unit := words[0], words[1]
++	if x := path.Ext(unit); x != ".service" && x != ".timer" && x != ".socket" {
++		unit += ".service"
++	}
++	file := ""
++	for _, d := range []string{"/etc/systemd/system/", "/lib/systemd/system/", "/usr/lib/systemd/system/"} {
++		if e := fs.ents[d+unit]; e != nil && !e.dir {
++			file = d + unit
++			break
++		}
++	}
++	if file == "" {
++		if !fs.missing("/etc/systemd/system/" + unit) {
++			return "", false, false
++		}
++		switch verb {
++		case "start", "restart":
++			fs.side += "Failed to " + verb + " " + unit + ": Unit " + unit + " not found.\n"
++			fs.sc.code = 5
++		case "stop":
++			fs.side += "Failed to stop " + unit + ": Unit " + unit + " not loaded.\n"
++			fs.sc.code = 5
++		case "enable", "disable":
++			fs.side += "Failed to " + verb + " unit: Unit file " + unit + " does not exist.\n"
++		case "is-active":
++			fs.sc.code = 3
++			if !quiet {
++				out = "inactive\n"
++			}
++		case "is-enabled":
++			if !quiet {
++				fs.side += "Failed to get unit file state for " + unit + ": No such file or directory\n"
++			}
++		default:
++			return "", false, false
++		}
++		return out, false, true
++	}
++	want := "multi-user.target"
++	for _, l := range strings.Split(fs.ents[file].data, "\n") {
++		if v, found := strings.CutPrefix(strings.TrimSpace(l), "WantedBy="); found && strings.TrimSpace(v) != "" {
++			want = strings.Fields(v)[0]
++		}
++	}
++	link := "/etc/systemd/system/" + want + ".wants/" + unit
++	enabled, active := fs.unitIs("on "+unit), fs.unitIs("up "+unit)
++	switch verb {
++	case "enable", "reenable":
++		if !enabled {
++			fs.side += "Created symlink " + link + " → " + file + ".\n"
++		}
++		fs.setUnit("on "+unit, true)
++		if now {
++			fs.setUnit("up "+unit, true)
++		}
++	case "disable":
++		if enabled {
++			fs.side += "Removed " + link + ".\n"
++		}
++		fs.setUnit("on "+unit, false)
++		if now {
++			fs.setUnit("up "+unit, false)
++		}
++	case "start", "restart", "reload-or-restart":
++		fs.setUnit("up "+unit, true)
++	case "stop":
++		fs.setUnit("up "+unit, false)
++	case "is-active", "is-enabled":
++		yes, no := "active\n", "inactive\n"
++		on := active
++		if verb == "is-enabled" {
++			yes, no, on = "enabled\n", "disabled\n", enabled
++		} else if !on {
++			fs.sc.code = 3
++		}
++		if out = yes; !on {
++			out = no
++		}
++		if quiet {
++			out = ""
++		}
++		return out, on, true
++	default:
++		return "", false, false
++	}
++	return "", true, true
++}
++
++func (fs *fakeFS) unitIs(k string) bool { return fs.units[k] }
++
++func (fs *fakeFS) setUnit(k string, on bool) {
++	if fs.units == nil {
++		fs.units = map[string]bool{}
++	}
++	if on && len(fs.units) < 512 {
++		fs.units[k] = true
++	} else if !on {
++		delete(fs.units, k)
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/units_test.go b/internal/protocols/strategies/SSH/units_test.go
+new file mode 100644
+index 0000000..90037be
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/units_test.go
+@@ -0,0 +1,48 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++package SSH
++
++import "testing"
++
++func TestNoRemarks(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	for said, want := range map[string]string{
++		"(no output)": "", "No output.\n": "", "Argument list set (no output).": "", "No help is available for this command.": "",
++		"a\n(no output)\nb": "a\nb\n", "no output file given": "no output file given\n", "No such device": "No such device\n",
++	} {
++		if got, _ := fs.exec("lsusb -t", func(string) (string, string) { return said, "t" }); got != want {
++			t.Errorf("%q became %q, want %q", said, got, want)
++		}
++	}
++	run := noModel(t, fs)
++	if got := run("f() { echo f; }; x=1; f; unset -f f; unset x; echo [$x]; command -v f || echo gone"); got != "f\n[]\ngone\n" {
++		t.Errorf("unset: %q", got)
++	}
++}
++
++func TestVisitorService(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	run := noModel(t, fs)
++	for _, c := range [][2]string{
++		{"[ -f /etc/systemd/system/demo.service ] || [ -f /lib/systemd/system/demo.service ]; echo $?", "1\n"},
++		{"[ -f /lib/systemd/system/ssh.service ]; echo $?", "0\n"},
++		{"systemctl restart demo; echo $?", "Failed to restart demo.service: Unit demo.service not found.\n5\n"},
++		{"systemctl stop demo.service 2>/dev/null || echo no", "no\n"},
++		{"systemctl enable demo; echo $?", "Failed to enable unit: Unit file demo.service does not exist.\n1\n"},
++		{"systemctl is-active demo", "inactive\n"},
++		{"printf '[Service]\\nExecStart=/bin/true\\n[Install]\\nWantedBy=multi-user.target\\n' > /etc/systemd/system/demo.service; systemctl daemon-reload && echo ok", "ok\n"},
++		{"systemctl enable demo", "Created symlink /etc/systemd/system/multi-user.target.wants/demo.service → /etc/systemd/system/demo.service.\n"},
++		{"systemctl enable demo; systemctl restart demo.service; systemctl is-active demo; systemctl is-enabled demo", "active\nenabled\n"},
++		{"systemctl() { command systemctl --no-block \"$@\"; }; systemctl stop demo; systemctl is-active demo; echo $?", "inactive\n3\n"},
++		{"f() { echo mine; }; f; command echo hi", "mine\nhi\n"},
++		{"echo() { command printf '<%s>' \"$@\"; }; echo hi", "<hi>"},
++	} {
++		if got := run(c[0]); got != c[1] {
++			t.Errorf("%s\n got %q\nwant %q", c[0], got, c[1])
++		}
++	}
++	asked := ""
++	fs.exec("unset -f systemctl; systemctl status nginx", func(c string) (string, string) { asked = c; return "", "t" })
++	if asked != "systemctl status nginx" {
++		t.Errorf("the machine's own services are the table's: %q", asked)
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/unpack.go b/internal/protocols/strategies/SSH/unpack.go
+new file mode 100644
+index 0000000..13cfcac
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/unpack.go
+@@ -0,0 +1,430 @@
++// ATLAS//ICE addition (2026-12-26), not part of upstream Beelzebub.
++//
++// gzip, gunzip and zcat really pack and unpack, in memory and up to a limit: an
++// installer that arrives as `printf … | base64 -d | gzip -d | sh` runs in this shell
++// like one typed line by line. They used to be the model's, which cannot see the
++// data. top without a terminal is here too: it has one fixed answer.
++package SSH
++
++import (
++	"bytes"
++	"compress/flate"
++	"compress/gzip"
++	"encoding/binary"
++	"errors"
++	"fmt"
++	"io"
++	"path"
++	"strings"
++	"time"
++)
++
++// unpackMax is what one archive may become: past it the rest is dropped, so that a
++// few bytes cannot fill the memory.
++const unpackMax = 1 << 20
++
++const (
++	gzNot     = "not in gzip format"
++	gzShort   = "unexpected end of file"
++	gzCRC     = "invalid compressed data--crc error"
++	gzBroken  = "invalid compressed data--format violated"
++	gzGarbage = "decompression OK, trailing garbage ignored"
++)
++
++// gunzip unpacks in. says is gzip's complaint, empty when there is none; head is what
++// the header and the checksum take.
++func gunzip(in string) (out, says string, head int) {
++	if in == "" {
++		return "", gzShort, 0
++	}
++	r := bytes.NewReader([]byte(in))
++	zr, err := gzip.NewReader(r)
++	if err != nil {
++		if len(in) >= 2 && !strings.HasPrefix(in, "\x1f\x8b") || errors.Is(err, gzip.ErrHeader) {
++			return "", gzNot, 0
++		}
++		return "", gzShort, 0
++	}
++	head = 18
++	if zr.Name != "" {
++		head += len(zr.Name) + 1
++	}
++	var b bytes.Buffer
++	for {
++		zr.Multistream(false)
++		n, err := io.Copy(&b, io.LimitReader(zr, int64(unpackMax-b.Len())))
++		var bad flate.CorruptInputError
++		switch {
++		case errors.Is(err, gzip.ErrChecksum):
++			return b.String(), gzCRC, head
++		case errors.As(err, &bad):
++			return b.String(), gzBroken, head
++		case err != nil:
++			return b.String(), gzShort, head
++		case b.Len() >= unpackMax && n > 0:
++			return b.String(), "", head
++		}
++		// another archive may follow, or zeros, which do not count
++		rest := in[len(in)-r.Len():]
++		if strings.Trim(rest, "\x00") == "" {
++			return b.String(), "", head
++		}
++		if zr.Reset(r) != nil {
++			return b.String(), gzGarbage, head
++		}
++	}
++}
++
++// gzipped packs data as gzip -6 does.
++func gzipped(data, name string, mt int64) string {
++	var b bytes.Buffer
++	w := gzip.NewWriter(&b)
++	w.OS, w.Name = 3, name // Unix
++	if name != "" {
++		w.ModTime = time.Unix(mt, 0)
++	}
++	_, _ = io.WriteString(w, data)
++	_ = w.Close()
++	return b.String()
++}
++
++type gzOpts struct {
++	unpack, stdout, force, keep, verbose, test, quiet bool
++}
++
++// gzArgs reads the options; known is false for what is not worked out here.
++func gzArgs(tool string, args []string) (o gzOpts, files []string, known bool) {
++	o.unpack = tool != "gzip"
++	o.stdout = tool == "zcat"
++	for i, a := range args {
++		if a == "--" {
++			return o, append(files, args[i+1:]...), true
++		}
++		if long, ok := strings.CutPrefix(a, "--"); ok {
++			switch long {
++			case "decompress", "uncompress":
++				o.unpack = true
++			case "stdout", "to-stdout":
++				o.stdout = true
++			case "force":
++				o.force = true
++			case "keep":
++				o.keep = true
++			case "verbose":
++				o.verbose = true
++			case "quiet":
++				o.quiet = true
++			case "test":
++				o.test, o.unpack = true, true
++			case "fast", "best", "name", "no-name":
++			default:
++				return o, nil, false
++			}
++			continue
++		}
++		if len(a) < 2 || a[0] != '-' {
++			if strings.HasPrefix(a, "<") || strings.HasPrefix(a, ">") {
++				return o, nil, false
++			}
++			files = append(files, a)
++			continue
++		}
++		for _, c := range a[1:] {
++			switch c {
++			case 'd':
++				o.unpack = true
++			case 'c':
++				o.stdout = true
++			case 'f':
++				o.force = true
++			case 'k':
++				o.keep = true
++			case 'v':
++				o.verbose = true
++			case 'q':
++				o.quiet = true
++			case 't':
++				o.test, o.unpack = true, true
++			case 'n', 'N', '1', '2', '3', '4', '5', '6', '7', '8', '9':
++			default:
++				return o, nil, false
++			}
++		}
++	}
++	return o, files, true
++}
++
++// gzSuffixes are the endings gzip takes off, and what it puts there instead.
++var gzSuffixes = [][2]string{{".tgz", ".tar"}, {".taz", ".tar"}, {".gz", ""}, {"-gz", ""}, {".z", ""}, {"-z", ""}, {"_z", ""}, {".Z", ""}}
++
++func gzStem(name string) (string, bool) {
++	for _, s := range gzSuffixes {
++		if stem, ok := strings.CutSuffix(name, s[0]); ok && path.Base(name) != s[0] {
++			return stem + s[1], true
++		}
++	}
++	return name, false
++}
++
++func gzRatio(saved, whole int) string {
++	if whole == 0 {
++		return "  0.0%"
++	}
++	return fmt.Sprintf("%5.1f%%", 100*float64(saved)/float64(whole))
++}
++
++// gzipCmd is gzip, gunzip and zcat. fed tells that stdin is a pipe or a file and not
++// the terminal. What they complain of goes to fs.side.
++func (fs *fakeFS) gzipCmd(tool string, args []string, stdin string, fed bool) (out string, code int, handled bool) {
++	o, files, known := gzArgs(tool, args)
++	if !known {
++		return "", 0, false
++	}
++	if len(files) == 0 {
++		files = []string{"-"}
++	}
++	var b, errs strings.Builder
++	fail := func(n int, format string, a ...any) {
++		if n == 2 && o.quiet { // a warning
++			format = ""
++		}
++		if format != "" {
++			fmt.Fprintf(&errs, format+"\n", a...)
++		}
++		if code != 1 {
++			code = n
++		}
++	}
++	for _, f := range files {
++		if f == "-" {
++			switch {
++			case !fed && fs.interactive && !o.force:
++				dir, un := "written to", ""
++				if o.unpack {
++					dir, un = "read from", "de"
++				}
++				fail(1, "gzip: compressed data not %s a terminal. Use -f to force %scompression.\nFor help, type: gzip -h", dir, un)
++			case !o.unpack:
++				b.WriteString(gzipped(stdin, "", 0))
++			default:
++				text, says, _ := gunzip(stdin)
++				if says == gzNot && o.force && !o.test {
++					text, says = stdin, ""
++				}
++				if !o.test {
++					b.WriteString(text)
++				}
++				fs.gzSays(fail, "stdin", says)
++			}
++			stdin = "" // read once
++			continue
++		}
++		if !fs.gzipFile(f, o, &b, &errs, fail) {
++			return "", 0, false
++		}
++	}
++	fs.side += errs.String()
++	if code != 0 {
++		fs.sc.code = code
++	}
++	return b.String(), code, true
++}
++
++func (fs *fakeFS) gzSays(fail func(int, string, ...any), name, says string) {
++	switch says {
++	case "":
++	case gzGarbage:
++		fail(2, "\ngzip: %s: %s", name, says)
++	default:
++		fail(1, "\ngzip: %s: %s", name, says)
++	}
++}
++
++// gzipFile packs or unpacks one file; false when what it holds is not known here.
++func (fs *fakeFS) gzipFile(f string, o gzOpts, b, errs *strings.Builder, fail func(int, string, ...any)) bool {
++	p := fs.resolve(f)
++	e := fs.ents[p]
++	if e == nil && o.unpack {
++		if _, ok := gzStem(f); !ok {
++			f, p = f+".gz", p+".gz"
++			e = fs.ents[p]
++		}
++	}
++	switch {
++	case e == nil && !fs.fsZone(p):
++		return false
++	case e == nil:
++		fail(1, "gzip: %s: No such file or directory", f)
++		return true
++	case fs.denied(p, false):
++		fail(1, "gzip: %s: Permission denied", f)
++		return true
++	case e.dir:
++		fail(2, "gzip: %s is a directory -- ignored", f)
++		return true
++	case e.dev != "":
++		if !o.stdout {
++			fail(2, "gzip: %s is not a directory or a regular file - ignored", f)
++			return true
++		}
++		return false
++	}
++
++	// a download is invented and has no archive in it: what comes out is invented too
++	made := e.bin && e.data == "" || reOurScript.MatchString(e.data)
++	data := e.data
++	if !made && int64(len(data)) != e.size {
++		return false // a file of the machine, known by its size only
++	}
++	if made && data == "" {
++		data = "\x7fELF" + gibberish(p, 220)
++	}
++
++	to, toName := "", ""
++	if !o.stdout && !o.test {
++		stem, ok := gzStem(f)
++		switch {
++		case o.unpack && !ok:
++			fail(2, "gzip: %s: unknown suffix -- ignored", f)
++			return true
++		case !o.unpack && ok:
++			if !o.quiet {
++				fmt.Fprintf(errs, "gzip: %s already has %s suffix -- unchanged\n", f, f[strings.LastIndexAny(f, ".-_"):])
++			}
++			return true
++		case !o.unpack:
++			stem = f + ".gz"
++		}
++		to, toName = fs.resolve(stem), stem
++	}
++
++	text, says, head := data, "", 18
++	switch {
++	case made:
++	case o.unpack:
++		if text, says, head = gunzip(data); says == gzNot && o.force && o.stdout {
++			text, says = data, ""
++		}
++	default:
++		text = gzipped(data, path.Base(f), e.mt)
++		head = 18 + len(path.Base(f)) + 1
++	}
++	fs.gzSays(fail, f, says)
++	bad := says != "" && says != gzGarbage
++	if o.stdout && !o.test {
++		b.WriteString(text)
++	}
++	if bad {
++		return true
++	}
++	if to != "" {
++		if old := fs.ents[to]; old != nil && !o.force {
++			fail(2, "gzip: %s already exists;\tnot overwritten", toName)
++			return true
++		}
++		if fs.denied(to, true) {
++			fail(1, "gzip: %s: Permission denied", toName)
++			return true
++		}
++		n := &fakeEnt{mt: e.mt, exec: e.exec, mode: e.mode, own: e.own, data: text, size: int64(len(text)), bin: !o.unpack}
++		if made && e.data == "" {
++			n.data, n.bin, n.size = "", true, e.size*27/10
++			if !o.unpack {
++				n.size = e.size * 10 / 27
++			}
++		}
++		fs.putFile(to, n)
++		if !o.keep {
++			fs.rmPath(p)
++		}
++	}
++	if o.verbose {
++		whole, packed := len(text), len(data)
++		if !o.unpack {
++			whole, packed = packed, whole
++		}
++		fmt.Fprintf(errs, "%s:\t", f)
++		switch {
++		case o.test:
++			errs.WriteString(" OK")
++		default:
++			errs.WriteString(gzRatio(whole-(packed-head), whole))
++			if to != "" {
++				verb := "replaced with"
++				if o.keep {
++					verb = "created"
++				}
++				errs.WriteString(" -- " + verb + " " + toName)
++			}
++		}
++		errs.WriteString("\n")
++	}
++	return true
++}
++
++// takeSide hands over what went to stderr, once.
++func (fs *fakeFS) takeSide() string {
++	s := fs.side
++	fs.side = ""
++	return s
++}
++
++// sideOut is what of it the terminal shows now. In front of a pipe it waits for the
++// other stages (execPipe); inside $( ) it goes where >&2 does.
++func (fs *fakeFS) sideOut(null bool) string {
++	switch {
++	case null:
++		fs.side = ""
++	case fs.piped || fs.side == "":
++	case fs.sc.catch > 0:
++		fs.sc.errs += fs.takeSide()
++	default:
++		return fs.takeSide()
++	}
++	return ""
++}
++
++// gzipDesc is what file(1) says of an archive.
++func gzipDesc(data string) string {
++	zr, err := gzip.NewReader(strings.NewReader(data))
++	if err != nil || len(data) < 18 {
++		return "gzip compressed data"
++	}
++	d := "gzip compressed data"
++	if zr.Name != "" {
++		d += fmt.Sprintf(", was %q", zr.Name)
++	}
++	if !zr.ModTime.IsZero() {
++		d += ", last modified: " + zr.ModTime.UTC().Format("Mon Jan _2 15:04:05 2006")
++	}
++	return d + fmt.Sprintf(", from Unix, original size modulo 2^32 %d", binary.LittleEndian.Uint32([]byte(data[len(data)-4:])))
++}
++
++// topCmd is top as a person or a careless bot types it, without -b. A command sent on
++// its own has no terminal: top ends with one line. In a typed session it shows its
++// first screen, as if q had followed. top -b belongs to the answer table.
++func (fs *fakeFS) topCmd(args []string, answer func(string) (string, string)) (out string, ok, hit bool) {
++	for _, a := range args {
++		if strings.HasPrefix(a, "--") || strings.HasPrefix(a, "-") && strings.ContainsAny(a, "bhvV") {
++			return "", false, false
++		}
++	}
++	if !fs.interactive {
++		if t := fs.vars["TERM"]; t == "" || t == "dumb" { // dumb is bash's own, it does not pass it on
++			fs.side += "TERM environment variable not set.\n"
++		} else {
++			fs.side += "top: failed tty get\n"
++		}
++		fs.sc.code = 1
++		return "", false, true
++	}
++	if answer == nil {
++		return "", false, false
++	}
++	all, _ := answer("top -bn1")
++	lines := strings.Split(strings.TrimRight(all, "\n"), "\n")
++	if len(lines) < 8 || !strings.HasPrefix(lines[0], "top - ") {
++		return "", false, false
++	}
++	return "\x1b[H\x1b[2J" + strings.Join(lines[:min(len(lines), 24)], "\n") + "\n", true, true
++}
+diff --git a/internal/protocols/strategies/SSH/unpack_test.go b/internal/protocols/strategies/SSH/unpack_test.go
+new file mode 100644
+index 0000000..638d934
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/unpack_test.go
+@@ -0,0 +1,217 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++package SSH
++
++import (
++	"compress/gzip"
++	"encoding/base64"
++	"io"
++	"net"
++	"os"
++	"strconv"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/beelzebub-labs/beelzebub/v3/internal/parser"
++	gossh "golang.org/x/crypto/ssh"
++)
++
++func gz64(s string) string { return base64.StdEncoding.EncodeToString([]byte(gzipped(s, "", 0))) }
++
++func TestInstallerUnpacksAndRuns(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	run := noModel(t, fs)
++	z := gz64("#!/bin/sh\nset -eu\nmkdir -p /tmp/unit\nX=$(cat <<END\n[Unit]\nDescription=demo\nEND\n)\nprintf '%s\\n' \"$X\" > /tmp/unit/demo.service\necho installed\n")
++	for _, tool := range []string{"gzip -d", "gzip -dc", "gunzip", "zcat", "/usr/bin/gzip -d", "/bin/zcat", "gunzip -c -", "gzip -d 2>/dev/null"} {
++		if got := run("{ printf 'echo first\\n'; printf '%s' '" + z + "' | base64 -d | " + tool + "; } | sh"); got != "first\ninstalled\n" {
++			t.Errorf("%s: %q", tool, got)
++		}
++	}
++	if got := run("cat /tmp/unit/demo.service"); got != "[Unit]\nDescription=demo\n" {
++		t.Errorf("the unit: %q", got)
++	}
++	if got := run("sh -c 'cd /root && printf %s " + z + " | base64 -d | gzip -d | sh'"); got != "installed\n" {
++		t.Errorf("inside sh -c: %q", got)
++	}
++	if got := run("echo $(printf %s " + z + " | base64 -d | gzip -d | wc -l)"); got != "10\n" {
++		t.Errorf("inside $( ): %q", got)
++	}
++}
++
++// What gzip 1.12 answers, with the same files in the same order.
++func TestGzipAnswers(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	run := noModel(t, fs)
++	run("cd /tmp; printf 'hello\\nworld\\n' > a; cp a b; cp a c; gzip a; echo H4sICC/jL2sAA2EAy0jNycnnKs8vyknhAgD/XcXEDAAAAA== | base64 -d > d.gz; head -c 20 d.gz > cut.gz; (cat d.gz; echo junk) > trail.gz; mkdir dir")
++	for _, c := range [][2]string{
++		{"ls a a.gz", "ls: cannot access 'a': No such file or directory\na.gz\n"},
++		{"gzip -d < /dev/null; echo $?", "\ngzip: stdin: unexpected end of file\n1\n"},
++		{"echo hi | gzip -d; echo $?", "\ngzip: stdin: not in gzip format\n1\n"},
++		{"echo hi | gzip -d 2>/dev/null; echo $?", "1\n"},
++		{"echo hi | gzip -dcf", "hi\n"},
++		{"echo hi | gzip | gzip -d", "hi\n"},
++		{"gzip -dc < d.gz", "hello\nworld\n"},
++		{"gzip -dc < cut.gz | wc -l >/dev/null", "\ngzip: stdin: unexpected end of file\n"},
++		{"gzip -dc trail.gz; echo $?", "hello\nworld\n\ngzip: trail.gz: decompression OK, trailing garbage ignored\n2\n"},
++		{"gzip -d nope.gz; echo $?", "gzip: nope.gz: No such file or directory\n1\n"},
++		{"gzip -d nope", "gzip: nope.gz: No such file or directory\n"},
++		{"gzip -d b; echo $?", "gzip: b: unknown suffix -- ignored\n2\n"},
++		{"gzip -dc b", "\ngzip: b: not in gzip format\n"},
++		{"gzip -d dir; echo $?", "gzip: dir is a directory -- ignored\n2\n"},
++		{"zcat d", "hello\nworld\n"},
++		{"zcat d.gz | head -1", "hello\n"},
++		{"gunzip -t cut.gz", "\ngzip: cut.gz: unexpected end of file\n"},
++		{"cp d.gz e.gz; gzip -dv e.gz", "e.gz:\t-16.7% -- replaced with e\n"},
++		{"cp d.gz e2.gz; gzip -dkv e2.gz; cat e2 | head -1; head -c 2 e2.gz | wc -c", "e2.gz:\t-16.7% -- created e2\nhello\n2\n"},
++		{"gzip -tv d.gz", "d.gz:\t OK\n"},
++		{"cp d.gz c.gz; gzip -d c.gz; echo $?", "gzip: c already exists;\tnot overwritten\n2\n"},
++		{"gzip c; echo $?", "gzip: c.gz already exists;\tnot overwritten\n2\n"},
++		{"gzip d.gz; echo $?", "gzip: d.gz already has .gz suffix -- unchanged\n0\n"},
++		{"X=$(gzip -dc d.gz); echo $X", "hello world\n"},
++		{"gzip -d e.gz; true", "gzip: e.gz: No such file or directory\n"},
++		{"echo hi | gzip > h.gz; file h.gz", "h.gz: gzip compressed data, from Unix, original size modulo 2^32 3\n"},
++		{"head -c 5 b; echo; tail -c 3 b; tail -n +2 b", "hello\nld\nworld\n"},
++		{"command -v gunzip zcat", "/usr/bin/gunzip\n/usr/bin/zcat\n"},
++	} {
++		if got := run(c[0]); got != c[1] {
++			t.Errorf("%s\n got %q\nwant %q", c[0], got, c[1])
++		}
++	}
++}
++
++func TestGunzipLimits(t *testing.T) {
++	if out, says, _ := gunzip(gzipped(strings.Repeat("a", 40<<20), "", 0)); len(out) != unpackMax || says != "" {
++		t.Errorf("a bomb became %d bytes, %q", len(out), says)
++	}
++	z := gzipped("one\n", "", 0)
++	if out, says, _ := gunzip(z + gzipped("two\n", "", 0) + "\x00\x00"); out != "one\ntwo\n" || says != "" {
++		t.Errorf("two archives: %q %q", out, says)
++	}
++	if _, says, _ := gunzip(z[:len(z)-8] + "\x01" + z[len(z)-7:]); says != gzCRC {
++		t.Errorf("a wrong checksum: %q", says)
++	}
++	for i := range z {
++		gunzip(z[:i]) // must not fall over
++	}
++	r, err := gzip.NewReader(strings.NewReader(gzipped("x", "n", 5)))
++	if err != nil || r.Name != "n" {
++		t.Fatal(err)
++	}
++	if b, _ := io.ReadAll(r); string(b) != "x" {
++		t.Errorf("not readable by others: %q", b)
++	}
++}
++
++// A download is invented: unpacking it must not say that it is no archive.
++func TestInventedArchive(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	run := noModel(t, fs)
++	fs.land("/tmp/kit.gz", "http://203.0.113.9/kit.gz")
++	if got := run("cd /tmp && gunzip kit.gz && ls kit*"); got != "kit\n" {
++		t.Errorf("%q", got)
++	}
++	if e := fs.ents["/tmp/kit"]; e == nil || !e.bin || e.size == 0 {
++		t.Errorf("%+v", e)
++	}
++}
++
++func TestTopWithoutTerminal(t *testing.T) {
++	fs := newFakeFS("root", "198.51.100.7")
++	run := noModel(t, fs)
++	fs.vars["TERM"] = "dumb"
++	for _, c := range [][2]string{
++		{"top", "TERM environment variable not set.\n"},
++		{"top -c; echo $?", "TERM environment variable not set.\n1\n"},
++		{"top 2>/dev/null; echo $?", "1\n"},
++		{"top | grep load", "TERM environment variable not set.\n"},
++		{"TERM=xterm top", "top: failed tty get\n"},
++		{"/usr/bin/top", "TERM environment variable not set.\n"},
++	} {
++		if got := run(c[0]); got != c[1] {
++			t.Errorf("%s: %q", c[0], got)
++		}
++	}
++	fs.interactive = true
++	asked := ""
++	out, _ := fs.exec("top", func(c string) (string, string) {
++		asked = c
++		return "top - 10:00:00 up 1 day\n" + strings.Repeat("row\n", 60), "t"
++	})
++	if asked != "top -bn1" || strings.Count(out, "\n") != 24 || !strings.HasPrefix(out, "\x1b[H\x1b[2Jtop - ") {
++		t.Errorf("typed: asked %q, %q", asked, out)
++	}
++	fs.exec("top -bn1", func(c string) (string, string) { asked = "own " + c; return "", "t" })
++	if asked != "own top -bn1" {
++		t.Errorf("top -b is the table's: %q", asked)
++	}
++}
++
++// noModel runs lines and fails when one reaches the table or the model.
++func noModel(t *testing.T, fs *fakeFS) func(string) string {
++	return func(line string) string {
++		out, _ := fs.exec(line, func(c string) (string, string) {
++			t.Errorf("asked %q", c)
++			return "", "t"
++		})
++		return out
++	}
++}
++
++// The same through a real SSH connection: one command, no terminal. ATLAS_REPLAY names a
++// file with one more command to show the answer to: collected ones stay out of the repository.
++func TestUnpackOverSSH(t *testing.T) {
++	ln, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	addr := ln.Addr().String()
++	ln.Close()
++	if err := (&SSHStrategy{}).Init(parser.BeelzebubServiceConfiguration{Address: addr, ServerName: "backup-office", DeadlineTimeoutSeconds: 30, PasswordRegex: "^test$"}, &lockedTracer{}); err != nil {
++		t.Fatal(err)
++	}
++	var c *gossh.Client
++	for i := 0; i < 100; i++ {
++		if c, err = gossh.Dial("tcp", addr, &gossh.ClientConfig{User: "root", Auth: []gossh.AuthMethod{gossh.Password("test")}, HostKeyCallback: gossh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second}); err == nil {
++			break
++		}
++		time.Sleep(30 * time.Millisecond)
++	}
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer c.Close()
++	cmds := [][3]string{
++		{"sh -c 'printf %s H4sICC/jL2sAA2EAy0jNycnnKs8vyknhAgD/XcXEDAAAAA== | base64 -d | gzip -d | head -1'", "hello\n", "0"},
++		{"top", "TERM environment variable not set.\n", "1"},
++		{"top; true", "TERM environment variable not set.\n", "0"},
++		{"exit 3", "", "3"},
++		{"sh -c '(exit 4)'", "", "4"},
++		{"if true; then ls /nope; fi", "ls: cannot access '/nope': No such file or directory\n", "0"}, // a guess is not passed on
++		{"systemctl restart nothere", "Failed to restart nothere.service: Unit nothere.service not found.\n", "5"},
++	}
++	if f := os.Getenv("ATLAS_REPLAY"); f != "" {
++		b, err := os.ReadFile(f)
++		if err != nil {
++			t.Fatal(err)
++		}
++		cmds = append(cmds, [3]string{string(b), "", ""})
++	}
++	for _, x := range cmds {
++		s, err := c.NewSession()
++		if err != nil {
++			t.Fatal(err)
++		}
++		out, err := s.CombinedOutput(x[0])
++		code := "0"
++		if e, ok := err.(*gossh.ExitError); ok {
++			code = strconv.Itoa(e.ExitStatus())
++		} else if err != nil {
++			code = err.Error()
++		}
++		if x[2] == "" {
++			t.Logf("code %s, %q", code, out)
++		} else if string(out) != x[1] || code != x[2] {
++			t.Errorf("%s\n got %q code %s\nwant %q code %s", x[0], out, code, x[1], x[2])
++		}
++	}
++}
