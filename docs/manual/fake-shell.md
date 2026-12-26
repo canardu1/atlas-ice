@@ -35,6 +35,8 @@ Takeovers work like the real thing. `passwd` (interactive, piped `echo -e "old\n
 
 Each attacker's filesystem is bounded (256 KiB a file, 4 MiB and 4096 entries in all, patch 0005). What it **writes** there — a payload typed with `echo -ne`, `printf`, `cat >`, `dd of=` or `base64 -d` — is kept as a **sample** (patch 0008): one file per attacker and path in `/var/lib/atlas-ice/shell/samples/`, mode 0600, never executable, 64 MB in all, with `index.jsonl` recording path, SHA-256 and size. The dossier lists them under "Payloads it wrote, kept as samples". Downloads are not samples: their bytes are invented, nothing is ever fetched.
 
+An **installer packed in the command itself** (`printf … | base64 -d | gzip -d | sh`) is really unpacked, in memory and up to 1 MB, and the script inside runs in the fake shell like any other (patch 0026). The service it installs can then be enabled, started and checked with `systemctl`. Nothing runs on your server.
+
 Some thieves look for **Telegram accounts and text messages**. The fake disk has both: a Telegram Desktop profile in `/home/accounting/.local/share/TelegramDesktop/tdata`, with the names, sizes and checksums the real program writes, and an SMS gateway (`/dev/ttyGSM0`, `smsd`, `/var/spool/sms`) that texts the nightly backup report and holds a few expired codes. All of it is invented: what looks encrypted is noise made fresh on each server, so nothing ever opens it, the services do not exist and the numbers come from the ranges reserved for fiction. `tar`, `base64`, `cat` and `scp -O` copy the files byte for byte. (Newer `scp` clients use SFTP by default, which the fake shell does not offer.)
 
 ---
