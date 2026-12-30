@@ -8,7 +8,7 @@ import (
 
 func pagesWithMenu() map[string][]byte {
 	return map[string][]byte{"index.html": indexHTML, "charts.html": chartsHTML, "city.html": cityHTML, "machine.html": machineHTML,
-		"perimeter.html": perimeterHTML, "cover.html": coverHTML, "lab": labHTML, "braindance": braindanceHTML}
+		"perimeter.html": perimeterHTML, "cover.html": coverHTML, "lab": labHTML, "braindance": braindanceHTML, "icebreaker": breakerHTML}
 }
 
 var reMenu = regexp.MustCompile(`(?s)<nav class="decks".*?</nav>`)
@@ -35,7 +35,7 @@ func TestPagesShareTheSameMenu(t *testing.T) {
 // The public pages carry the menu too: what is private starts hidden there.
 func TestMenuHidesPrivatePages(t *testing.T) {
 	menu := reMenu.FindString(string(indexHTML))
-	for _, p := range []string{"machine.html", "perimeter.html", "cover.html", "lab", "braindance"} {
+	for _, p := range []string{"machine.html", "perimeter.html", "cover.html", "lab", "braindance", "icebreaker"} {
 		if !regexp.MustCompile(`<a id="\w+" href="` + regexp.QuoteMeta(p) + `" hidden>`).MatchString(menu) {
 			t.Errorf("the link to %s does not start hidden", p)
 		}

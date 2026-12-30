@@ -171,6 +171,7 @@ func (b *brain) brkShadow() *brain {
 			}
 		}
 		b.brkBans = append(b.brkBans, brkBan{trap, reason, time.Now()})
+		b.brkPush(brkEvent{Trap: trap, Kind: "ban", Text: reason})
 	}
 	return s
 }

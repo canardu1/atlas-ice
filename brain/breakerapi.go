@@ -72,7 +72,7 @@ func (b *brain) brkReportFile() string { return filepath.Join(b.cfg.DataDir, "br
 // brkView is what the page shows. Call with b.mu held.
 func (b *brain) brkView(now time.Time) map[string]any {
 	r := &b.brk
-	v := map[string]any{"ice": version, "state": "idle", "traps": b.brkTraps(), "maxCommands": brkCmdMax, "markdown": b.brkLast.Markdown}
+	v := map[string]any{"now": now.Unix(), "ice": version, "state": "idle", "traps": b.brkTraps(), "maxCommands": brkCmdMax, "markdown": b.brkLast.Markdown}
 	switch {
 	case r.TokenHash != "":
 		v["state"] = "linking"
@@ -83,11 +83,7 @@ func (b *brain) brkView(now time.Time) map[string]any {
 		}
 		fam := []string{}
 		for ip := range r.IPs {
-			if strings.Contains(ip, ":") {
-				fam = append(fam, "IPv6")
-			} else {
-				fam = append(fam, "IPv4")
-			}
+			fam = append(fam, brkFamily(ip))
 		}
 		slices.Sort(fam)
 		v["why"], v["began"], v["until"], v["over"], v["commands"] = r.Why, r.Began.Unix(), r.Until.Unix(), fam, r.Commands
@@ -112,9 +108,7 @@ func (b *brain) brkTell(evs []brkEvent) {
 		if e.Kind == "ask" {
 			b.brkAsked++
 		}
-		b.brkN++
-		e.N = b.brkN
-		b.brkFeed = append(b.brkFeed, e)
+		b.brkPush(e)
 		if rank > 0 {
 			if b.brkResults == nil {
 				b.brkResults = map[string]map[int]string{}
@@ -127,9 +121,23 @@ func (b *brain) brkTell(evs []brkEvent) {
 			}
 		}
 	}
+}
+
+// brkPush adds one line to what the page shows. Two kinds are ours alone: "link" and "ban".
+func (b *brain) brkPush(e brkEvent) {
+	b.brkN++
+	e.N = b.brkN
+	b.brkFeed = append(b.brkFeed, e)
 	if n := len(b.brkFeed) - brkFeedMax; n > 0 {
 		b.brkFeed = append([]brkEvent(nil), b.brkFeed[n:]...)
 	}
+}
+
+func brkFamily(ip string) string {
+	if strings.Contains(ip, ":") {
+		return "IPv6"
+	}
+	return "IPv4"
 }
 
 func (b *brain) breakerRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {

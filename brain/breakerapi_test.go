@@ -105,7 +105,7 @@ func TestBreakerAPIWholeRun(t *testing.T) {
 	}
 	_, v := call("GET", "/api/breaker", basicPW, "")
 	feed := v["feed"].([]any)
-	if v["state"] != "running" || len(feed) != 3 || strings.ContainsAny(feed[0].(map[string]any)["text"].(string), "\x1b\n") {
+	if v["state"] != "running" || len(feed) != 4 || strings.ContainsAny(feed[1].(map[string]any)["text"].(string), "\x1b\n") {
 		t.Fatalf("%v", v)
 	}
 	if got := fmt.Sprint(v["results"]); got != "map[ssh:map[3:betrayed]]" { // a later success does not undo it

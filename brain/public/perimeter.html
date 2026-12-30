@@ -74,7 +74,7 @@ header .wrap{padding-bottom:0}
 .decks a:hover{color:var(--ink);background:var(--tile)}
 .decks a[aria-current]{color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,#0000);box-shadow:inset 0 -2px var(--accent)}
 @media(max-width:940px){.decks{margin-left:-10px}.decks a{padding:0 10px}.decks span{display:none}}
-@media(max-width:600px){.decks{margin:0}.decks a{flex:0 0 25%;min-height:44px;padding:0;font-size:13px}}
+@media(max-width:600px){.decks{margin:0}.decks a{flex:0 0 33.333%;min-height:44px;padding:0;font-size:13px}}
 .glitch{animation:gl 6s infinite}
 @keyframes gl{0%,92%,100%{transform:none;filter:none}93%{transform:translate(2px,-1px);filter:hue-rotate(40deg)}95%{transform:translate(-2px,1px);filter:none}}
 
@@ -154,6 +154,7 @@ body.fx-bloom .k>div,body.fx-bloom .big{text-shadow:0 0 12px currentColor,0 0 28
     <a id="cdeck" href="cover.html" hidden>Cover<span>deck</span></a>
     <a id="labLink" href="lab" hidden>Lab</a>
     <a id="bdNav" href="braindance" hidden>Braindance</a>
+    <a id="ibNav" href="icebreaker" hidden>Icebreaker</a>
   </nav>
 </div></header>
 
@@ -215,7 +216,7 @@ body.fx-bloom .k>div,body.fx-bloom .big{text-shadow:0 0 12px currentColor,0 0 28
 'use strict';
 const $=id=>document.getElementById(id);
 const decks=(own,brain)=>{ // the menu: own pages only for the owner, the last ones only with a brain behind
-  $('mdeck').hidden=$('pdeck').hidden=$('cdeck').hidden=!own;$('labLink').hidden=$('bdNav').hidden=!(own&&brain);$('cityLink').hidden=!brain};
+  $('mdeck').hidden=$('pdeck').hidden=$('cdeck').hidden=!own;$('labLink').hidden=$('bdNav').hidden=$('ibNav').hidden=!(own&&brain);$('cityLink').hidden=!brain};
 decks(true,location.protocol!=='file:');
 const STILL=matchMedia('(prefers-reduced-motion:reduce)').matches;
 // the theme chosen on the main deck (it saves the colour when it applies one)

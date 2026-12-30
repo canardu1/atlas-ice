@@ -138,6 +138,7 @@ func (b *brain) brkLink(ip string, now time.Time) bool {
 		return false
 	}
 	b.brk.IPs[ip] = now
+	b.brkPush(brkEvent{Kind: "link", Text: brkFamily(ip)})
 	// what it had open before: its end goes to the shadow, here it would never close
 	delete(b.open, ip)
 	for id, s := range b.sessions {

@@ -51,6 +51,9 @@ var cityHTML []byte
 //go:embed public/braindance.html
 var braindanceHTML []byte
 
+//go:embed public/icebreaker.html
+var breakerHTML []byte
+
 var version = "dev"
 
 // ---------- config ----------
@@ -1324,7 +1327,7 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/public/api/state", publicOn(state(true)))
 	mux.HandleFunc("/public/api/events", publicOn(b.stream(true)))
 	pubIndex, pubCharts, pubCity := servePage(indexHTML, true), servePage(chartsHTML, true), servePage(cityHTML, true)
-	privCity, privBrain := servePage(cityHTML, false), servePage(braindanceHTML, false)
+	privCity, privBrain, privBreaker := servePage(cityHTML, false), servePage(braindanceHTML, false), servePage(breakerHTML, false)
 	privIndex, privCharts, privLab := servePage(indexHTML, false), servePage(chartsHTML, false), servePage(labHTML, false)
 	privMachine, privPerimeter, privCover := servePage(machineHTML, false), servePage(perimeterHTML, false), servePage(coverHTML, false)
 	mux.HandleFunc("/globe/", auth(globeDots))
@@ -1355,6 +1358,10 @@ func (b *brain) routes() http.Handler {
 		}
 		if r.URL.Path == "/braindance" || r.URL.Path == "/braindance.html" {
 			privBrain(w, r)
+			return
+		}
+		if r.URL.Path == "/icebreaker" || r.URL.Path == "/icebreaker.html" {
+			privBreaker(w, r)
 			return
 		}
 		if r.URL.Path == "/machine" || r.URL.Path == "/machine.html" {

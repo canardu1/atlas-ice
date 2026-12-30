@@ -16,7 +16,7 @@ func TestDecksShareTheEffects(t *testing.T) {
 		if want == "" {
 			t.Fatalf("index.html has no block matching %s", re)
 		}
-		for name, page := range map[string][]byte{"charts.html": chartsHTML, "lab.html": labHTML, "machine.html": machineHTML, "perimeter.html": perimeterHTML, "cover.html": coverHTML} {
+		for name, page := range map[string][]byte{"charts.html": chartsHTML, "lab.html": labHTML, "machine.html": machineHTML, "perimeter.html": perimeterHTML, "cover.html": coverHTML, "icebreaker.html": breakerHTML} {
 			if block.FindString(string(page)) != want {
 				t.Errorf("%s has different effects: copy the block from index.html", name)
 			}
