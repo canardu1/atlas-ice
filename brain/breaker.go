@@ -21,7 +21,8 @@ const (
 	brkAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789" // nothing that looks like something else
 	brkCodeFor  = 15 * time.Minute
 	brkRunFor   = time.Hour
-	brkTail     = 2 * time.Minute // log lines still to come when a run ends
+	brkTail     = 2 * time.Minute  // log lines still to come when a run ends
+	brkTokenFor = 10 * time.Minute // after the tail: the report comes last
 	brkPastMax  = 400
 	brkIPsMax   = 2 // one IPv4 and one IPv6
 )
@@ -101,7 +102,7 @@ func (b *brain) brkPair(code string, now time.Time) (token, nonce string, ok boo
 		return "", "", false
 	}
 	b.brkClear()
-	b.brkBans = nil
+	b.brkBans, b.brkFeed, b.brkResults, b.brkN, b.brkAsked = nil, nil, nil, 0, 0
 	token, nonce = brkRandom(40), "ib"+strings.ToLower(brkRandom(8))
 	b.brk = breaker{TokenHash: brkHash(token), Nonce: nonce, Began: now, Until: now.Add(brkRunFor),
 		Tail: now.Add(brkRunFor + brkTail), IPs: map[string]time.Time{}, Guard: map[string]bool{},
@@ -114,9 +115,9 @@ func (b *brain) brkRunning(now time.Time) bool {
 	return b.brk.TokenHash != "" && b.brk.Why == "" && now.Before(b.brk.Until)
 }
 
-// brkToken knows the token of the last run, for ten minutes more: the report comes last.
+// brkToken knows the token of the last run, a little longer than the run.
 func (b *brain) brkToken(token string, now time.Time) bool {
-	return brkSame(token, b.brk.TokenHash) && now.Before(b.brk.Tail.Add(10*time.Minute))
+	return brkSame(token, b.brk.TokenHash) && now.Before(b.brk.Tail.Add(brkTokenFor))
 }
 
 func brkIP(ip string) string {

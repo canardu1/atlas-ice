@@ -75,6 +75,7 @@ type config struct {
 	HomeLat, HomeLon                              float64
 	Public                                        bool
 	Siem                                          string         // off, sentinel or ecs
+	WebPort                                       int            // the web decoys on their own port
 	Ports                                         map[string]int // the public port of each decoy
 	LuresLog                                      string
 	GalahLog, GoPotLog                            string
@@ -171,6 +172,7 @@ func loadConfig() config {
 		ReadTokenHash:   env("READ_TOKEN_SHA256", ""),
 		Siem:            siemFormat(env("SIEM_EXPORT", "")),
 		Ports:           decoyPorts(),
+		WebPort:         envInt("LURE_HTTP_PORT", 8088),
 	}
 	if cfg.SessionIdleMin < 1 {
 		cfg.SessionIdleMin = 15
@@ -328,53 +330,57 @@ type brain struct {
 	tcpAt    time.Time                   // when /proc/net/tcp was last read
 	tcpLive  map[netip.Addr]map[int]bool // established remote addrs by local port
 
-	token         string
-	tokenExp      time.Time
-	started       bool
-	tl            []tlPoint
-	gameDirty     bool
-	bestiaryDirty bool
-	decoysDirty   bool
-	wallDirty     bool
-	families      []*Family
-	familiesJSON  string
-	urlhausBusy   map[string]bool // being sent right now
-	spamThreat    string          // Spamhaus's word for an attacking IP, asked once a day
-	spamThreatAt  time.Time
-	acctSeen      map[string]int64      // shell-accounts entries already folded in
-	lab           labState              // what was never seen before (lab.go), in lab.json
-	labUndone     *labDismissed         // the last dismissal, to undo it
-	labRecount    bool                  // only counting who came back (labload.go)
-	labMemo       map[string]labClosest // set while recounting
-	labOpen       map[string]*labVisit  // visits still going on, by trap|ip
-	adbAsked      map[string]*adbAsker  // who only asks questions on the fake ADB (adbcmd.go)
-	labToks       map[string]map[string]bool
-	labLogs       sync.Mutex // one reading of the logs at a time
-	labDirty      bool
-	cover         coverState // how well the disguise holds (cover.go), in cover.json
-	coverOpen     map[string]*coverVisit
-	coverDirty    bool
-	canary        canaryState // stolen canary keys (canary.go), in canary.json
-	canaryDirty   bool
-	thread        threadState // passwords left for one visitor that came back (thread.go), in thread.json
-	threadDirty   bool
-	let           []*letEntry // who the fake shell let in (letin.go), in letin.json
-	letDirty      bool
-	threadConn    map[string]*threadUse         // shell connections whose last password was one of them
-	city          *city                         // one building per attacker (city.go), in city.json
-	ice           blackIce                      // the wall around the city (blackice.go)
-	labBroken     bool                          // lab.json could not be read and was set aside
-	brk           breaker                       // the owner's own attack program (breaker.go), in breaker.json
-	shadow        *brain                        // where its visits go (breakershadow.go)
-	brkBans       []brkBan                      // the bans it would have got
-	brkAsk        *brkAsk                       // what CrowdSec was asked, not answered yet (breakerguard.go)
-	brkSess       map[string]bool               // its open shell sessions
-	banHook       func(ip, reason, trap string) // set on the shadow: say it, do not ban
-	wk            *Week
-	prevWk        *Week
-	seen          Seen
-	netLookup     func(ip string) *NetInfo // RDAP lookup; tests swap it
-	research      map[string]bool          // research scanners already found: never banned
+	token          string
+	tokenExp       time.Time
+	started        bool
+	tl             []tlPoint
+	gameDirty      bool
+	bestiaryDirty  bool
+	decoysDirty    bool
+	wallDirty      bool
+	families       []*Family
+	familiesJSON   string
+	urlhausBusy    map[string]bool // being sent right now
+	spamThreat     string          // Spamhaus's word for an attacking IP, asked once a day
+	spamThreatAt   time.Time
+	acctSeen       map[string]int64      // shell-accounts entries already folded in
+	lab            labState              // what was never seen before (lab.go), in lab.json
+	labUndone      *labDismissed         // the last dismissal, to undo it
+	labRecount     bool                  // only counting who came back (labload.go)
+	labMemo        map[string]labClosest // set while recounting
+	labOpen        map[string]*labVisit  // visits still going on, by trap|ip
+	adbAsked       map[string]*adbAsker  // who only asks questions on the fake ADB (adbcmd.go)
+	labToks        map[string]map[string]bool
+	labLogs        sync.Mutex // one reading of the logs at a time
+	labDirty       bool
+	cover          coverState // how well the disguise holds (cover.go), in cover.json
+	coverOpen      map[string]*coverVisit
+	coverDirty     bool
+	canary         canaryState // stolen canary keys (canary.go), in canary.json
+	canaryDirty    bool
+	thread         threadState // passwords left for one visitor that came back (thread.go), in thread.json
+	threadDirty    bool
+	let            []*letEntry // who the fake shell let in (letin.go), in letin.json
+	letDirty       bool
+	threadConn     map[string]*threadUse     // shell connections whose last password was one of them
+	city           *city                     // one building per attacker (city.go), in city.json
+	ice            blackIce                  // the wall around the city (blackice.go)
+	labBroken      bool                      // lab.json could not be read and was set aside
+	brk            breaker                   // the owner's own attack program (breaker.go), in breaker.json
+	shadow         *brain                    // where its visits go (breakershadow.go)
+	brkBans        []brkBan                  // the bans it would have got
+	brkAsk         *brkAsk                   // what CrowdSec was asked, not answered yet (breakerguard.go)
+	brkFeed        []brkEvent                // what Icebreaker told us, for the page (breakerapi.go)
+	brkResults     map[string]map[int]string // the worst answer of each trap and layer
+	brkN, brkAsked int
+	brkLast        brkReport
+	brkSess        map[string]bool               // its open shell sessions
+	banHook        func(ip, reason, trap string) // set on the shadow: say it, do not ban
+	wk             *Week
+	prevWk         *Week
+	seen           Seen
+	netLookup      func(ip string) *NetInfo // RDAP lookup; tests swap it
+	research       map[string]bool          // research scanners already found: never banned
 }
 
 func newBrain(cfg config) *brain {
@@ -413,6 +419,7 @@ func newBrain(cfg config) *brain {
 	b.letLoad()
 	b.cityLoad()
 	readJSON(b.brkFile(), &b.brk)
+	readJSON(b.brkReportFile(), &b.brkLast)
 	if b.S.Countries == nil {
 		b.S.Countries = map[string]*Country{}
 	}
@@ -1288,6 +1295,7 @@ func (b *brain) routes() http.Handler {
 	mux.HandleFunc("/api/perimeter", auth(b.perimeterAPI)) // nor for this one
 	mux.HandleFunc("/api/cover", auth(b.coverAPI))         // least of all here: it says where the disguise is thin
 	mux.HandleFunc("/api/cover/briefing", auth(b.coverBriefAPI))
+	b.breakerRoutes(mux, auth)                               // the owner's own test: private
 	mux.HandleFunc("/api/braindance", auth(b.braindanceAPI)) // it names our baits: private too
 	b.labRoutes(mux, auth)
 	b.canaryRoutes(mux, auth)
