@@ -16,7 +16,7 @@ const brkAskFor = 15 * time.Second
 
 type brkAsk struct {
 	op, ip, id string
-	at         time.Time
+	at, sent   time.Time
 }
 
 // brkReady says whether the run may begin: linked, and nothing left that could ban it. Call
@@ -43,6 +43,9 @@ func (b *brain) brkGuards(now time.Time) {
 		id, answer, _ := strings.Cut(strings.TrimSpace(string(raw)), " ")
 		if id != a.id {
 			if now.Sub(a.at) < brkAskFor {
+				if _, err := os.Stat(b.cfg.BreakerFile); err == nil && now.Sub(a.sent) >= 3*time.Second {
+					b.brkWrite(now) // nobody took it: systemd may have missed it
+				}
 				return
 			}
 			answer = "no answer"
@@ -52,16 +55,14 @@ func (b *brain) brkGuards(now time.Time) {
 			if answer == "ok" {
 				b.brk.Guard[a.ip] = true
 			} else {
+				b.brk.Guard[a.ip] = true // it may still happen: take it back at the end
 				b.brkEnd("crowdsec", now)
 			}
 			b.brkSave()
 		}
 	}
 	if !now.Before(b.brk.Tail) && len(b.brk.IPs) > 0 {
-		for ip := range b.brk.Guard {
-			b.brk.Release = append(b.brk.Release, ip)
-		}
-		b.brk.IPs, b.brk.Guard = nil, nil
+		b.brkLetGo()
 		b.brkSave()
 	}
 	if b.brkRunning(now) {
@@ -82,9 +83,23 @@ func (b *brain) brkGuards(now time.Time) {
 	}
 }
 
+// brkLetGo unlinks the addresses of a run that is over.
+func (b *brain) brkLetGo() {
+	for ip := range b.brk.Guard {
+		b.brk.Release = append(b.brk.Release, ip)
+	}
+	b.brk.IPs, b.brk.Guard = map[string]time.Time{}, map[string]bool{}
+}
+
 func (b *brain) brkSend(op, ip string, now time.Time) {
-	b.brkAsk = &brkAsk{op, ip, brkRandom(12), now}
-	j, _ := json.Marshal(map[string]string{"op": op, "ip": ip, "id": b.brkAsk.id})
+	b.brkAsk = &brkAsk{op: op, ip: ip, id: brkRandom(12), at: now}
+	b.brkWrite(now)
+}
+
+func (b *brain) brkWrite(now time.Time) {
+	a := b.brkAsk
+	a.sent = now
+	j, _ := json.Marshal(map[string]string{"op": a.op, "ip": a.ip, "id": a.id})
 	tmp := b.cfg.BreakerFile + ".tmp"
 	if os.WriteFile(tmp, j, 0o644) == nil {
 		_ = os.Rename(tmp, b.cfg.BreakerFile)

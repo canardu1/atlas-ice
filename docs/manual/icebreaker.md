@@ -45,7 +45,7 @@ Blue held. A red crack is where the trap gave itself away. Amber stripes mean it
 
 ## Why it is not banned
 
-While a run is on, ATLAS//ICE sends everything your address does to a copy of itself, kept in memory and thrown away at the end. The copy has the same rules. When it would ban, it only says so.
+While a run is on, ATLAS//ICE sends everything your address does to a copy of itself, with a folder of its own, thrown away at the end. The copy has the same rules. When it would ban, it only says so.
 
 This means that during a run:
 

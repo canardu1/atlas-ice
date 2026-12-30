@@ -26,14 +26,19 @@ type brkBan struct {
 }
 
 // lineInfo is what decides where a log line goes.
-type lineInfo struct{ ip, id, proto, status, user, cmd string }
+type lineInfo struct {
+	ip, id, proto, status, user, cmd string
+	took                             time.Duration // on lines written when a visit ends
+}
 
 func lineOf(source, line string) (l lineInfo) {
 	switch source {
 	case "tarpit":
 		m := reAccept.FindStringSubmatch(line)
 		if m == nil {
-			m = reClose.FindStringSubmatch(line)
+			if m = reClose.FindStringSubmatch(line); m != nil {
+				l.took, _ = time.ParseDuration(m[2] + "s")
+			}
 		}
 		if m != nil {
 			l.ip = m[1]
@@ -44,7 +49,7 @@ func lineOf(source, line string) (l lineInfo) {
 		}
 		if json.Unmarshal([]byte(line), &j) == nil {
 			e := j.Event
-			l = lineInfo{e.SourceIp, e.ID, e.Protocol, e.Status, e.User, e.Command}
+			l = lineInfo{ip: e.SourceIp, id: e.ID, proto: e.Protocol, status: e.Status, user: e.User, cmd: e.Command}
 		}
 	case "lures":
 		var j struct{ IP string }
@@ -60,6 +65,7 @@ func lineOf(source, line string) (l lineInfo) {
 		var j gopotLine
 		if json.Unmarshal([]byte(line), &j) == nil {
 			l.ip = j.from()
+			l.took, _ = time.ParseDuration(j.Duration)
 		}
 	}
 	l.ip = brkIP(l.ip)
@@ -92,10 +98,17 @@ func (b *brain) readers() map[string]func(string) {
 func (b *brain) brkTake(source, line string, now time.Time) (shadow *brain, test bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.brk.TokenHash == "" || !now.Before(b.brk.Tail) {
+	on := b.brk.TokenHash != "" && now.Before(b.brk.Tail)
+	if !on && len(b.brk.Past) == 0 {
 		return nil, false
 	}
 	l := lineOf(source, line)
+	if l.took > 0 && !b.brkLinked(l.ip, now) && b.brkWasTest(l.ip, now.Add(-l.took)) {
+		return nil, true // a long visit of the test that ends only now
+	}
+	if !on {
+		return nil, false
+	}
 	if b.brkWord(l, now) {
 		return nil, true
 	}

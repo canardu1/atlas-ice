@@ -422,7 +422,7 @@ func newBrain(cfg config) *brain {
 	b.threadLoad()
 	b.letLoad()
 	b.cityLoad()
-	readJSON(b.brkFile(), &b.brk)
+	b.brkLoad()
 	readJSON(b.brkReportFile(), &b.brkLast)
 	if b.S.Countries == nil {
 		b.S.Countries = map[string]*Country{}
@@ -463,6 +463,7 @@ func (b *brain) save() {
 	b.letSave()
 	b.citySave(false)
 	b.brkSave()
+	b.brkLiveSave()
 }
 
 func (b *brain) nowOpen() int {
@@ -1129,7 +1130,7 @@ func (b *brain) banTrap(ip, reason, trap string) {
 		return
 	}
 	b.mu.Lock()
-	if b.pushed[ip] {
+	if b.pushed[ip] || b.brkLinked(ip, time.Now()) { // both can happen during the lookup
 		b.mu.Unlock()
 		return
 	}

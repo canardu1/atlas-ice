@@ -161,7 +161,7 @@ body.fx-bloom .k>div,body.fx-bloom .big{text-shadow:0 0 12px currentColor,0 0 28
   <p class="more">While a run is on, nobody at your address is banned by the traps. That includes other people on the same connection.</p></div>
 </div></section>
 <div id="s1" hidden>
-<section class="wrap"><div class="sys" id="sys" role="status"><b id="st">Run in progress</b><span class="facts" id="facts"></span></div></section>
+<section class="wrap"><div class="sys" id="sys"><b id="st" role="status">Run in progress</b><span class="facts" id="facts"></span></div></section>
 <section class="wrap"><div class="box"><div class="duel"><div><span class="small">Attacker</span><b class="l">ICEBREAKER</b><span class="small" id="pc">0 probes</span></div><div><div class="score"><span style="color:var(--red)" id="nb">0</span> : <span style="color:var(--accent)" id="nh">0</span></div><span class="small">betrayed : held</span></div><div><span class="small">Defender</span><b class="r">ATLAS//ICE</b><span class="small" id="wb">0 bans held back</span></div></div>
  <div class="acts"><button class="btn stop" id="bStop">Stop the run</button><button class="btn" id="bAgain" hidden>New run</button><span class="small" id="wait"></span></div></div></section>
 <section class="wrap"><div class="grid">
@@ -266,7 +266,7 @@ const run=()=>{
   $('nb').textContent=bad;$('nh').textContent=good;$('pc').textContent=many(S.asked,'probe');$('wb').textContent=many(S.bans.length,'ban')+' held back';
   // the duel: only what is new is added, so that reading back does not jump
   const talk=$('talk');
-  if(BEGAN!==S.began){BEGAN=S.began;SHOWN=0;talk.replaceChildren()}
+  if(BEGAN!==S.began||S.feed.length&&S.feed[S.feed.length-1].n<SHOWN){BEGAN=S.began;SHOWN=0;talk.replaceChildren()}
   const end=talk.scrollHeight-talk.scrollTop-talk.clientHeight<60;
   for(const e of S.feed)if(e.n>SHOWN&&KIND[e.kind]){
     SHOWN=e.n;const k=KIND[e.kind],d=el('div',k[0]),who=e.trap?name(e.trap):'';

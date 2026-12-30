@@ -83,11 +83,45 @@ func brkRandom(n int) string {
 
 // All the functions below must be called with b.mu held.
 
+// brkLive is what the page shows of a run. It is saved less often than the link: a crash
+// may cost the last lines, never the link.
+type brkLive struct {
+	Began    time.Time
+	Bans     []brkBan
+	Feed     []brkEvent
+	Results  map[string]map[int]string
+	N, Asked int
+}
+
+func (b *brain) brkLiveFile() string { return filepath.Join(b.cfg.DataDir, "breaker-live.json") }
+
+func (b *brain) brkLiveSave() {
+	if b.brk.TokenHash != "" {
+		writeJSON(b.brkLiveFile(), brkLive{b.brk.Began, b.brkBans, b.brkFeed, b.brkResults, b.brkN, b.brkAsked})
+	}
+}
+
+func (b *brain) brkLoad() {
+	readJSON(b.brkFile(), &b.brk)
+	if b.brk.IPs == nil {
+		b.brk.IPs = map[string]time.Time{}
+	}
+	if b.brk.Guard == nil {
+		b.brk.Guard = map[string]bool{}
+	}
+	var l brkLive
+	readJSON(b.brkLiveFile(), &l)
+	if b.brk.TokenHash != "" && l.Began.Equal(b.brk.Began) {
+		b.brkBans, b.brkFeed, b.brkResults, b.brkN, b.brkAsked = l.Bans, l.Feed, l.Results, l.N, l.Asked
+	}
+}
+
 // brkNewCode makes a code and forgets the one still waiting. "" while a run is on.
 func (b *brain) brkNewCode(now time.Time) string {
 	if now.Before(b.brk.Tail) {
 		return ""
 	}
+	b.brkLetGo()
 	c := brkRandom(12)
 	b.brk = breaker{CodeHash: brkHash(c), CodeUntil: now.Add(brkCodeFor), Release: b.brk.Release, Past: b.brk.Past}
 	b.brkSave()
@@ -165,6 +199,7 @@ func (b *brain) brkEnd(why string, now time.Time) {
 		return
 	}
 	b.brk.Why, b.brk.Tail = why, now.Add(brkTail)
+	b.brkLiveSave()
 	for ip, from := range b.brk.IPs {
 		b.brk.Past = append(b.brk.Past, breakerPast{ip, from, b.brk.Tail})
 	}
