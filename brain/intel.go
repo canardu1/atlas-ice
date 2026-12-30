@@ -751,6 +751,56 @@ func (b *brain) feedDossier(ip string) map[string]any {
 		"abuse": map[string]any{"enabled": false, "categories": []string{}, "comment": ""}}
 }
 
+// fullDossier is the dossier with what the address did on the real services. When the card
+// is gone, or there never was one, it is made from the event log. Not with b.mu held.
+func (b *brain) fullDossier(ip string) map[string]any {
+	real := b.realPathOf(clean(ip))
+	b.mu.Lock()
+	d, card := b.dossier(ip), b.findProfile(ip) != nil
+	b.mu.Unlock()
+	if !card {
+		if cip := clean(ip); cip != "" {
+			if evs := b.hist.eventsOf(cip, 80); len(evs) > 0 || real != nil {
+				d = b.logDossier(cip, evs, real, d)
+			}
+		}
+	}
+	if real != nil && d != nil {
+		d["real"] = real
+	}
+	return d
+}
+
+// logDossier builds on feed, the dossier the live feed gave (nil when it had nothing).
+func (b *brain) logDossier(ip string, evs []Event, real *realPath, feed map[string]any) map[string]any {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	d := feed
+	if d == nil {
+		d = map[string]any{"ip": ip, "name": "Not seen by the traps", "species": "Outside the traps", "speciesId": "",
+			"rarity": "common", "country": b.geo[ip].Name, "cc": b.geo[ip].CC, "banned": b.banned[ip] || b.pushed[ip],
+			"node": b.cfg.NodeName, "seenOnly": true, "timeline": []Beat{}}
+		if real == nil || !real.Own && !real.Allowed { // nobody is asked about the owner's own address
+			d["abuse"] = map[string]any{"enabled": false, "categories": []string{}, "comment": ""}
+		}
+	}
+	if len(evs) == 0 {
+		return d
+	}
+	tl := make([]Beat, len(evs))
+	for i, e := range evs {
+		tl[i] = Beat{T: e.T, Msg: e.Msg}
+		if trapEvent(e) {
+			d["name"], d["species"], d["gone"] = "Card no longer kept", "Seen by the traps", true
+		}
+		if s, _ := d["country"].(string); s == "" {
+			d["country"], d["cc"] = e.Country, e.CC
+		}
+	}
+	d["timeline"], d["first"], d["last"] = tl, evs[len(evs)-1].T, evs[0].T
+	return d
+}
+
 // ---------- AbuseIPDB ----------
 
 var abuseCatName = map[int]string{14: "Port Scan", 15: "Hacking", 18: "Brute-Force", 19: "Bad Web Bot", 20: "Exploited Host", 21: "Web App Attack", 22: "SSH", 23: "IoT Targeted"}
@@ -923,14 +973,18 @@ func ago(t time.Time) string {
 func (b *brain) intelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("/api/dossier", auth(func(w http.ResponseWriter, r *http.Request) {
 		ip := r.URL.Query().Get("ip")
-		b.mu.Lock()
-		d := b.dossier(ip)
-		b.mu.Unlock()
+		d := b.fullDossier(ip)
 		if d != nil { // ban status and RDAP abuse contact read live, outside the lock
 			if cip := clean(ip); cip != "" {
 				d["ban"] = b.banState(cip)
 				if ab, ok := d["abuse"].(map[string]any); ok {
 					if ni := b.lookupNet(cip); ni != nil {
+						if who, scan := netOwner(ni); scan {
+							d["scanner"] = who
+						}
+						if s, _ := d["country"].(string); s == "" && ni.Country != "" {
+							d["cc"], d["country"] = strings.ToUpper(ni.Country), strings.ToUpper(ni.Country)
+						}
 						ab["contact"], ab["net"], ab["org"], ab["country"], ab["kind"] = ni.Abuse, ni.Name, ni.Org, ni.Country, ni.Kind
 					}
 					b.mu.Lock()

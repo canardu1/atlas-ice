@@ -118,6 +118,31 @@ func (b *brain) decisionsFor(ip string) ([]csDecision, error) {
 	return out, nil
 }
 
+// asWatcher calls a route that wants the watcher's login. CrowdSec makes a new
+// signing key at every start, so after a reload the token kept here is refused:
+// log in again and try once more, or the ban that met the reload is lost.
+func (b *brain) asWatcher(method, path string, body any) (*http.Response, error) {
+	for again := false; ; again = true {
+		t, err := b.login()
+		if err != nil {
+			return nil, err
+		}
+		resp, err := b.lapi(method, path, body, map[string]string{"authorization": "Bearer " + t})
+		if err != nil || resp.StatusCode != 401 {
+			return resp, err
+		}
+		b.mu.Lock()
+		if b.token == t { // another ban may have logged in meanwhile
+			b.token = ""
+		}
+		b.mu.Unlock()
+		if again {
+			return resp, nil
+		}
+		resp.Body.Close()
+	}
+}
+
 // pushAlert posts the one-shot alert that makes CrowdSec create the decision.
 func (b *brain) pushAlert(ip, reason, scenario, duration string) error {
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -132,22 +157,13 @@ func (b *brain) pushAlert(ip, reason, scenario, duration string) error {
 			"scope": "Ip", "type": "ban", "value": ip,
 		}},
 	}}
-	t, err := b.login()
-	if err != nil {
-		return err
-	}
-	resp, err := b.lapi("POST", "/v1/alerts", alert, map[string]string{"authorization": "Bearer " + t})
+	resp, err := b.asWatcher("POST", "/v1/alerts", alert)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode == 401 {
-			b.mu.Lock()
-			b.token = ""
-			b.mu.Unlock()
-		}
 		return fmt.Errorf("alert %d: %s", resp.StatusCode, msg)
 	}
 	return nil
@@ -286,24 +302,13 @@ func (b *brain) unban(ip string) error {
 		if d.Scope != "Ip" || d.Value != ip || d.Type != "ban" {
 			continue
 		}
-		t, err := b.login()
-		if err != nil {
-			return err
-		}
-		resp, err := b.lapi("DELETE", fmt.Sprintf("/v1/decisions/%d", d.ID), nil, map[string]string{"authorization": "Bearer " + t})
+		resp, err := b.asWatcher("DELETE", fmt.Sprintf("/v1/decisions/%d", d.ID), nil)
 		if err != nil {
 			ferr = err
 			continue
 		}
 		io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode == 401 {
-			b.mu.Lock()
-			b.token = ""
-			b.mu.Unlock()
-			ferr = fmt.Errorf("delete decision: login expired")
-			continue
-		}
 		if resp.StatusCode >= 300 {
 			ferr = fmt.Errorf("delete decision: HTTP %d", resp.StatusCode)
 			continue

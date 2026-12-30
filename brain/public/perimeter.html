@@ -108,9 +108,15 @@ canvas.chart{display:block;width:100%;height:var(--h,240px)}
 .log .r{text-align:right}
 .log em{font-style:normal;font-weight:600;color:var(--c)}
 #logins>div{grid-template-columns:minmax(90px,1fr) minmax(120px,1.4fr) minmax(130px,1.4fr) 80px minmax(110px,1fr)}
+#refused>div{grid-template-columns:minmax(130px,1.2fr) minmax(120px,1.6fr) minmax(130px,1.2fr) 60px minmax(110px,1fr)}
+.log a{color:var(--accent);font-weight:600;text-underline-offset:3px;overflow-wrap:anywhere}
+.log a:hover{color:var(--ink)}
+.lh{margin:22px 0 0;font:700 16px/1.3 "Chakra Petch",sans-serif;color:var(--ink)}
+.moreb{margin-top:10px;min-height:var(--control-md);padding:0 14px;font:700 14px "Chakra Petch",sans-serif;color:var(--accent);background:var(--tile);border:1px solid var(--line);cursor:pointer}
+.moreb:hover{border-color:var(--accent)}
 #cross>div{grid-template-columns:minmax(0,1fr) auto}
 #changes>div{grid-template-columns:150px minmax(0,1fr) auto}
-@media(max-width:700px){#logins>div,#changes>div{grid-template-columns:minmax(0,1fr) auto}#logins>div>:last-child,#changes>div>:nth-child(2){grid-column:1/-1;text-align:left}}
+@media(max-width:700px){#refused>div{grid-template-columns:minmax(0,1fr) auto}#refused>div>*{order:3}#refused>div>:first-child{order:0}#refused>div>:last-child{order:1}#refused>div>:nth-child(2){order:2;grid-column:1/-1}#refused a{display:inline-flex;align-items:center;min-height:44px}#logins>div,#changes>div{grid-template-columns:minmax(0,1fr) auto}#logins>div>:last-child,#changes>div>:nth-child(2){grid-column:1/-1;text-align:left}}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;font:12px/1.4 "JetBrains Mono",monospace;color:var(--dim)}
 .chips span{padding:5px 9px;background:var(--tile);border:1px solid var(--line);border-left:3px solid var(--c,var(--line))}
 .chips b{font-weight:600;color:var(--ink)}
@@ -166,11 +172,15 @@ body.fx-bloom .k>div,body.fx-bloom .big{text-shadow:0 0 12px currentColor,0 0 28
 <div id="decks" hidden>
 <section class="wrap"><div class="grid">
   <div class="box g12 cwrap">
-    <div class="sub"><h2>Real <em>door</em></h2><span class="small">Logins on your real SSH over the last 7 days. Green bars going up are logins that worked, red bars going down are attempts that were refused. Many refused attempts are normal on any server. Check the list below the chart: every login in it should be yours.</span></div>
+    <div class="sub"><h2>Real <em>door</em></h2><span class="small">Logins on your real SSH over the last 7 days. Green bars going up are logins that worked, red bars going down are attempts that were refused. Many refused attempts are normal on any server. Check the first list below the chart: every login in it should be yours.</span></div>
     <canvas class="chart" role="img" id="door" style="--h:260px" aria-label="Logins and failed attempts on the real SSH"></canvas>
     <div class="read" id="doorRead"></div>
     <div class="legend" id="doorLeg"></div>
     <div class="log" id="logins"></div>
+    <h3 class="lh">Turned away</h3>
+    <p class="more" id="refNote">Who tried to log in on your real SSH and was refused. Open an address to see what it did here, and whether it had been in the traps before.</p>
+    <div class="log" id="refused"></div>
+    <button type="button" class="moreb" id="refMore" hidden></button>
   </div>
 </div></section>
 
@@ -390,6 +400,21 @@ const drawLogins=()=>{
     return`<div style="--c:${c}"><b>${esc(o.user)}</b><span>${o.label==='password'?'with a password':'key '+esc(o.label)}</span><span>${esc(o.ip)}</span><span class="r">${num(o.n)}×</span><span class="r">${o.mark?`<em>${o.mark==='new'?'NEVER SEEN':'NEW NETWORK'}</em> · `:''}${ago(o.last)}</span></div>`}).join('')||`<div class="all">${s.ok?'Nobody logged in on the real SSH in 7 days.':'Unknown: the log of the real SSH cannot be read.'}</div>`);
 };
 
+/* who was refused; the dossier opens on the main deck */
+const card=ip=>`<a href="index.html#ip=${encodeURIComponent(ip)}" title="Open the dossier">${esc(ip)}</a>`;
+const BEFORE={shell:'<em>FAKE SHELL FIRST</em>',back:'<em>BACK FROM THE FAKE SHELL</em>',trap:'a trap first',real:'the traps later','':'never in a trap'},FEW=8,hot=o=>o.order==='shell'||o.order==='back';
+let ALLREF=false;
+const drawRefused=()=>{
+  const s=S.ssh,R=S.refused||[],all=S.refusedAll||R.length;
+  flat('refused',(ALLREF?R:R.slice(0,FEW)).map(o=>`<div style="--c:${hot(o)?AMBER:o.own||o.allowed?GRN:LINE}"><span>${card(o.ip)}</span><span>${o.who?(o.scan?'scanner: ':'')+esc(o.who):o.own||o.allowed?'most likely you':'network not known'}${o.cc&&o.cc!=='??'?' · '+esc(o.cc):''}</span><span>${o.allowed?'on your allowlist':o.own&&!hot(o)?'also logged in':BEFORE[o.order]||''}</span><span class="r n">${num(o.n)}×</span><span class="r">${ago(o.last)}</span></div>`).join('')
+    ||`<div class="all">${!s.ok?'Unknown: the log of the real SSH cannot be read.':s.fail7?'The list arrives with the next reading, within a minute.':'Nobody was turned away in 7 days.'}</div>`);
+  const b=$('refMore');b.hidden=R.length<=FEW;
+  const t=ALLREF?`Show only ${FEW}`:all>R.length?`Show the latest ${R.length} of ${num(all)}`:`Show all ${R.length}`;
+  if(b.textContent!==t)b.textContent=t;
+  b.setAttribute('aria-expanded',ALLREF);
+};
+$('refMore').onclick=()=>{ALLREF=!ALLREF;drawRefused()};
+
 /* a wall: one course of bricks per service, one brick per hour */
 const drawWall=()=>animate($('wall'),(x,w,h,p)=>{
   const R=S.shield.rows.filter(r=>r.total||['ssh','web','mail','panel'].includes(r.id)),n=R.length,small=w<460,l=small?58:92,rt=46,b=22,iw=w-l-rt,rh=(h-b-8)/n,N=168,hit=[];
@@ -423,7 +448,7 @@ const drawMix=()=>animate($('mix'),(x,w,h,p)=>{
   say('mix',`${num(k)} of ${num(N)} addresses that touched a real service also met a trap`);
 });
 const SVC={ssh:'SSH',web:'websites',mail:'mail',panel:'server panel',ftp:'FTP',other:'other'};
-const drawCross=()=>flat('cross',S.cross.slice(0,6).map(o=>`<div style="--c:${PINK}"><b>${esc(o.name||o.ip)}</b><span class="r">${ago(o.last)}</span><span>${esc(o.ip)}${o.cc?' · '+esc(o.cc):''}</span><span class="r">${o.trapFirst?'trap first':'real first'} → ${o.services.map(v=>esc(SVC[v.id]||v.id)).join(', ')}</span></div>`).join('')||'<div>Nobody has crossed from the traps to the real services.</div>');
+const drawCross=()=>flat('cross',S.cross.slice(0,6).map(o=>`<div style="--c:${PINK}"><b>${esc(o.name||'Card no longer kept')}</b><span class="r">${ago(o.last)}</span><span>${card(o.ip)}${o.cc?' · '+esc(o.cc):''}</span><span class="r">${o.trapFirst?'trap first':'real first'} → ${o.services.map(v=>esc(SVC[v.id]||v.id)).join(', ')}</span></div>`).join('')||'<div>Nobody has crossed from the traps to the real services.</div>');
 
 const drawAv=()=>animate($('av'),(x,w,h,p)=>{
   const a=S.av;$('av')._hit=[];
@@ -486,7 +511,7 @@ const drawSys=()=>{
 };
 ['door','wall','mix','av','patch'].forEach(i=>hover(i,i+'Read'));
 
-const redraw=()=>{drawSys();const on=!STATE[S.state];$('decks').hidden=!on;if(!on)return;drawDoor();drawLogins();drawWall();drawTools();drawMix();drawCross();drawAv();drawPatch();drawTrip()};
+const redraw=()=>{drawSys();const on=!STATE[S.state];$('decks').hidden=!on;if(!on)return;drawDoor();drawLogins();drawRefused();drawWall();drawTools();drawMix();drawCross();drawAv();drawPatch();drawTrip()};
 let RSZ=0;addEventListener('resize',()=>{clearTimeout(RSZ);RSZ=setTimeout(()=>{if(S)redraw()},120)});
 document.fonts?.ready.then(()=>{if(S)redraw()}); // canvas text needs the web fonts
 
@@ -522,7 +547,8 @@ const demo=()=>{
     DM={state:'ok',since:now-20*D,ssh:{ok:true,port:'52222',password:false,root:'without-password',first,hours,ok7:sum(0),fail7:sum(1),fail24:hours.slice(-24).reduce((a,o)=>a+o[1],0),logins:[{user:'root',ip:'198.51.100.7',label:'laptop',n:sum(0),first,last:now-1500,mark:''}]},
       shield:{tools:[{id:'fail2ban',name:'fail2ban',state:'on',banned:3},{id:'crowdsec',name:'CrowdSec',state:'on',banned:41},{id:'waf',name:'ModSecurity',state:'on',banned:null}],rows:[row('ssh','SSH',.12,'crowdsec'),row('web','Websites',.55,'waf'),row('mail','Mail',.3,'fail2ban'),row('panel','Server panel',.02,'fail2ban')]},
       av:{name:'ClamAV',on:null,live:true,scan:null,files:0,infected:null,sigs:now-D*.4,plan:''},patch:{ok:true,pending:4,security:0,checked:now-9000,auto:true,reboot:0,pkgs:[]},certs:{days:[24,31,52,60,77,88],self:1},
-      trip:{watch:{keys:2,admins:3,users:3,ports:7,jobs:21,units:9,sshd:1,preload:0},changes:[{t:now-6*D,level:'warn',kind:'jobs',text:'Scheduled job added: /etc/cron.d/backup',ack:true}]},alerts:[],real:164,both:23,
+      trip:{watch:{keys:2,admins:3,users:3,ports:7,jobs:21,units:9,sshd:1,preload:0},changes:[{t:now-6*D,level:'warn',kind:'jobs',text:'Scheduled job added: /etc/cron.d/backup',ack:true}]},alerts:[],real:164,both:23,refusedAll:4,
+      refused:[['203.0.113.24','Example Hosting Ltd','NL',4,900,'shell'],['198.51.100.61','Example Scan Project','US',1,9*3600,'',true],['203.0.113.140','Example Telecom','BR',2,31*3600,'trap'],['198.51.100.33','Example Cloud','SG',1,4*D,'']].map(([ip,who,cc,n,a,order,scan])=>({ip,who,cc,n,order,scan:!!scan,own:false,first:now-a-n*40,last:now-a})),
       cross:[['Rusty Crab','203.0.113.24','NL','ssh',900],['Velvet Mole','203.0.113.77','US','web',7000],['Iron Gecko','198.51.100.90','SG','mail',26000]].map(([name,ip,cc,id,a],i)=>({name,ip,cc,country:'',species:'',traps:3,trapFirst:i!==1,last:now-a,services:[{id,n:2,last:now-a}]}))};
   }
   return{...DM,now};

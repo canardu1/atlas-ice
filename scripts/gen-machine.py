@@ -9,6 +9,7 @@ Writes:
 The recon answers use {{...}} slots that the Beelzebub session-template patch
 (patches/beelzebub/0002-ssh-session-templates.patch) fills per connection:
   {{ip}} {{port}} {{user}} {{tty}}         attacker's address, login user, pts
+  {{ip:16}} {{user:8.8}} {{tty:8}}         the same as a column: 16 wide; 8 wide and cut at 8
   {{login_hm}} {{login_date}} {{login_long}}  session start time formats
   {{now}} {{now_hms}} {{now_nz}}           wall clock right now
   {{up_sec}} {{up_sec_xN}} {{up_dh}}       fake uptime: boot_age_seconds + running
@@ -428,16 +429,16 @@ H(r"^w(\s+2>\s*/dev/null)?\s*$",
   " {{now_hms}} up {{up_dh}},  2 users,  load average: {{load1}}, {{load5}}, {{load15}}\n"
   "USER     TTY      FROM             LOGIN@   IDLE   JCPU   PCPU WHAT\n"
   "admin    pts/0    10.20.6.41       Dec13    2days  0.03s  0.01s ssh backup@10.20.0.12\n"
-  "{{user}}     {{tty}}    {{ip}}    {{login_hm}}     0.00s  0.02s  0.00s w")
+  "{{user:8.8}} {{tty:8}} {{ip:16.16}} {{login_hm}}    0.00s  0.02s  0.00s w")
 H(r"^who(\s+2>\s*/dev/null)?\s*$",
   "admin    pts/0        2026-12-13 22:51 (10.20.6.41)\n"
-  "{{user}}     {{tty}}        {{login_date}} {{login_hm}} ({{ip}})")
+  "{{user:8}} {{tty:12}} {{login_date}} {{login_hm}} ({{ip}})")
 H(r"^who -[au]+(\s+2>\s*/dev/null)?\s*$",
   "           system boot  2026-10-29 06:41\n"
   "admin    + pts/0        2026-12-13 22:51   2days      3411 (10.20.6.41)\n"
-  "{{user}}     + {{tty}}        {{login_date}} {{login_hm}}   00:00        4211 ({{ip}})")
+  "{{user:8}} + {{tty:12}} {{login_date}} {{login_hm}}   00:00        4211 ({{ip}})")
 H(r"^users(\s+2>\s*/dev/null)?\s*$", "admin {{user}}")
-H(r"^who am i(\s+2>\s*/dev/null)?\s*$", "{{user}}     {{tty}}        {{login_date}} {{login_hm}} ({{ip}})")
+H(r"^who am i(\s+2>\s*/dev/null)?\s*$", "{{user:8}} {{tty:12}} {{login_date}} {{login_hm}} ({{ip}})")
 H(r"^whoami(\s+2>\s*/dev/null)?\s*$", "{{user}}")
 H(r"^logname(\s+2>\s*/dev/null)?\s*$", "{{user}}")
 H(r"^id(\s+2>\s*/dev/null)?\s*$", "uid=0(root) gid=0(root) groups=0(root)")
@@ -459,10 +460,10 @@ def _hm(t):
     return int(h) * 60 + int(m)
 
 
-last = "{{user}}    {{tty}}    {{ip}}        {{login_w}}   still logged in\n"
+last = "{{user:8.8}} {{tty:12}} {{ip:16}} {{login_w}}   still logged in\n"
 for l in reversed(M["logins"]):
     dur = _hm(l["until"]) - _hm(l["time"])
-    last += f'{l["user"]:<9}{l["tty"]:<8}{l["from"]:<18}{l["day"]} {l["date"]} {l["time"]} - {l["until"]}  ({dur // 60:02d}:{dur % 60:02d})\n'
+    last += f'{l["user"]:<9}{l["tty"]:<13}{l["from"]:<17}{l["day"]} {l["date"]} {l["time"]} - {l["until"]}  ({dur // 60:02d}:{dur % 60:02d})\n'
 last += "\nwtmp begins Mon Nov  2 04:11:08 2026"
 H(r"^last(\s+-\d+)?(\s+2>\s*/dev/null)?\s*$", last)
 H(r"^last \| head(\s+-n ?\d+)?\s*$", last.split("\n\n")[0])

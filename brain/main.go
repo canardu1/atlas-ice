@@ -293,8 +293,9 @@ type brain struct {
 	rdapNext    time.Time // earliest next RDAP query
 	rdapQueue   []string
 	rdapQueued  map[string]bool
-	rdapLater   []string      // this week's addresses without an owner, asked when nobody waits
-	verifyDelay time.Duration // 0: defaultVerifyDelay
+	netAsked    map[string]time.Time // addresses of the perimeter deck asked about (perimeter.go)
+	rdapLater   []string             // this week's addresses without an owner, asked when nobody waits
+	verifyDelay time.Duration        // 0: defaultVerifyDelay
 	cfg         config
 	hist        *history // the full event log (history.go)
 	siem        *siemOut // the same for a SIEM, when it is on (siem.go)

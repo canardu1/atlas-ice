@@ -162,6 +162,31 @@ class RealDoor(Base):
         self.assertEqual(self.s.collect()["ssh"]["fail7"], 4)  # never counted twice
         self.assertEqual(self.s.collect(8 * 86400)["ssh"]["fail7"], 0)
 
+    def test_who_was_turned_away(self):
+        self.s.accept(ip="198.51.100.4")
+        self.s.ssh("Connection closed by authenticating user root 198.51.100.4 port 4000 [preauth]", pid=6)
+        self.s.ssh("Failed password for root from 203.0.113.6 port 4000 ssh2", pid=8)
+        self.s.ssh("Failed password for root from 203.0.113.6 port 4000 ssh2", pid=8)
+        d = self.s.collect()
+        self.assertEqual(d["refused"], {"198.51.100.4": [1, NOW + 10, NOW + 10, 1], "203.0.113.6": [2, NOW + 10, NOW + 10, 0]})
+        self.assertEqual(sum(v[0] for v in d["refused"].values()), d["ssh"]["fail7"])
+        self.assertNotIn("198.51.100.4", d["touched"])  # the owner is not an attacker
+        self.assertEqual(self.s.collect()["refused"]["203.0.113.6"][0], 2)
+        self.assertEqual(self.s.collect(8 * 86400)["refused"], {})
+
+    def test_an_older_memory_is_not_damaged(self):
+        self.s.ssh("Failed password for root from 203.0.113.6 port 4000 ssh2", pid=8)
+        self.s.collect()
+        p = os.path.join(self.s.out, "state.json")
+        with open(p) as f:
+            st = json.load(f)
+        del st["refused"]
+        with open(p, "w") as f:
+            json.dump(st, f)
+        self.s.ssh("Failed password for root from 203.0.113.6 port 4001 ssh2", at=self.s.t + 30, pid=9)
+        d = self.s.collect()
+        self.assertEqual((d["alerts"], d["refused"]["203.0.113.6"][0], d["touched"]["203.0.113.6"]["ssh"][0]), ([], 2, 2))
+
     def test_hostile_user_name(self):
         self.s.ssh('Invalid user <img src=x> from 1.1.1.1 port 1 from 203.0.113.5 port 4000')
         d = self.s.collect()

@@ -148,7 +148,7 @@ def digest(b):
 
 def new_state(now):
     return {"v": 1, "since": now, "cursor": {}, "hours": {}, "pids": {}, "logins": {}, "known": None,
-            "base": {}, "pending": {}, "changes": [], "slow": {}, "ips": {}}
+            "base": {}, "pending": {}, "changes": [], "slow": {}, "ips": {}, "refused": {}}
 
 
 def load_state(s):
@@ -156,12 +156,14 @@ def load_state(s):
     try:
         with open(path) as f:
             st = json.load(f)
+        if "refused" not in st:  # written before the page listed them: begin with what is known
+            st["refused"] = {ip: list(v["ssh"]) for ip, v in st["ips"].items() if "ssh" in v}
         if st["v"] != 1 or set(new_state(0)) - set(st):
             raise ValueError
         return st
     except FileNotFoundError:
         return new_state(s.now())
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         st = new_state(s.now())
         add_change(st, s.now(), "bad", "monitor", "The memory of this monitor was damaged and starts again from now")
         return st
@@ -192,10 +194,14 @@ def count(st, t, key, n=1):
     h[key] = h.get(key, 0) + n
 
 
-def touch(st, ip, svc, t):
-    e = st["ips"].setdefault(ip, {}).setdefault(svc, [0, int(t), 0])  # times, first, last
-    e[0] += 1
+def tally(d, k, t, n=1):
+    e = d.setdefault(k, [0, int(t), 0])  # times, first, last
+    e[0] += n
     e[1], e[2] = min(e[1], int(t)), max(e[2], int(t))
+
+
+def touch(st, ip, svc, t):
+    tally(st["ips"].setdefault(ip, {}), svc, t)
 
 
 def window(st, now, src, read):
@@ -335,6 +341,7 @@ def read_ssh(s, st, now, acc, keys):
                 p[1] += n
                 count(st, t, "fail", n)
                 touch(st, ip, "ssh", t)
+                tally(st["refused"], ip, t, n)
         return True
 
     ok = window(st, now, "ssh", read)
@@ -759,6 +766,8 @@ def summary(st, now, ssh_ok, tools, slow):
         "trip": {"watch": {k: len(v) for k, v in st["base"].items()},
                  "changes": [{k: c[k] for k in ("t", "level", "kind", "text", "ack")} for c in reversed(st["changes"])][:60]},
         "touched": {ip: v for ip, v in st["ips"].items() if ip not in own},
+        # who the real SSH turned away: times, first, last, and 1 if the same address also logged in
+        "refused": {ip: [*v, int(ip in own)] for ip, v in st["refused"].items()},
         "alerts": alerts_of(st, now, ssh_ok, tools, slow),
     }
 
@@ -776,6 +785,7 @@ def collect(s, write=True):
     st["hours"] = {h: v for h, v in st["hours"].items() if int(h) > now // HOUR - HOURS}
     ips = {ip: {k: v for k, v in sv.items() if v[2] > old} for ip, sv in st["ips"].items()}
     st["ips"] = dict(sorted(((ip, sv) for ip, sv in ips.items() if sv), key=lambda x: -max(v[2] for v in x[1].values()))[:MAX_IPS])
+    st["refused"] = dict(sorted(((ip, v) for ip, v in st["refused"].items() if v[2] > old), key=lambda x: -x[1][2])[:MAX_IPS])
     st["changes"] = [c for c in st["changes"] if c["t"] > now - 30 * DAY or (c["level"] == "bad" and not c["ack"])][-300:]
     out = summary(st, now, ssh_ok, tools, slow)
     if write:

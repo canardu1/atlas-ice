@@ -78,6 +78,114 @@ func TestPerimeterCrossover(t *testing.T) {
 	}
 }
 
+// An address whose card is gone still counts: the event log remembers it.
+func TestPerimeterCrossoverFromTheLog(t *testing.T) {
+	b := testBrain(t)
+	now := time.Now()
+	at := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339) }
+	b.hist.add(Event{T: at(-72 * time.Hour), Stage: 2, IP: "198.51.100.8", Msg: "found the open Redis"})
+	b.hist.add(Event{T: at(-72 * time.Hour), Stage: 3, IP: "198.51.100.9", Msg: "banned by CrowdSec (crowdsecurity/ssh-bf)"})
+	u := now.Unix()
+	perimeterFixture(t, b, u, fmt.Sprintf(`{"198.51.100.8":{"web":[1,%d,%d]},"198.51.100.9":{"web":[1,%d,%d]}}`, u-60, u-60, u-60, u-60))
+	if v := b.perimeterView(now); v.Both != 1 || v.Cross[0].IP != "198.51.100.8" || !v.Cross[0].TrapFirst {
+		t.Fatalf("a ban on a real service is not a visit to a trap: %+v", v.Cross)
+	}
+	b.hist.add(Event{T: at(0), Stage: 1, IP: "198.51.100.9", Msg: "trapped in the fake SSH banner"})
+	if v := b.perimeterView(now); v.Both != 2 {
+		t.Fatalf("new events are added as they come: %+v", v.Cross)
+	}
+}
+
+func refusedFixture(t *testing.T, b *brain, now int64, refused string) {
+	t.Helper()
+	perimeterFixture(t, b, now, `{}`)
+	raw, _ := os.ReadFile(b.cfg.PerimeterFile)
+	os.WriteFile(b.cfg.PerimeterFile, []byte(strings.TrimSuffix(string(raw), "}")+`,"refused":`+refused+`}`), 0o600)
+}
+
+func TestPerimeterRefused(t *testing.T) {
+	b := testBrain(t)
+	now := time.Now()
+	u := now.Unix()
+	at := func(s int64) string { return time.Unix(u+s, 0).UTC().Format(time.RFC3339) }
+	b.hist.add(Event{T: at(-9000), Stage: 2, IP: "198.51.100.1", Msg: "got into the fake shell"})
+	b.hist.add(Event{T: at(-9000), Stage: 1, IP: "198.51.100.2", Msg: "trapped in the fake SSH banner"})
+	b.hist.add(Event{T: at(-10), Stage: 2, IP: "198.51.100.3", Msg: "got into the fake shell"})
+	b.S.Nets = map[string]*NetInfo{"a": {Start: "185.220.100.0", End: "185.220.100.255", Org: "The Shadowserver Foundation, Inc.", Country: "us", At: at(0)}}
+	refusedFixture(t, b, u, fmt.Sprintf(`{"198.51.100.1":[4,%d,%d,0],"198.51.100.2":[1,%d,%d,0],"198.51.100.3":[1,%d,%d,0],"185.220.100.7":[1,%d,%d,0],"3.3.3.3":[1,%d,%d,1],"5.5.5.5":[1,%d,%d,0]}`,
+		u-8000, u-7000, u-600, u-600, u-500, u-500, u-400, u-400, u-300, u-300, u-200, u-200))
+	v := b.perimeterView(now)
+	got := ""
+	for _, r := range v.Refused {
+		got += fmt.Sprintf("%s=%s/%s/%v ", r.IP, r.Order, r.Who, r.Own)
+	}
+	want := "198.51.100.1=shell//false 5.5.5.5=//false 3.3.3.3=//true 185.220.100.7=/Shadowserver/false 198.51.100.3=real//false 198.51.100.2=trap//false "
+	if got != want || v.RefusedAll != 6 {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	if r := v.Refused[3]; !r.Scan || r.CC != "US" {
+		t.Fatalf("research scanner: %+v", r)
+	}
+	if strings.Join(b.rdapQueue, " ") != "5.5.5.5" {
+		t.Fatalf("asked about %v: the owner's address must stay out", b.rdapQueue)
+	}
+	b.rdapQueue, b.rdapQueued = nil, nil
+	b.perimeterView(now.Add(time.Minute))
+	if len(b.rdapQueue) != 0 {
+		t.Fatal("not asked again every minute")
+	}
+	if n := len(v.Alerts); n != 2 || v.Alerts[1].Text != "1 address went from the fake shell to your real SSH" || v.Alerts[1].Level != "warn" {
+		t.Fatalf("alerts: %+v", v.Alerts)
+	}
+	b.allowIPs = map[string]bool{"198.51.100.1": true}
+	if v := b.perimeterView(now); len(v.Alerts) != 1 || !b.realPathOf("198.51.100.1").Allowed {
+		t.Fatalf("the owner trying the traps raises no alarm: %+v", v.Alerts)
+	}
+	b.allowIPs = nil
+	// it knocked on the real door, then found the fake shell, then came back
+	b.hist.add(Event{T: at(-5000), Stage: 2, IP: "198.51.100.4", Msg: "got into the fake shell"})
+	refusedFixture(t, b, u, fmt.Sprintf(`{"198.51.100.2":[1,%d,%d,0],"198.51.100.4":[4,%d,%d,0]}`, u-60, u-60, u-6000, u-4000))
+	if v := b.perimeterView(now); len(v.Alerts) != 2 || v.Refused[0].Order != "back" || b.realPathOf("198.51.100.4").Order != "back" {
+		t.Fatalf("back from the fake shell: %+v %+v", v.Alerts, v.Refused)
+	}
+	refusedFixture(t, b, u, fmt.Sprintf(`{"198.51.100.1":[4,%d,%d,0]}`, u-90000, u-90000))
+	if v := b.perimeterView(now); len(v.Alerts) != 1 {
+		t.Fatalf("the alarm ends after a day, and wants the fake shell first: %+v", v.Alerts)
+	}
+}
+
+func TestDossierOfTheRealDoor(t *testing.T) {
+	b := testBrain(t)
+	u := time.Now().Unix()
+	at := func(s int64) string { return time.Unix(u+s, 0).UTC().Format(time.RFC3339) }
+	b.hist.add(Event{T: at(-9000), Stage: 2, IP: "198.51.100.1", Msg: "got into the fake shell", CC: "NL", Country: "Netherlands"})
+	b.hist.add(Event{T: at(-9000), Stage: 2, IP: "198.51.100.11", Msg: "found the open Redis"})
+	refusedFixture(t, b, u, fmt.Sprintf(`{"198.51.100.1":[4,%d,%d,0],"203.0.113.8":[1,%d,%d,0],"3.3.3.3":[1,%d,%d,1]}`, u-8000, u-7000, u-60, u-60, u-60, u-60))
+	d := b.fullDossier("203.0.113.8")
+	r, _ := d["real"].(*realPath)
+	if r == nil || r.Order != "" || r.TrapFirst != 0 || r.Since == "" || len(r.Services) != 1 || !r.Services[0].Refused || d["seenOnly"] != true || d["gone"] != nil {
+		t.Fatalf("never in a trap: %+v %+v", d, r)
+	}
+	d = b.fullDossier("198.51.100.1")
+	r = d["real"].(*realPath)
+	if r.Order != "shell" || r.Shell != u-9000 || d["gone"] != true || d["country"] != "Netherlands" || len(d["timeline"].([]Beat)) != 1 {
+		t.Fatalf("fake shell first: %+v %+v", d, r)
+	}
+	if d = b.fullDossier("3.3.3.3"); d["abuse"] != nil || !d["real"].(*realPath).Own {
+		t.Fatalf("nobody is asked about the owner's address: %+v", d)
+	}
+	if d = b.fullDossier("198.51.100.11"); d["real"] != nil || d["gone"] != true {
+		t.Fatalf("a card that is gone comes back from the log: %+v", d)
+	}
+	if d = b.fullDossier("203.0.113.99"); d != nil {
+		t.Fatalf("nothing known: %+v", d)
+	}
+	b.cfg.PerimeterOff = true
+	if d = b.fullDossier("203.0.113.8"); d != nil {
+		t.Fatalf("monitor turned off: %+v", d)
+	}
+}
+
 func TestPerimeterIsPrivate(t *testing.T) {
 	b, h := routeBrain(t, "tok")
 	b.cfg.Public = true

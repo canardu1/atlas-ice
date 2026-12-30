@@ -1,0 +1,1850 @@
+diff --git a/internal/protocols/strategies/SSH/accounts.go b/internal/protocols/strategies/SSH/accounts.go
+index 67ca641..64de3db 100644
+--- a/internal/protocols/strategies/SSH/accounts.go
++++ b/internal/protocols/strategies/SSH/accounts.go
+@@ -376,6 +376,8 @@ func (fs *fakeFS) feedPending(line string) (string, bool) {
+ 		fs.pend = nil
+ 		out, ok := fs.vaultUnseal(line)
+ 		return fs.settle(p, out, ok), true
++	case "sudo":
++		return fs.feedSudo(p), true
+ 	case "passwd":
+ 		rootFlow := fs.user == "root"
+ 		need := 2
+diff --git a/internal/protocols/strategies/SSH/fakefs.go b/internal/protocols/strategies/SSH/fakefs.go
+index e2bd67c..8026b86 100644
+--- a/internal/protocols/strategies/SSH/fakefs.go
++++ b/internal/protocols/strategies/SSH/fakefs.go
+@@ -67,6 +67,7 @@ type fakeEnt struct {
+ 	own  string // "user group"
+ 	dev  string // major, minor of a device node: "188, 0"
+ 	link string // what a symbolic link points at (links.go)
++	sums string // size and checksums of an upload whose content is not kept (scprecv.go)
+ }
+ 
+ type fakeProc struct {
+@@ -134,6 +135,8 @@ type fakeFS struct {
+ 	born               int64           // when this login began, unix seconds
+ 	side               string          // what the last program wrote to stderr (unpack.go)
+ 	codeSure, codeKept bool            // the last status was set on purpose; it was copied out of a block
++	linked             bool            // the visitor has made a symbolic link (links.go)
++	asLinks            bool            // the command running works on links, not on what they lead to
+ 	units              map[string]bool // services a visitor enabled ("on x") or started ("up x") (units.go)
+ }
+ 
+@@ -456,7 +459,10 @@ func (fs *fakeFS) resolve(p string) string {
+ 	if !strings.HasPrefix(p, "/") {
+ 		p = fs.cwd + "/" + p
+ 	}
+-	return cleanPath(p)
++	if p = cleanPath(p); fs.linked && !fs.asLinks {
++		p = fs.throughLinks(p)
++	}
++	return p
+ }
+ 
+ // fsZone reports whether the path lives in the part of the filesystem we own
+@@ -527,7 +533,7 @@ func (fs *fakeFS) putFile(p string, e *fakeEnt) {
+ 	}
+ 	room := fakeFSMaxBytes
+ 	for k, x := range fs.ents {
+-		if k != p {
++		if k != p && x != e { // a second name of the same file takes no room
+ 			room -= len(x.data)
+ 		}
+ 	}
+@@ -1343,6 +1349,15 @@ func (fs *fakeFS) execWords(raw string, answer func(string) (string, string), st
+ 	} else {
+ 		out, ok, name, owned = fs.runCmd(cmdline, bg, answer, stdin)
+ 	}
++	if !owned && len(tk) > 1 && tk[0] == "sudo" {
++		if o, good, again, hit := fs.sudoCmd(tk[1:], stdin); hit && again == nil {
++			out, ok, name, owned, fs.exact = o, good, "atlas-fakefs", true, true
++		} else if hit { // root's sudo runs it, and asks nothing
++			cmdline = shShow(again)
++			tk = again
++			out, ok, name, owned = fs.runCmd(cmdline, bg, answer, stdin)
++		}
++	}
+ 	exact := false
+ 	if !owned {
+ 		if fs.sc.asks++; fs.sc.asks > scriptAsks || fs.sc.waited > scriptWait {
+@@ -1368,6 +1383,9 @@ func (fs *fakeFS) execWords(raw string, answer func(string) (string, string), st
+ 				out, ok, name = miss, false, "atlas-fakefs"
+ 			}
+ 		}
++		if len(tk) == 1 && !fs.nas && strings.TrimSpace(out) == "" && name != "configured_regex" && !strings.Contains(tk[0], "/") && !fs.program(tk[0]) && !quietAlone[tk[0]] {
++			out, ok, name = fs.notFound(cmdline), false, "atlas-fakefs" // the model did not know what to say
++		}
+ 		// answer-table and AI text rarely carries its last newline; real
+ 		// output does, and the filters after it (and the prompt) rely on it
+ 		if out != "" && !strings.HasSuffix(out, "\n") {
+@@ -1650,6 +1668,8 @@ unwrapped:
+ 		return fs.rmCmd(args[1:])
+ 	case "mv", "rename", "cp":
+ 		return fs.moveCmd(base, args[1:])
++	case "ln":
++		return fs.lnCmd(args[1:])
+ 	case "touch", "truncate":
+ 		return fs.touchCmd(base, args[1:])
+ 	case "chmod":
+@@ -1949,13 +1969,19 @@ func (fs *fakeFS) readCmd(cmd string, args []string) (string, bool, string, bool
+ 				}
+ 				continue
+ 			}
++			if a == "-c" && i+1 < len(args) {
++				if v, err := strconv.Atoi(strings.TrimPrefix(args[i+1], "+")); err == nil {
++					nbytes = v
++				}
++				continue
++			}
+ 			if v, err := strconv.Atoi(strings.TrimLeft(a, "-+")); err == nil {
+ 				n = v
+ 				continue
+ 			}
+ 			continue
+ 		}
+-		if i > 0 && args[i-1] == "-n" {
++		if i > 0 && (args[i-1] == "-n" || args[i-1] == "-c") {
+ 			continue
+ 		}
+ 		files = append(files, a)
+@@ -2333,6 +2359,7 @@ func (fs *fakeFS) mkdirCmd(cmd string, args []string) (string, bool, string, boo
+ }
+ 
+ func (fs *fakeFS) rmCmd(args []string) (string, bool, string, bool) {
++	defer fs.onLinks()()
+ 	force, rec := false, false
+ 	var errs []string
+ 	for _, a := range args {
+@@ -2381,7 +2408,13 @@ func (fs *fakeFS) moveCmd(cmd string, args []string) (string, bool, string, bool
+ 	if len(rest) < 2 {
+ 		return "", true, "", false
+ 	}
+-	dst := fs.resolve(rest[len(rest)-1])
++	dst := fs.resolve(rest[len(rest)-1]) // through the links; what is moved is the link itself
++	if cmd != "cp" {
++		defer fs.onLinks()()
++		if e := fs.ents[dst]; e == nil || !e.dir {
++			dst = fs.resolve(rest[len(rest)-1])
++		}
++	}
+ 	sources := rest[:len(rest)-1]
+ 	if len(sources) > 1 {
+ 		if e := fs.ents[dst]; e == nil || !e.dir {
+@@ -2583,6 +2616,7 @@ func (fs *fakeFS) statCmd(args []string) (string, bool, string, bool) {
+ 	if !known {
+ 		return "", true, "", false
+ 	}
++	defer fs.onLinks()()
+ 	var out strings.Builder
+ 	good := true
+ 	for _, a := range files {
+@@ -2705,7 +2739,7 @@ func (fs *fakeFS) sumCmd(cmd string, args []string) (string, bool, string, bool)
+ 			}
+ 			continue
+ 		}
+-		var h string
++		h := e.sumOf(cmd)
+ 		body := rp + "|" + strconv.FormatInt(e.size, 10)
+ 		real := e.data != "" && int64(len(e.data)) == e.size
+ 		switch {
+diff --git a/internal/protocols/strategies/SSH/fakefs_checks.go b/internal/protocols/strategies/SSH/fakefs_checks.go
+index add92b9..d8aa0fd 100644
+--- a/internal/protocols/strategies/SSH/fakefs_checks.go
++++ b/internal/protocols/strategies/SSH/fakefs_checks.go
+@@ -50,7 +50,15 @@ func (fs *fakeFS) loadFiles(cmdline string, answer func(string) (string, string)
+ 		return
+ 	}
+ 	verb, _, _ := strings.Cut(strings.TrimSpace(cmdline), " ")
+-	for _, m := range reNamedFile.FindAllStringSubmatch(cmdline, 6) {
++	named := reNamedFile.FindAllStringSubmatch(cmdline, 6)
++	if fs.linked { // a link of the visitor's may lead to one
++		for _, w := range tokensVars(cmdline, fs.vars) {
++			if p := fs.throughLinks(fs.resolve(w)); tabledFiles[p] && len(named) < 12 {
++				named = append(named, []string{"", p})
++			}
++		}
++	}
++	for _, m := range named {
+ 		p := m[1]
+ 		if fs.ents[p] != nil {
+ 			continue
+diff --git a/internal/protocols/strategies/SSH/fakefs_ls.go b/internal/protocols/strategies/SSH/fakefs_ls.go
+index 5d4ee5a..48d27a3 100644
+--- a/internal/protocols/strategies/SSH/fakefs_ls.go
++++ b/internal/protocols/strategies/SSH/fakefs_ls.go
+@@ -195,6 +195,13 @@ func (fs *fakeFS) lsCmd(args []string, answer func(string) (string, string)) (st
+ 	var askFiles, askDirs []string
+ 	for _, a := range paths {
+ 		p := fs.resolve(a)
++		if long || self { // the link itself, not what it leads to
++			back := fs.onLinks()
++			if q := fs.resolve(a); !strings.HasSuffix(a, "/") && fs.ents[q] != nil && fs.ents[q].link != "" {
++				p = q
++			}
++			back()
++		}
+ 		if strings.HasPrefix(a, "~") {
+ 			a = p // the shell expands it before ls sees it
+ 		}
+diff --git a/internal/protocols/strategies/SSH/fakefs_samples.go b/internal/protocols/strategies/SSH/fakefs_samples.go
+index e93f8bf..3e15e8b 100644
+--- a/internal/protocols/strategies/SSH/fakefs_samples.go
++++ b/internal/protocols/strategies/SSH/fakefs_samples.go
+@@ -76,13 +76,32 @@ func keepSample(owner, path, data string) {
+ 	os.Chmod(name, 0o600) // an existing file keeps its mode on WriteFile
+ 	samples.used += int64(len(data)) - old
+ 
++	sum := sha256.Sum256([]byte(data))
++	indexSample(dir, map[string]any{"ip": owner, "path": path, "sha256": hex.EncodeToString(sum[:]), "size": len(data)})
++}
++
++// noteSample records a file that is not kept: its name, size and SHA-256.
++func noteSample(owner, path, sum string, size int64) {
++	if owner == "" {
++		return
++	}
++	dir := samplesDir()
++	samples.Lock()
++	defer samples.Unlock()
++	if os.MkdirAll(dir, 0o700) != nil {
++		return
++	}
++	indexSample(dir, map[string]any{"ip": owner, "path": path, "sha256": sum, "size": size, "kept": false})
++}
++
++// indexSample adds a line to the index, with samples locked.
++func indexSample(dir string, l map[string]any) {
+ 	idx := filepath.Join(dir, "index.jsonl")
+ 	if st, err := os.Stat(idx); err == nil && st.Size() > samplesIndexMax {
+ 		return
+ 	}
+-	sum := sha256.Sum256([]byte(data))
+-	line, _ := json.Marshal(map[string]any{"t": time.Now().UTC().Format(time.RFC3339), "ip": owner,
+-		"path": path, "sha256": hex.EncodeToString(sum[:]), "size": len(data)})
++	l["t"] = time.Now().UTC().Format(time.RFC3339)
++	line, _ := json.Marshal(l)
+ 	f, err := os.OpenFile(idx, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+ 	if err != nil {
+ 		return
+diff --git a/internal/protocols/strategies/SSH/hop.go b/internal/protocols/strategies/SSH/hop.go
+index 71bf767..2d5ba3e 100644
+--- a/internal/protocols/strategies/SSH/hop.go
++++ b/internal/protocols/strategies/SSH/hop.go
+@@ -51,7 +51,7 @@ type shellMarks struct {
+ 
+ // away: the line went elsewhere, or waits for a password to go there.
+ func (fs *fakeFS) away() bool {
+-	return fs.hop != nil || fs.leave || fs.pend != nil && (fs.pend.hop != nil || fs.pend.kind == "unseal")
++	return fs.hop != nil || fs.leave || fs.pend != nil && (fs.pend.hop != nil || fs.pend.kind == "unseal" || fs.pend.kind == "sudo")
+ }
+ 
+ // ---------------- ssh ----------------
+diff --git a/internal/protocols/strategies/SSH/links.go b/internal/protocols/strategies/SSH/links.go
+index be6c4e1..63dd80e 100644
+--- a/internal/protocols/strategies/SSH/links.go
++++ b/internal/protocols/strategies/SSH/links.go
+@@ -8,6 +8,7 @@ import (
+ 	"path"
+ 	"strconv"
+ 	"strings"
++	"time"
+ )
+ 
+ // a link nobody can read: a kernel thread has no program, another user's is private
+@@ -117,6 +118,151 @@ func (fs *fakeFS) follow(p string) string {
+ 	return at
+ }
+ 
++// throughLinks is where p leads by the links the visitor made. Those of the
++// system are follow's: most commands know their files by the name typed.
++func (fs *fakeFS) throughLinks(p string) string {
++	todo, at := strings.Split(strings.Trim(p, "/"), "/"), "/"
++	for hops := 0; len(todo) > 0; {
++		c := todo[0]
++		if todo = todo[1:]; c == "" || c == "." {
++			continue
++		} else if c == ".." {
++			at = path.Dir(at)
++			continue
++		}
++		next := path.Join(at, c)
++		e := fs.ents[next]
++		if e == nil || e.link == "" || strings.HasPrefix(next, "/proc/") || strings.HasPrefix(next, "/dev/") {
++			at = next
++			continue
++		}
++		if hops++; hops > 40 {
++			return next + "/" + c // they go round in circles: nothing is there
++		}
++		if strings.HasPrefix(e.link, "/") {
++			at = "/"
++		}
++		todo = append(strings.Split(strings.Trim(e.link, "/"), "/"), todo...)
++	}
++	return at
++}
++
++// onLinks makes resolve stop at a link, for the commands that work on the link
++// itself; what it returns puts that back.
++func (fs *fakeFS) onLinks() func() {
++	was := fs.asLinks
++	fs.asLinks = true
++	return func() { fs.asLinks = was }
++}
++
++// lnCmd is ln: a second name for a file, or a link to a path.
++func (fs *fakeFS) lnCmd(args []string) (string, bool, string, bool) {
++	var soft, force, plain, loud bool
++	var names []string
++	for i, a := range args {
++		if a == "--" {
++			names = append(names, args[i+1:]...)
++			break
++		}
++		if len(a) < 2 || a[0] != '-' {
++			names = append(names, a)
++			continue
++		}
++		switch a {
++		case "--symbolic":
++			a = "-s"
++		case "--force":
++			a = "-f"
++		case "--no-dereference":
++			a = "-n"
++		case "--verbose":
++			a = "-v"
++		}
++		for _, c := range a[1:] {
++			switch c {
++			case 's':
++				soft = true
++			case 'f':
++				force = true
++			case 'n', 'T':
++				plain = true
++			case 'v':
++				loud = true
++			case 'P', 'L', 'i':
++			default:
++				return "", true, "", false
++			}
++		}
++	}
++	fs.exact = true
++	if len(names) == 0 {
++		return "ln: missing file operand\nTry 'ln --help' for more information.\n", false, "atlas-fakefs", true
++	}
++	to := "."
++	if len(names) > 1 {
++		to, names = names[len(names)-1], names[:len(names)-1]
++	}
++	kind, sign := "hard link", " => "
++	if soft {
++		kind, sign = "symbolic link", " -> "
++	}
++	dir := fs.resolve(to)
++	into := fs.ents[dir] != nil && fs.ents[dir].dir || sysDir(dir)
++	defer fs.onLinks()()
++	if at := fs.resolve(to); plain && at != dir {
++		into, dir = false, at
++	} else if !into {
++		dir = at
++	}
++	if len(names) > 1 && !into {
++		return "ln: target '" + to + "' is not a directory\n", false, "atlas-fakefs", true
++	}
++	var out, errs strings.Builder
++	for _, n := range names {
++		p, shown := dir, to
++		if into {
++			p, shown = path.Join(dir, path.Base(n)), strings.TrimSuffix(to, "/")+"/"+path.Base(n)
++		}
++		src := fs.ents[fs.resolve(n)]
++		fail := func(why string) { errs.WriteString("ln: failed to create " + kind + " '" + shown + "'" + why + "\n") }
++		was := fs.ents[p]
++		switch {
++		case !soft && src == nil && !fs.there(fs.resolve(n)):
++			errs.WriteString("ln: failed to access '" + n + "': No such file or directory\n")
++		case !soft && (src != nil && src.dir || src == nil && sysDir(fs.resolve(n))):
++			errs.WriteString("ln: " + n + ": hard link not allowed for directory\n")
++		case !fs.there(path.Dir(p)):
++			fail(": No such file or directory")
++		case was != nil && was.dir && force:
++			errs.WriteString("ln: '" + shown + "': cannot overwrite directory\n")
++		case was != nil && !force:
++			fail(": File exists")
++		case was == nil && len(fs.ents) >= fakeFSMaxEnts:
++			fail(": No space left on device")
++		case soft && len(n) > 4095:
++			fail(" -> '" + n[:64] + "': File name too long")
++		default:
++			switch {
++			case soft:
++				fs.ents[p], fs.linked = &fakeEnt{link: n, size: int64(len(n)), mt: time.Now().Unix()}, true
++			case src != nil:
++				fs.ents[p] = src
++				fs.linked = fs.linked || src.link != ""
++			default: // a program of the system
++				fs.ents[p] = &fakeEnt{bin: true, exec: true, size: binLsSize, mt: binLsTime}
++			}
++			if loud {
++				out.WriteString("'" + shown + "'" + sign + "'" + n + "'\n")
++			}
++		}
++	}
++	if errs.Len() > 0 {
++		fs.stderr = out.Len() == 0
++		return out.String() + errs.String(), false, "atlas-fakefs", true
++	}
++	return out.String(), true, "atlas-fakefs", true
++}
++
+ // there: does the box have p, as far as anyone can tell?
+ func (fs *fakeFS) there(p string) bool {
+ 	if p == "/" || fs.ents[p] != nil || sysDir(p) {
+@@ -218,6 +364,9 @@ func (fs *fakeFS) pathCmd(cmd string, args []string) (string, bool, string, bool
+ 		}
+ 	}
+ 	fs.exact = true
++	if cmd == "readlink" || cmd == "realpath" {
++		defer fs.onLinks()()
++	}
+ 	if len(names) == 0 {
+ 		return cmd + ": missing operand\nTry '" + cmd + " --help' for more information.\n", false, "atlas-fakefs", true
+ 	}
+diff --git a/internal/protocols/strategies/SSH/scprecv.go b/internal/protocols/strategies/SSH/scprecv.go
+new file mode 100644
+index 0000000..99e5213
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/scprecv.go
+@@ -0,0 +1,297 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++//
++// scp -t: a client brings a file here. It is taken like a real machine takes
++// it, and what stays is its name, its size and its hashes. The content goes
++// through the hashes and nowhere else: it is never stored and never run.
++package SSH
++
++import (
++	"bufio"
++	"crypto/md5"
++	"crypto/sha1"
++	"crypto/sha256"
++	"crypto/sha512"
++	"encoding/hex"
++	"errors"
++	"fmt"
++	"io"
++	"path"
++	"regexp"
++	"strconv"
++	"strings"
++	"time"
++)
++
++const (
++	recvFile  = 64 << 20  // one file
++	recvAll   = 128 << 20 // one transfer
++	recvSteps = 512       // files and folders in one transfer
++	recvTime  = 5 * time.Minute
++)
++
++var reScpRecv = regexp.MustCompile(`^(?:/usr/bin/)?scp(?:\s+-[a-zA-Z]+)*\s+-[a-zA-Z]*t[a-zA-Z]*\s+\S`)
++
++// isScpRecv: a client's `scp` asks this machine to take files.
++func isScpRecv(cmd string) bool {
++	return reScpRecv.MatchString(cmd) && !reScpSend.MatchString(cmd) && !strings.ContainsAny(cmd, ";|&<>`$\n")
++}
++
++// slowReader gives up on a client that stays silent, or that never ends.
++type slowReader struct {
++	in    chan []byte
++	left  []byte
++	idle  time.Duration
++	until time.Time
++}
++
++var errSilent = errors.New("the client went silent")
++
++func newSlowReader(r io.Reader, idle time.Duration, quit chan struct{}) *slowReader {
++	s := &slowReader{in: make(chan []byte), idle: idle, until: time.Now().Add(recvTime)}
++	go func() {
++		defer close(s.in)
++		for {
++			buf := make([]byte, 32<<10)
++			n, err := r.Read(buf)
++			if n > 0 {
++				select {
++				case s.in <- buf[:n]:
++				case <-quit:
++					return
++				}
++			}
++			if err != nil {
++				return
++			}
++		}
++	}()
++	return s
++}
++
++func (s *slowReader) Read(p []byte) (int, error) {
++	if len(s.left) == 0 {
++		t := time.NewTimer(min(s.idle, max(0, time.Until(s.until))))
++		defer t.Stop()
++		select {
++		case b, ok := <-s.in:
++			if !ok {
++				return 0, io.EOF
++			}
++			s.left = b
++		case <-t.C:
++			return 0, errSilent
++		}
++	}
++	n := copy(p, s.left)
++	s.left = s.left[n:]
++	return n, nil
++}
++
++// locked runs f with this login's machine held.
++func (s *shellSession) locked(f func(fs *fakeFS)) {
++	s.fs.mu.Lock()
++	defer s.fs.mu.Unlock()
++	s.swapIn()
++	f(s.fs)
++	s.swapOut()
++}
++
++// scpRecv answers `scp -t` for this login. It returns the note for the log.
++func (s *shellSession) scpRecv(cmd string, rw io.ReadWriter, patience time.Duration) string {
++	var notes []string
++	bad := false
++	say := func(what string) bool {
++		bad = true
++		notes = append(notes, "scp: "+what)
++		_, err := io.WriteString(rw, "\x01scp: "+what+"\n")
++		return err == nil
++	}
++	ack := func() bool { _, err := rw.Write([]byte{0}); return err == nil }
++	defer func() {
++		if s.code = 0; bad {
++			s.code = 1
++		}
++	}()
++
++	var deep, wantDir, fits bool
++	var to, typed string
++	s.locked(func(fs *fakeFS) {
++		var names []string
++		for _, a := range tokensVars(cmd, fs.vars)[1:] {
++			if len(a) > 1 && a[0] == '-' && len(names) == 0 {
++				deep = deep || strings.Contains(a, "r") && a != "--"
++				wantDir = wantDir || strings.Contains(a, "d") && a != "--"
++				continue
++			}
++			names = append(names, a)
++		}
++		if len(names) == 1 {
++			typed, fits = names[0], true
++			to = fs.resolve(typed)
++		}
++	})
++	if !fits {
++		say("ambiguous target")
++		return strings.Join(notes, "\n")
++	}
++	isDir := func(p string) (dir, there bool) {
++		s.locked(func(fs *fakeFS) {
++			e := fs.ents[p]
++			dir, there = e != nil && e.dir || e == nil && sysDir(p), e != nil || fs.there(p)
++		})
++		return
++	}
++	if dir, there := isDir(to); wantDir && !dir {
++		why := "No such file or directory"
++		if there {
++			why = "Not a directory"
++		}
++		say(typed + ": " + why)
++		return strings.Join(notes, "\n")
++	}
++
++	quit := make(chan struct{})
++	defer close(quit)
++	in := bufio.NewReaderSize(newSlowReader(rw, patience, quit), 32<<10)
++	line := func() (string, bool) {
++		b, err := in.ReadSlice('\n') // never longer than the buffer
++		return strings.TrimSuffix(string(b), "\n"), err == nil
++	}
++	if !ack() {
++		return ""
++	}
++	type level struct{ p, typed string }
++	at := []level{{to, typed}}
++	var total int64
++transfer:
++	for step := 0; step < recvSteps; step++ {
++		l, ok := line()
++		if !ok || l == "" {
++			break
++		}
++		here := at[len(at)-1]
++		switch l[0] {
++		case 1: // the client could not read a file, and goes on
++			continue
++		case 2:
++			break transfer
++		case 'E':
++			if len(at) == 1 {
++				break transfer
++			}
++			at = at[:len(at)-1]
++			if !ack() {
++				break transfer
++			}
++			continue
++		case 'T':
++			if !ack() {
++				break transfer
++			}
++			continue
++		case 'C', 'D':
++		default:
++			say("protocol error: expected control record")
++			break transfer
++		}
++		f := strings.SplitN(l[1:], " ", 3)
++		mode, err := strconv.ParseUint(f[0], 8, 16)
++		if err != nil || len(f) != 3 {
++			say("protocol error: mode not delimited")
++			break
++		}
++		size, err := strconv.ParseInt(f[1], 10, 64)
++		if err != nil || size < 0 {
++			say("protocol error: size not delimited")
++			break
++		}
++		name := f[2]
++		if name == "" || name == "." || name == ".." || strings.Contains(name, "/") || len(name) > 255 {
++			say("error: unexpected filename: " + cutName(name))
++			break
++		}
++		if l[0] == 'D' && !deep {
++			say("protocol error: received directory without -r")
++			break
++		}
++		p, shown := here.p, here.typed
++		dir, there := isDir(p)
++		if dir {
++			p, shown = path.Join(p, name), strings.TrimSuffix(shown, "/")+"/"+name
++			dir, there = isDir(p)
++		}
++		why := ""
++		s.locked(func(fs *fakeFS) {
++			parent := fs.ents[path.Dir(p)]
++			switch {
++			case parent != nil && !parent.dir:
++				why = "Not a directory"
++			case parent == nil && !sysDir(path.Dir(p)):
++				why = "No such file or directory"
++			case fs.denied(p, true):
++				why = "Permission denied"
++			case l[0] == 'C' && dir:
++				why = "Is a directory"
++			case l[0] == 'D' && there && !dir:
++				why = "Not a directory"
++			case size > recvFile || total+size > recvAll || fs.ents[p] == nil && len(fs.ents) >= fakeFSMaxEnts:
++				why = "No space left on device"
++			case l[0] == 'D' && !there:
++				fs.putFile(p, &fakeEnt{dir: true, size: 4096, mt: time.Now().Unix()})
++			}
++		})
++		if why != "" {
++			if !say(shown + ": " + why) {
++				break
++			}
++			if l[0] == 'D' {
++				break // scp ends there
++			}
++			continue
++		}
++		if !ack() {
++			break
++		}
++		if l[0] == 'D' {
++			at = append(at, level{p, shown})
++			continue
++		}
++		total += size
++		m5, s1, s2, s5 := md5.New(), sha1.New(), sha256.New(), sha512.New()
++		if n, err := io.CopyN(io.MultiWriter(m5, s1, s2, s5), in, size); err != nil || n != size {
++			break
++		}
++		if end, err := in.ReadByte(); err != nil || end != 0 {
++			break
++		}
++		sum := hex.EncodeToString(s2.Sum(nil))
++		s.locked(func(fs *fakeFS) {
++			fs.putFile(p, &fakeEnt{bin: true, exec: mode&0o111 != 0, size: size, mt: time.Now().Unix(),
++				sums: fmt.Sprintf("%d %x %x %s %x", size, m5.Sum(nil), s1.Sum(nil), sum, s5.Sum(nil))})
++		})
++		noteSample(s.ip, p, sum, size)
++		notes = append(notes, fmt.Sprintf("received %s (%d bytes, sha256 %s), not kept", p, size, sum))
++		if !ack() {
++			break
++		}
++	}
++	return strings.Join(notes, "\n")
++}
++
++func cutName(n string) string {
++	if len(n) > 255 {
++		n = n[:255]
++	}
++	return n
++}
++
++// sumOf is a checksum taken while the file came in; "" when there is none, or
++// the file has changed since.
++func (e *fakeEnt) sumOf(cmd string) string {
++	f := strings.Fields(e.sums)
++	i := map[string]int{"md5sum": 1, "sha1sum": 2, "sha256sum": 3, "sha512sum": 4}[cmd]
++	if len(f) != 5 || i == 0 || f[0] != strconv.FormatInt(e.size, 10) || e.data != "" {
++		return ""
++	}
++	return f[i]
++}
+diff --git a/internal/protocols/strategies/SSH/scprecv_test.go b/internal/protocols/strategies/SSH/scprecv_test.go
+new file mode 100644
+index 0000000..6155c18
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/scprecv_test.go
+@@ -0,0 +1,181 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++package SSH
++
++import (
++	"crypto/md5"
++	"crypto/sha256"
++	"encoding/hex"
++	"fmt"
++	"io"
++	"net"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/beelzebub-labs/beelzebub/v3/internal/parser"
++	gossh "golang.org/x/crypto/ssh"
++)
++
++// scpPush speaks the sending side: each step is written, then its answer read.
++func scpPush(t *testing.T, s *shellSession, cmd string, patience time.Duration, steps ...string) (answers []string, note string) {
++	t.Helper()
++	a, b := net.Pipe()
++	done := make(chan string, 1)
++	go func() { n := s.scpRecv(cmd, b, patience); b.Close(); done <- n }()
++	a.SetDeadline(time.Now().Add(5 * time.Second))
++	buf := make([]byte, 4096)
++	answer := func() bool {
++		n, err := a.Read(buf)
++		if n > 0 {
++			answers = append(answers, string(buf[:n]))
++		}
++		return err == nil
++	}
++	if answer() {
++		for _, st := range steps {
++			if _, err := io.WriteString(a, st); err != nil || !answer() {
++				break
++			}
++		}
++	}
++	a.Close()
++	return answers, <-done
++}
++
++func TestIsScpRecv(t *testing.T) {
++	for c, want := range map[string]bool{"scp -t /tmp/x": true, `scp -qt "/var/tmp/.a b"`: true, "scp -r -t /tmp": true, "/usr/bin/scp -p -t -- x": true,
++		"scp -f /a": false, "scp a root@198.51.100.9:/tmp": false, "scp -t /tmp/x; id": false, "scp -t $(id)": false, "scp -i t x y": false} {
++		if isScpRecv(c) != want {
++			t.Errorf("%s: want %v", c, want)
++		}
++	}
++}
++
++func TestScpUploadIsNamedAndHashedNotKept(t *testing.T) {
++	dir := t.TempDir()
++	t.Setenv("ATLAS_SAMPLES_DIR", dir)
++	resetSamples()
++	defer resetSamples()
++	const body = "\x7fELF invented payload, never to be stored\n"
++	sum := sha256.Sum256([]byte(body))
++	s := newShellSession("SSHscp-up", "root", "198.51.100.60")
++	got, note := scpPush(t, s, `scp -qt "/var/tmp/xinetd"`, time.Second, fmt.Sprintf("C0755 %d xinetd\n", len(body)), body+"\x00")
++	if strings.Join(got, "|") != "\x00|\x00|\x00" {
++		t.Fatalf("answers %q", got)
++	}
++	want := fmt.Sprintf("received /var/tmp/xinetd (%d bytes, sha256 %x), not kept", len(body), sum)
++	if note != want || s.code != 0 {
++		t.Fatalf("note %q, exit %d", note, s.code)
++	}
++	out := sessRun(s, "ls -l /var/tmp/xinetd; md5sum /var/tmp/xinetd; sha256sum /var/tmp/xinetd; wc -c < /var/tmp/xinetd")
++	m := md5.Sum([]byte(body))
++	for _, w := range []string{"-rwxr-xr-x 1 root root ", hex.EncodeToString(m[:]) + "  /var/tmp/xinetd\n", hex.EncodeToString(sum[:]) + "  /var/tmp/xinetd\n", fmt.Sprintf("\n%d\n", len(body))} {
++		if !strings.Contains(out, w) {
++			t.Errorf("no %q in %q", w, out)
++		}
++	}
++	if out := sessRun(s, "head -c 4 /var/tmp/xinetd | wc -c; tail -c 2 /var/tmp/xinetd | wc -c"); out != "4\n2\n" {
++		t.Errorf("head -c: %q", out)
++	}
++	if e := s.fs.ents["/var/tmp/xinetd"]; e == nil || e.data != "" {
++		t.Error("the content was kept in memory")
++	}
++	if m, _ := filepath.Glob(filepath.Join(dir, "*.bin")); len(m) > 0 {
++		t.Errorf("the content was kept on disk: %v", m)
++	}
++	idx, _ := os.ReadFile(filepath.Join(dir, "index.jsonl"))
++	if l := string(idx); !strings.Contains(l, hex.EncodeToString(sum[:])) || !strings.Contains(l, `"kept":false`) || !strings.Contains(l, `"path":"/var/tmp/xinetd"`) || strings.Contains(l, "invented") {
++		t.Errorf("index %q", l)
++	}
++}
++
++func TestScpUploadTree(t *testing.T) {
++	t.Setenv("ATLAS_SAMPLES_DIR", t.TempDir())
++	s := newShellSession("SSHscp-tree", "root", "198.51.100.61")
++	got, _ := scpPush(t, s, "scp -r -p -t /tmp", time.Second, "D0755 0 kit\n", "T1700000000 0 1700000000 0\n", "C0644 3 a\n", "abc\x00", "D0700 0 sub\n", "C0644 0 b\n", "\x00", "E\n", "E\n")
++	if len(got) != 10 || strings.Trim(strings.Join(got, ""), "\x00") != "" {
++		t.Fatalf("answers %q", got)
++	}
++	if out := sessRun(s, "find /tmp/kit | sort"); out != "/tmp/kit\n/tmp/kit/a\n/tmp/kit/sub\n/tmp/kit/sub/b\n" {
++		t.Errorf("%q", out)
++	}
++}
++
++func TestScpUploadRefused(t *testing.T) {
++	t.Setenv("ATLAS_SAMPLES_DIR", t.TempDir())
++	s := newShellSession("SSHscp-no", "root", "198.51.100.62")
++	for _, c := range []struct{ cmd, head, want string }{
++		{"scp -t /none/x", "C0644 3 x\n", "\x01scp: /none/x: No such file or directory\n"},
++		{"scp -t /tmp", "C0644 3 ../../etc/x\n", "\x01scp: error: unexpected filename: ../../etc/x\n"},
++		{"scp -t /tmp", "C0644 3 ..\n", "\x01scp: error: unexpected filename: ..\n"},
++		{"scp -t /tmp", "C0644 -3 x\n", "\x01scp: protocol error: size not delimited\n"},
++		{"scp -t /tmp", "D0755 0 d\n", "\x01scp: protocol error: received directory without -r\n"},
++		{"scp -t /tmp/big", "C0644 99999999999 big\n", "\x01scp: /tmp/big: No space left on device\n"},
++		{"scp -t /tmp", "hello\n", "\x01scp: protocol error: expected control record\n"},
++	} {
++		got, _ := scpPush(t, s, c.cmd, time.Second, c.head)
++		if len(got) != 2 || got[1] != c.want || s.code != 1 {
++			t.Errorf("%s, %q: answers %q, exit %d", c.cmd, c.head, got, s.code)
++		}
++	}
++	if got, _ := scpPush(t, s, "scp -d -t /tmp/none", time.Second); len(got) != 1 || got[0] != "\x01scp: /tmp/none: No such file or directory\n" {
++		t.Errorf("%q", got)
++	}
++	// cut short: nothing lands
++	if _, note := scpPush(t, s, "scp -t /tmp/half", time.Second, "C0644 100 half\n"); note != "" || s.fs.ents["/tmp/half"] != nil {
++		t.Errorf("half a file landed: %q", note)
++	}
++}
++
++func TestScpUploadSilentClient(t *testing.T) {
++	a, b := net.Pipe()
++	defer a.Close()
++	go io.Copy(io.Discard, a)
++	s := newShellSession("SSHscp-idle", "root", "198.51.100.63")
++	start := time.Now()
++	s.scpRecv("scp -t /tmp/x", b, 50*time.Millisecond)
++	if time.Since(start) > 2*time.Second {
++		t.Fatal("a client that never sends must not hold the session")
++	}
++}
++
++// Over a real connection: the bytes, the exit status and the log agree.
++func TestScpUploadOverSSH(t *testing.T) {
++	t.Setenv("ATLAS_SAMPLES_DIR", t.TempDir())
++	ln, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	addr := ln.Addr().String()
++	ln.Close()
++	if err := (&SSHStrategy{}).Init(parser.BeelzebubServiceConfiguration{Address: addr, ServerName: "backup-office", DeadlineTimeoutSeconds: 30, PasswordRegex: "^test$"}, &lockedTracer{}); err != nil {
++		t.Fatal(err)
++	}
++	var c *gossh.Client
++	for i := 0; i < 100; i++ {
++		if c, err = gossh.Dial("tcp", addr, &gossh.ClientConfig{User: "root", Auth: []gossh.AuthMethod{gossh.Password("test")}, HostKeyCallback: gossh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second}); err == nil {
++			break
++		}
++		time.Sleep(30 * time.Millisecond)
++	}
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer c.Close()
++	for cmd, want := range map[string]string{"scp -t /tmp/up": "\x00\x00\x00", "scp -t /none/up": "\x00\x01scp: /none/up: No such file or directory\n"} {
++		s, err := c.NewSession()
++		if err != nil {
++			t.Fatal(err)
++		}
++		s.Stdin = strings.NewReader("C0644 2 up\nhi\x00")
++		if want[1] == 1 {
++			s.Stdin = strings.NewReader("C0644 2 up\n")
++		}
++		out, err := s.Output(cmd)
++		if string(out) != want || (err != nil) != (want[1] == 1) {
++			t.Errorf("%s: %q, %v", cmd, out, err)
++		}
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/script_run.go b/internal/protocols/strategies/SSH/script_run.go
+index ec47c1e..4dd5c62 100644
+--- a/internal/protocols/strategies/SSH/script_run.go
++++ b/internal/protocols/strategies/SSH/script_run.go
+@@ -1150,6 +1150,10 @@ func (t *testArgs) one(flag, p string) bool {
+ 	if p == "" {
+ 		return false
+ 	}
++	if flag == "-L" || flag == "-h" {
++		defer fs.onLinks()()
++		return fs.linkOf(fs.resolve(p)) != ""
++	}
+ 	rp := fs.resolve(p)
+ 	e := fs.ents[rp]
+ 	if e == nil && sysDir(rp) {
+@@ -1182,7 +1186,7 @@ func (t *testArgs) one(flag, p string) bool {
+ 	case "-O", "-G":
+ 		return e != nil
+ 	}
+-	return false // no links, sockets, pipes or block devices here
++	return false // no sockets, pipes or block devices here
+ }
+ 
+ // ---------------- the redirections after a block ----------------
+diff --git a/internal/protocols/strategies/SSH/sessionvars.go b/internal/protocols/strategies/SSH/sessionvars.go
+index 881c57d..7b3a0b3 100644
+--- a/internal/protocols/strategies/SSH/sessionvars.go
++++ b/internal/protocols/strategies/SSH/sessionvars.go
+@@ -139,6 +139,8 @@ func upDaysHours(sec int64) string {
+ 	return fmt.Sprintf("%d days, %2d:%02d", sec/86400, (sec%86400)/3600, (sec%3600)/60)
+ }
+ 
++var reWidth = regexp.MustCompile(`^\d{1,2}(?:\.\d{1,2})?$`)
++
+ var slotRe = regexp.MustCompile(`\{\{([A-Za-z0-9_]+)(?::([^{}]*))?\}\}`)
+ 
+ // render fills the {{...}} slots in a fixed answer. groups are the capture
+@@ -152,6 +154,12 @@ func (v *sessionVars) render(out string, groups []string) string {
+ 	return slotRe.ReplaceAllStringFunc(out, func(slot string) string {
+ 		m := slotRe.FindStringSubmatch(slot)
+ 		name, arg := m[1], m[2]
++		if arg != "" { // a column: {{user:8}} is as wide as 8, {{user:8.8}} never wider
++			switch text := (map[string]string{"ip": v.ip, "user": v.user, "tty": v.tty})[name]; {
++			case text != "" && reWidth.MatchString(arg):
++				return fmt.Sprintf("%-"+arg+"s", text)
++			}
++		}
+ 		switch name {
+ 		case "ip":
+ 			return v.ip
+diff --git a/internal/protocols/strategies/SSH/ssh.go b/internal/protocols/strategies/SSH/ssh.go
+index 7722f7c..f0ed96b 100644
+--- a/internal/protocols/strategies/SSH/ssh.go
++++ b/internal/protocols/strategies/SSH/ssh.go
+@@ -89,7 +89,11 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 					}
+ 					var commandOutput, handlerName string
+ 					scp := isScpSend(sess.RawCommand()) // ATLAS//ICE (fakefs_copy.go)
+-					if scp {
++					if isScpRecv(sess.RawCommand()) {   // ATLAS//ICE (scprecv.go)
++						scp = true
++						commandOutput = shell.scpRecv(sess.RawCommand(), sess, 30*time.Second)
++						handlerName = "atlas-fakefs"
++					} else if scp {
+ 						commandOutput = shell.scpSend(sess.RawCommand(), sess, 30*time.Second)
+ 						handlerName = "atlas-fakefs"
+ 					} else {
+@@ -119,7 +123,7 @@ func (sshStrategy *SSHStrategy) Init(servConf parser.BeelzebubServiceConfigurati
+ 						Handler:       handlerName,
+ 						Metadata:      shell.facts(""),
+ 					})
+-					if n := shell.code; n > 0 && !scp { // ATLAS//ICE: upstream always says 0
++					if n := shell.code; n > 0 && (!scp || isScpRecv(sess.RawCommand())) { // ATLAS//ICE: upstream always says 0
+ 						sess.Exit(n)
+ 					}
+ 					return
+diff --git a/internal/protocols/strategies/SSH/sudo.go b/internal/protocols/strategies/SSH/sudo.go
+new file mode 100644
+index 0000000..13fb27e
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/sudo.go
+@@ -0,0 +1,134 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++//
++// sudo in front of what the files do not answer. The model had it ask for
++// root's password and fail three times before anything was typed.
++package SSH
++
++import (
++	"path"
++	"strings"
++)
++
++const sudoTries = 3
++
++// sudoLine is a sudo command line taken apart.
++type sudoLine struct {
++	stdin, quiet, list, drop, shell bool // -S, -n, -l, -k or -v, -i or -s
++	argv                            []string
++}
++
++func parseSudo(args []string) (l sudoLine, ok bool) {
++	for i := 0; i < len(args); i++ {
++		a := args[i]
++		switch {
++		case a == "--":
++			l.argv = args[i+1:]
++			return l, true
++		case strings.HasPrefix(a, "--"):
++			switch a {
++			case "--stdin":
++				l.stdin = true
++			case "--non-interactive":
++				l.quiet = true
++			case "--list":
++				l.list = true
++			case "--login", "--shell":
++				l.shell = true
++			case "--reset-timestamp", "--remove-timestamp", "--validate":
++				l.drop = true
++			default:
++				return l, false
++			}
++		case len(a) > 1 && a[0] == '-':
++			for j := 1; j < len(a); j++ {
++				switch a[j] {
++				case 'S':
++					l.stdin = true
++				case 'n':
++					l.quiet = true
++				case 'l':
++					l.list = true
++				case 'i', 's':
++					l.shell = true
++				case 'k', 'K', 'v':
++					l.drop = true
++				case 'A', 'b', 'E', 'H', 'P':
++				case 'u', 'g', 'p', 'C', 'D', 'h', 'r', 't', 'T', 'U', 'R': // they take a value
++					if j+1 == len(a) {
++						i++
++					}
++					j = len(a)
++				default:
++					return l, false
++				}
++			}
++		case reVarAssign.MatchString(a):
++		default:
++			l.argv = args[i:]
++			return l, true
++		}
++	}
++	return l, l.shell || l.list || l.drop
++}
++
++// sudoCmd answers a sudo line. again is the command to run without it.
++func (fs *fakeFS) sudoCmd(args []string, stdin string) (out string, ok bool, again []string, hit bool) {
++	l, known := parseSudo(args)
++	if !known || fs.nas {
++		return "", false, nil, false
++	}
++	if fs.user == "root" {
++		fs.stderr = false
++		switch {
++		case l.list:
++			return "Matching Defaults entries for root on " + fs.m.Hostname + ":\n    env_reset, mail_badpass, secure_path=/usr/local/sbin\\:/usr/local/bin\\:/usr/sbin\\:/usr/bin\\:/sbin\\:/bin\\:/snap/bin, use_pty\n\n" +
++				"User root may run the following commands on " + fs.m.Hostname + ":\n    (ALL : ALL) ALL\n", true, nil, true
++		case len(l.argv) == 0: // a shell of root's, in a shell of root's
++			return "", true, nil, true
++		case path.Base(l.argv[0]) == "su" && (len(l.argv) == 1 || len(l.argv) == 2 && strings.Trim(l.argv[1], "-l") == "" || l.argv[len(l.argv)-1] == "root" && len(l.argv) < 4):
++			return "", true, nil, true
++		}
++		return "", true, l.argv, true
++	}
++	ask := "[sudo] password for " + fs.user + ": "
++	fs.stderr = true
++	switch {
++	case l.drop && len(l.argv) == 0 && !l.shell && !strings.Contains(strings.Join(args, " "), "v"):
++		return "", true, nil, true
++	case l.quiet:
++		return "sudo: a password is required\n", false, nil, true
++	case l.stdin && (stdin != "" || !fs.interactive):
++		typed := inLines(stdin)
++		if len(typed) >= sudoTries {
++			return strings.Repeat(ask+"Sorry, try again.\n", sudoTries-1) + ask + "sudo: 3 incorrect password attempts\n", false, nil, true
++		}
++		out = strings.Repeat(ask+"Sorry, try again.\n", len(typed)) + ask + "\nsudo: no password was provided\n"
++		if n := len(typed); n == 1 {
++			out += "sudo: 1 incorrect password attempt\n"
++		} else if n > 1 {
++			out += "sudo: 2 incorrect password attempts\n"
++		} else {
++			out += "sudo: a password is required\n"
++		}
++		return out, false, nil, true
++	case !fs.interactive || fs.sc.sub > 0:
++		return "sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper\nsudo: a password is required\n", false, nil, true
++	}
++	fs.stderr = false // the question goes to the terminal, whatever 2> says
++	fs.pend = &pendingInput{kind: "sudo", user: fs.user, prompts: []string{ask}}
++	return ask, true, nil, true
++}
++
++// feedSudo is a password typed at the question: never the right one.
++func (fs *fakeFS) feedSudo(p *pendingInput) string {
++	if len(p.answers) < sudoTries {
++		return "Sorry, try again.\n" + p.prompts[0]
++	}
++	fs.pend = nil
++	return fs.settle(p, "sudo: 3 incorrect password attempts\n", false)
++}
++
++// quietAlone are programs of this machine that print nothing when run with no
++// arguments, and that knownBins does not have.
++var quietAlone = wordSet(`ldconfig depmod partprobe newaliases updatedb newgrp sg htop byobu bitcoind smsd qdrant ollama postgres nginx containerd dockerd
++	plymouth fstrim mandb swapon udevadm irqbalance cron atd rsyslogd chronyd agetty killall5 telinit resolvconf setterm stty mesg wait jobs bg fg pwconv grpconv`)
+diff --git a/internal/protocols/strategies/SSH/sudo_test.go b/internal/protocols/strategies/SSH/sudo_test.go
+new file mode 100644
+index 0000000..3c4e6c7
+--- /dev/null
++++ b/internal/protocols/strategies/SSH/sudo_test.go
+@@ -0,0 +1,200 @@
++// ATLAS//ICE addition, not part of upstream Beelzebub.
++package SSH
++
++import (
++	"os"
++	"strings"
++	"testing"
++	"time"
++)
++
++// What the model said until 2026-12-30: three prompts for root's password, all
++// failed before anything was typed.
++func TestSudoAsksTheUsersOwnPassword(t *testing.T) {
++	model := func(c string) (string, string) {
++		if strings.HasPrefix(c, "sudo") {
++			return "[sudo] password for root: Sorry, try again.\nsudo: 3 incorrect password attempts\n", "LLMHoneypot"
++		}
++		if c == "id" {
++			return "uid=0(root) gid=0(root) groups=0(root)", "configured_regex"
++		}
++		return "", "LLMHoneypot"
++	}
++	run := func(s *shellSession, c string) string { out, _ := s.exec(c, model); return out }
++
++	s := newShellSession("SSHsudo-xr", "xr", "198.51.100.40")
++	s.interactive = true
++	for _, c := range []string{"sudo su", "sudo su -", "sudo -i", "sudo id", "sudo -u postgres psql"} {
++		if out := run(s, c+"; echo after"); out != "[sudo] password for xr: " || !s.asking() || !s.hidden() {
++			t.Fatalf("%s: %q asking %v", c, out, s.asking())
++		}
++		for i := 0; i < 2; i++ {
++			if out := run(s, "guess"); out != "Sorry, try again.\n[sudo] password for xr: " {
++				t.Fatalf("%s: %q", c, out)
++			}
++		}
++		if out := run(s, "guess"); out != "sudo: 3 incorrect password attempts\nafter\n" || s.asking() {
++			t.Fatalf("%s: %q", c, out)
++		}
++	}
++	if out := run(s, "sudo su && echo in"); !s.asking() {
++		t.Fatalf("%q", out)
++	}
++	s.cancel()
++	if out := run(s, "history | grep -c gues[s]"); out != "0\n" {
++		t.Fatalf("what was typed at the question is in the history: %q", out)
++	}
++
++	// one command, without a terminal
++	s = newShellSession("SSHsudo-one", "ftpuser", "198.51.100.41")
++	for c, want := range map[string]string{
++		"sudo su":                            "sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper\nsudo: a password is required\n",
++		"sudo -n id":                         "sudo: a password is required\n",
++		"echo a | sudo -S id":                "[sudo] password for ftpuser: Sorry, try again.\n[sudo] password for ftpuser: \nsudo: no password was provided\nsudo: 1 incorrect password attempt\n",
++		"printf 'a\\nb\\nc\\n' | sudo -S id": "[sudo] password for ftpuser: Sorry, try again.\n[sudo] password for ftpuser: Sorry, try again.\n[sudo] password for ftpuser: sudo: 3 incorrect password attempts\n",
++		"sudo su 2>/dev/null; echo $?":       "1\n",
++	} {
++		if out := run(s, c); out != want || s.asking() {
++			t.Errorf("%s:\n got %q\nwant %q", c, out, want)
++		}
++	}
++
++	// root is never asked
++	s = newShellSession("SSHsudo-root", "root", "198.51.100.42")
++	s.interactive = true
++	for c, want := range map[string]string{
++		"sudo su":                "",
++		"sudo su -":              "",
++		"sudo -i":                "",
++		"sudo id":                "uid=0(root) gid=0(root) groups=0(root)\n",
++		"sudo -n true && echo y": "y\n",
++		"sudo -n id":             "uid=0(root) gid=0(root) groups=0(root)\n",
++		"sudo -u root whoami":    "root\n",
++	} {
++		if out := run(s, c); c != "sudo -u root whoami" && out != want || s.asking() {
++			t.Errorf("root, %s:\n got %q\nwant %q", c, out, want)
++		}
++	}
++	if out := run(s, "sudo -l"); !strings.Contains(out, "User root may run the following commands on "+machine.Hostname+":\n    (ALL : ALL) ALL\n") {
++		t.Errorf("sudo -l: %q", out)
++	}
++}
++
++// A model that says nothing about a word it does not know leaves the visitor in
++// front of a command that is not there and does not fail.
++func TestUnknownWordIsNotSilent(t *testing.T) {
++	silent := func(string) (string, string) { return "", "LLMHoneypot" }
++	s := newShellSession("SSHhist", "xr", "198.51.100.43")
++	s.interactive = true
++	for c, want := range map[string]string{
++		"hist":                    "-bash: hist: command not found\n",
++		"hist; echo $?":           "-bash: hist: command not found\n127\n",
++		"hist 2>/dev/null":        "",
++		"ldconfig":                "",
++		"bitcoind":                "",
++		"sync":                    "",
++		"systemctl daemon-reload": "",
++	} {
++		if out, _ := s.exec(c, silent); out != want {
++			t.Errorf("%s: %q, want %q", c, out, want)
++		}
++	}
++}
++
++func TestLn(t *testing.T) {
++	const own = "echo A > /tmp/x; "
++	for c, want := range map[string]string{
++		own + "ln -f /tmp/x /tmp/y; rm -f /tmp/x; cat /tmp/y":                                               "A\n",
++		own + "ln /tmp/x /tmp/y; echo B >> /tmp/x; cat /tmp/y":                                              "A\nB\n",
++		own + "echo B > /tmp/y; ln /tmp/x /tmp/y; cat /tmp/y":                                               "ln: failed to create hard link '/tmp/y': File exists\nB\n",
++		own + "echo B > /tmp/y; ln -f /tmp/x /tmp/y; cat /tmp/y":                                            "A\n",
++		own + "ln -s /tmp/x /tmp/y; echo B > /tmp/y; cat /tmp/x":                                            "B\n",
++		own + "cd /tmp; ln -s x y; cat y; rm x; cat y":                                                      "A\ncat: y: No such file or directory\n",
++		own + "ln -s /tmp/x /tmp/y; rm /tmp/y; cat /tmp/x":                                                  "A\n",
++		own + "ln -s /tmp/x /tmp/y; mv /tmp/y /tmp/z; readlink /tmp/z":                                      "/tmp/x\n",
++		own + "ln -s /tmp/x /tmp/y; ln -s /tmp/x /tmp/y":                                                    "ln: failed to create symbolic link '/tmp/y': File exists\n",
++		own + "echo B > /tmp/n; ln -s /tmp/x /tmp/y; ln -sfn /tmp/n /tmp/y; cat /tmp/y; readlink -f /tmp/y": "B\n/tmp/n\n",
++		own + "mkdir /tmp/d; ln -s /tmp/x /tmp/d; cat /tmp/d/x":                                             "A\n",
++		own + "mkdir /tmp/d; ln -s /tmp/d /tmp/e; mv /tmp/x /tmp/e/; ls /tmp/d; ls /tmp/e; cat /tmp/e/x":    "x\nx\nA\n",
++		own + "ln -sv /tmp/x /tmp/y":                                                                        "'/tmp/y' -> '/tmp/x'\n",
++		"ln /tmp/none /tmp/y":                                                                               "ln: failed to access '/tmp/none': No such file or directory\n",
++		"ln /tmp /tmp/y":                                                                                    "ln: /tmp: hard link not allowed for directory\n",
++		"ln -s /tmp/a /tmp/b; ln -s /tmp/b /tmp/a; cat /tmp/a >/dev/null 2>&1; echo $?":                     "1\n",
++		"ln": "ln: missing file operand\nTry 'ln --help' for more information.\n",
++		own + "ln -s /tmp/x /tmp/y; [ -L /tmp/y ] && echo link; [ -L /tmp/x ] || echo file; [ -f /tmp/y ] && echo there": "link\nfile\nthere\n",
++		"ln -s /dev/null /root/.bash_history2; cat /root/.bash_history2; echo $?":                                        "0\n",
++	} {
++		s := newShellSession("SSHln-"+c, "root", "198.51.100.44")
++		if out := sessRun(s, c); out != want {
++			t.Errorf("%s:\n got %q\nwant %q", c, out, want)
++		}
++	}
++	s := newShellSession("SSHln-ls", "root", "198.51.100.45")
++	sessRun(s, "echo A > /tmp/x; ln -s /tmp/x /tmp/y")
++	for _, c := range []string{"ls -l /tmp/y", "ls -l /tmp | grep tmp/x"} {
++		if out := sessRun(s, c); !strings.HasPrefix(out, "lrwxrwxrwx 1 root root ") || !strings.HasSuffix(out, "y -> /tmp/x\n") {
++			t.Errorf("%s: %q", c, out)
++		}
++	}
++	if out := sessRun(s, "stat -c '%F %N' /tmp/y"); out != "symbolic link '/tmp/y' -> '/tmp/x'\n" {
++		t.Errorf("stat: %q", out)
++	}
++	// a link to a file only the answer table knows
++	passwd := func(c string) (string, string) {
++		if c == "cat /etc/passwd" {
++			return "root:x:0:0:root:/root:/bin/bash", "configured_regex"
++		}
++		return "", "LLMHoneypot"
++	}
++	if out, _ := s.exec("ln -s /etc/passwd /tmp/p; cat /tmp/p", passwd); out != "root:x:0:0:root:/root:/bin/bash\n" {
++		t.Errorf("a link to a system file: %q", out)
++	}
++}
++
++// w, who and last print columns: a name of any length must not move them.
++func TestTheVisitorsRowIsInLine(t *testing.T) {
++	p := os.Getenv("ATLAS_RECON_YAML")
++	if p == "" {
++		p = "testdata/ssh-recon.yaml"
++	}
++	raw, err := os.ReadFile(p)
++	if err != nil {
++		t.Skip("no recon table here")
++	}
++	for _, user := range []string{"xr", "root", "billy", "sysadmin", "administrator"} {
++		for _, ip := range []string{"5.5.5.5", "198.51.100.107"} {
++			fs := newFakeFS(user, ip)
++			ans := tableAnswerFor(string(raw), &sessionVars{fs: fs, tty: "pts/1", user: user, ip: ip, login: time.Now()})
++			for _, c := range []struct {
++				cmd  string
++				cols []int // where a column starts
++			}{
++				{"w", []int{0, 9, 18, 35, 44, 51, 58, 64}},
++				{"who", []int{0, 9, 22, 33, 39}},
++				{"who am i", []int{0, 9, 22, 33, 39}},
++				{"last", []int{0, 9, 22, 39}},
++			} {
++				out, _ := fs.exec(c.cmd, ans)
++				who := strings.HasPrefix(c.cmd, "who")
++				for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
++					if !strings.Contains(l, "pts/") {
++						continue
++					}
++					name, _, _ := strings.Cut(l, " ")
++					if who && len(name) > 8 { // who never cuts a name: it moves the rest
++						l = name[:8] + l[len(name):]
++					}
++					if len(name) > 8 && !who {
++						t.Errorf("%s as %s: the name is not cut: %q", c.cmd, user, l)
++					}
++					for _, at := range c.cols {
++						if at >= len(l) || l[at] == ' ' || at > 0 && l[at-1] != ' ' {
++							t.Errorf("%s as %s from %s: no column starts at %d: %q", c.cmd, user, ip, at, l)
++							break
++						}
++					}
++				}
++			}
++		}
++	}
++}
+diff --git a/internal/protocols/strategies/SSH/truth_test.go b/internal/protocols/strategies/SSH/truth_test.go
+index c33d939..f6e1d1d 100644
+--- a/internal/protocols/strategies/SSH/truth_test.go
++++ b/internal/protocols/strategies/SSH/truth_test.go
+@@ -392,6 +392,10 @@ func TestRealTableAgrees(t *testing.T) {
+ }
+ 
+ func tableAnswer(y string, fs *fakeFS) func(string) (string, string) {
++	return tableAnswerFor(y, &sessionVars{fs: fs, tty: "pts/1", user: "root", ip: "198.51.100.7", login: time.Now()})
++}
++
++func tableAnswerFor(y string, v *sessionVars) func(string) (string, string) {
+ 	type rule struct {
+ 		rx *regexp.Regexp
+ 		h  string
+@@ -406,7 +410,6 @@ func tableAnswer(y string, fs *fakeFS) func(string) (string, string) {
+ 			rules, rx = append(rules, rule{rx, s}), nil
+ 		}
+ 	}
+-	v := &sessionVars{fs: fs, tty: "pts/1", user: "root", ip: "198.51.100.7", login: time.Now()}
+ 	return func(c string) (string, string) {
+ 		for _, r := range rules {
+ 			if m := r.rx.FindStringSubmatch(c); m != nil {
+diff --git a/internal/protocols/strategies/TELNET/router.go b/internal/protocols/strategies/TELNET/router.go
+index 6d9459f..df6bb17 100644
+--- a/internal/protocols/strategies/TELNET/router.go
++++ b/internal/protocols/strategies/TELNET/router.go
+@@ -62,7 +62,7 @@ func routerUp() time.Duration { // up to forty days, the same after a restart of
+ 	return time.Duration((time.Now().Unix()+11832)%period+600) * time.Second
+ }
+ 
+-const routerApplets = "[ [[ arping ash awk basename brctl cat chmod chown clear cp crond cut date dd df dirname dmesg du echo egrep env expr false fgrep find free grep halt head hexdump hostname id ifconfig init insmod ip kill killall klogd ln login ls lsmod md5sum mdev mkdir mknod mount mv netstat nslookup od passwd pidof ping poweroff printf ps pwd reboot rm rmdir rmmod route sed seq sh sleep sort syslogd tail tar telnetd test tftp top touch tr traceroute true udhcpc udhcpd umount uname uniq uptime vconfig vi wc wget which whoami xargs yes"
++const routerApplets = "[ [[ arping ash awk basename brctl cat chmod chown clear cp crond cut date dd df dirname dmesg du echo egrep env expr false fgrep find free grep halt head hexdump hostname id ifconfig init insmod ip kill killall klogd ln login ls lsmod md5sum mdev mkdir mknod mount mv netstat nslookup od passwd pidof ping poweroff printf ps pwd reboot rm rmdir rmmod route sed seq sh sleep sort syslogd tail tar tee telnetd test tftp top touch tr traceroute true udhcpc udhcpd umount uname uniq uptime vconfig vi wc wget which whoami xargs yes"
+ 
+ var routerHas = func() map[string]bool {
+ 	m := map[string]bool{}
+@@ -143,17 +143,76 @@ func (r *router) abs(p string) string {
+ 		p = r.cwd + "/" + p
+ 	}
+ 	p = path.Clean(p)
+-	if p == "/proc/self/exe" || p == "/proc/1/exe" {
+-		return "/bin/busybox"
++	if self := strings.HasPrefix(p, "/proc/self/"); self || strings.HasPrefix(p, "/proc/1/") {
++		name, rest, _ := strings.Cut(strings.SplitN(p, "/", 4)[3], "/")
++		switch name {
++		case "exe":
++			return "/bin/busybox"
++		case "cwd":
++			if self {
++				return path.Join(r.cwd, rest)
++			}
++			return path.Join("/", rest)
++		case "root":
++			return path.Join("/", rest)
++		case "net", "mounts":
++			return path.Join("/proc", name, rest)
++		}
+ 	}
+ 	return p
+ }
+ 
+-var routerDirs = strings.Fields("/ /bin /dev /dev/pts /dev/shm /etc /etc/init.d /home /lib /media /mnt /proc /proc/net /proc/1 /proc/self /root /sbin /sys /tmp /usr /usr/bin /usr/sbin /var /var/log /var/run /var/tmp /www")
++// follow is where a path leads once its links are resolved; "" when they go
++// round in a circle.
++func (r *router) follow(p string) string {
++	for i := 0; i < 8; i++ {
++		f := r.files[p]
++		if f == nil || f.link == "" {
++			return p
++		}
++		if strings.HasPrefix(f.link, "/") {
++			p = path.Clean(f.link)
++		} else {
++			p = path.Join(path.Dir(p), f.link)
++		}
++	}
++	return ""
++}
++
++// leadsTo is what ls -l shows after the arrow.
++func (r *router) leadsTo(p string) string {
++	if f := r.files[p]; f != nil {
++		return f.link
++	}
++	switch p {
++	case "/proc/self/exe", "/proc/1/exe":
++		return "/bin/busybox"
++	case "/proc/self/cwd":
++		return r.cwd
++	case "/proc/1/cwd", "/proc/self/root", "/proc/1/root":
++		return "/"
++	}
++	return ""
++}
++
++// environ is what the shell hands to a program.
++func (r *router) environ() [][2]string {
++	var l [][2]string
++	for k, v := range r.vars {
++		if k != "IFS" && strings.ToUpper(k) == k {
++			l = append(l, [2]string{k, v})
++		}
++	}
++	sort.Slice(l, func(i, j int) bool { return l[i][0] < l[j][0] })
++	return l
++}
++
++var routerDirs = strings.Fields("/ /bin /dev /dev/pts /dev/shm /etc /etc/init.d /home /lib /media /mnt /proc /proc/net /proc/1 /proc/1/fd /proc/self /proc/self/fd /root /sbin /sys /tmp /usr /usr/bin /usr/sbin /var /var/log /var/run /var/tmp /www")
+ 
+ var routerDevs = map[string]bool{"/dev/null": true, "/dev/zero": true, "/dev/urandom": true, "/dev/random": true, "/dev/console": true, "/dev/ttyS1": true, "/dev/mtd0": true, "/dev/mtdblock5": true, "/dev/watchdog": true}
+ 
+ func (r *router) isDir(p string) bool {
++	p = r.follow(p)
+ 	if r.dirs[p] {
+ 		return true
+ 	}
+@@ -166,7 +225,7 @@ func (r *router) isDir(p string) bool {
+ }
+ 
+ func (r *router) read(name string) (string, bool) {
+-	p := r.abs(name)
++	p := r.follow(r.abs(name))
+ 	if f := r.files[p]; f != nil {
+ 		return f.data, true
+ 	}
+@@ -196,6 +255,29 @@ func (r *router) read(name string) (string, bool) {
+ 		return "Name:\tcat\nState:\tR (running)\nTgid:\t2517\nPid:\t2517\nPPid:\t2491\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nVmSize:\t    1428 kB\nThreads:\t1\n", true
+ 	case "/proc/1/cmdline":
+ 		return "/sbin/init\x00", true
++	case "/proc/self/comm":
++		return "cat\n", true
++	case "/proc/1/comm":
++		return "init\n", true
++	case "/proc/self/environ", "/proc/1/environ":
++		if p == "/proc/1/environ" {
++			return "HOME=/\x00TERM=linux\x00", true
++		}
++		var b strings.Builder
++		for _, e := range r.environ() {
++			b.WriteString(e[0] + "=" + e[1] + "\x00")
++		}
++		return b.String(), true
++	case "/proc/self/maps", "/proc/1/maps":
++		return "00400000-00466000 r-xp 00000000 1f:05 213        /bin/busybox\n00475000-00477000 rw-p 00065000 1f:05 213        /bin/busybox\n00477000-00479000 rwxp 00000000 00:00 0          [heap]\n" +
++			"77a3c000-77a96000 r-xp 00000000 1f:05 341        /lib/libc.so.0\n77aa6000-77aa7000 rw-p 0005a000 1f:05 341        /lib/libc.so.0\n77aad000-77ab3000 r-xp 00000000 1f:05 336        /lib/ld-uClibc.so.0\n" +
++			"7fb1e000-7fb3f000 rwxp 00000000 00:00 0          [stack]\n7fff7000-7fff8000 r-xp 00000000 00:00 0          [vdso]\n", true
++	case "/proc/self/stat":
++		return "2517 (cat) R 2491 2517 2491 1088 2517 4194304 66 0 0 0 0 0 0 0 20 0 1 0 " + strconv.Itoa(int(up*100)) + " 1462272 95 2147483647 4194304 4609820 2142493616 2142492688 2007646676 0 0 0 0 0 0 0 17 0 0 0 0 0 0\n", true
++	case "/proc/1/stat":
++		return "1 (init) S 0 1 1 0 -1 4194560 412 51873 18 97 3 121 208 330 20 0 1 0 5 1462272 98 2147483647 4194304 4609820 2141650224 2141649352 2007646676 0 0 0 1207978503 0 0 0 17 0 0 0 0 0 0\n", true
++	case "/proc/self/fd/0", "/proc/self/fd/1", "/proc/self/fd/2", "/proc/1/fd/0", "/proc/1/fd/1", "/proc/1/fd/2":
++		return "", true
+ 	case "/proc/self/cmdline":
+ 		return "cat\x00/proc/self/cmdline\x00", true
+ 	}
+@@ -206,6 +288,9 @@ func (r *router) read(name string) (string, bool) {
+ }
+ 
+ func (r *router) canWrite(p string) string {
++	if p = r.follow(p); p == "" {
++		return "Too many levels of symbolic links"
++	}
+ 	top := "/" + strings.SplitN(strings.TrimPrefix(p, "/"), "/", 2)[0]
+ 	switch {
+ 	case r.isDir(p):
+@@ -223,12 +308,12 @@ func (r *router) canWrite(p string) string {
+ }
+ 
+ func (r *router) write(p, data string) {
+-	if routerDevs[p] {
++	if p = r.follow(p); p == "" || routerDevs[p] {
+ 		return
+ 	}
+ 	size, f := 0, r.files[p]
+-	for q, x := range r.files {
+-		if q != p {
++	for _, x := range r.files {
++		if x != f { // a second name of the same file takes no room
+ 			size += len(x.data)
+ 		}
+ 	}
+@@ -244,6 +329,7 @@ func (r *router) write(p, data string) {
+ 
+ // names lists a directory.
+ func (r *router) names(dir string) []string {
++	dir = r.follow(dir)
+ 	seen := map[string]bool{}
+ 	pre := strings.TrimSuffix(dir, "/") + "/"
+ 	add := func(p string) {
+@@ -279,6 +365,12 @@ func (r *router) names(dir string) []string {
+ 		for _, a := range strings.Fields("ld-uClibc.so.0 libc.so.0 libcrypt.so.0 libgcc_s.so.1 libnvram.so libpthread.so.0 modules") {
+ 			seen[a] = true
+ 		}
++	case "/proc/self", "/proc/1":
++		for _, a := range strings.Fields("cmdline comm cwd environ exe maps mounts net root stat status") {
++			seen[a] = true
++		}
++	case "/proc/self/fd", "/proc/1/fd":
++		seen["0"], seen["1"], seen["2"] = true, true, true
+ 	case "/proc":
+ 		for _, p := range r.procs("") {
+ 			seen[strconv.Itoa(p.pid)] = true
+@@ -328,6 +420,12 @@ func (r *router) command(w []string, io *rtIO) int {
+ 		r.vars["PWD"] = r.cwd
+ 		return 0
+ 	case "export", "readonly", "local":
++		if name == "export" && (len(args) == 0 || args[0] == "-p") {
++			for _, e := range r.environ() {
++				io.out.WriteString("export " + e[0] + "='" + strings.ReplaceAll(e[1], "'", `'"'"'`) + "'\n")
++			}
++			return 0
++		}
+ 		for _, a := range args {
+ 			if k, v, ok := strings.Cut(a, "="); ok && isName(k) {
+ 				r.setVar(k, v)
+@@ -385,7 +483,7 @@ func (r *router) command(w []string, io *rtIO) int {
+ 	}
+ 	base := path.Base(name)
+ 	if strings.Contains(name, "/") {
+-		p := r.abs(name)
++		p := r.follow(r.abs(name))
+ 		if r.isDir(p) {
+ 			io.err.WriteString("-sh: " + name + ": Permission denied\n")
+ 			return 126
+@@ -430,7 +528,7 @@ func (r *router) command(w []string, io *rtIO) int {
+ 		}
+ 		return r.applet(args[0], args[1:], io)
+ 	}
+-	if !routerHas[base] {
++	if !routerHas[base] && (!strings.Contains(name, "/") || r.follow(r.abs(name)) != "/bin/busybox") {
+ 		io.err.WriteString("-sh: " + name + ": not found\n")
+ 		return 127
+ 	}
+@@ -581,7 +679,7 @@ func (r *router) applet(name string, args []string, io *rtIO) int {
+ 			return fail("BusyBox v1.24.1 (2019-11-07 09:31:22 CST) multi-call binary.\n\nUsage: printf FORMAT [ARG]...")
+ 		}
+ 		return out(routerPrintf(args[0], args[1:]))
+-	case "true", "clear", "crond", "syslogd", "klogd", "telnetd", "mdev", "init", "udhcpc", "udhcpd", "insmod", "rmmod", "umount", "chown", "ln", "mknod", "vconfig", "brctl", "arping", "login", "top", "vi", "tar", "ip":
++	case "true", "clear", "crond", "syslogd", "klogd", "telnetd", "mdev", "init", "udhcpc", "udhcpd", "insmod", "rmmod", "umount", "chown", "mknod", "vconfig", "brctl", "arping", "login", "top", "vi", "tar", "ip":
+ 		return 0
+ 	case "false":
+ 		return 1
+@@ -721,14 +819,10 @@ func (r *router) applet(name string, args []string, io *rtIO) int {
+ 		}
+ 		return fail(name + ": bad address '" + h + "'")
+ 	case "env":
+-		var ks []string
+-		for k := range r.vars {
+-			if k != "IFS" && strings.ToUpper(k) == k {
+-				ks = append(ks, k+"="+r.vars[k]+"\n")
+-			}
++		for _, e := range r.environ() {
++			out(e[0] + "=" + e[1] + "\n")
+ 		}
+-		sort.Strings(ks)
+-		return out(strings.Join(ks, ""))
++		return 0
+ 	case "basename":
+ 		if len(args) == 0 {
+ 			return 1
+@@ -832,7 +926,7 @@ func (r *router) applet(name string, args []string, io *rtIO) int {
+ 			if msg := r.canWrite(r.abs(f)); msg != "" {
+ 				return fail("touch: " + f + ": " + msg)
+ 			}
+-			if r.files[r.abs(f)] == nil {
++			if r.files[r.follow(r.abs(f))] == nil {
+ 				r.write(r.abs(f), "")
+ 			}
+ 		}
+@@ -844,7 +938,7 @@ func (r *router) applet(name string, args []string, io *rtIO) int {
+ 		}
+ 		mode := files[0]
+ 		for _, f := range files[1:] {
+-			if x := r.files[r.abs(f)]; x != nil {
++			if x := r.files[r.follow(r.abs(f))]; x != nil {
+ 				x.exec = strings.Contains(mode, "x") && !strings.Contains(mode, "-") || strings.ContainsAny(mode, "1357")
+ 			} else if _, ok := r.read(f); !ok && !r.isDir(r.abs(f)) {
+ 				return fail("chmod: " + f + ": No such file or directory")
+@@ -874,8 +968,15 @@ func (r *router) applet(name string, args []string, io *rtIO) int {
+ 				return fail(name + ": can't create '" + to + "': " + msg)
+ 			}
+ 			old := r.files[r.abs(f)]
++			if name == "mv" && old != nil && !routerDevs[p] { // the file itself, or the link
++				if p != r.abs(f) {
++					r.files[p] = old
++					delete(r.files, r.abs(f))
++				}
++				continue
++			}
+ 			r.write(p, s)
+-			if x := r.files[p]; x != nil {
++			if x := r.files[r.follow(p)]; x != nil {
+ 				x.exec = old == nil || old.exec
+ 			}
+ 			if name == "mv" && p != r.abs(f) {
+@@ -883,6 +984,48 @@ func (r *router) applet(name string, args []string, io *rtIO) int {
+ 			}
+ 		}
+ 		return 0
++	case "ln":
++		o, files := opts(args, "S")
++		if len(files) == 0 {
++			return fail("BusyBox v1.24.1 (2019-11-07 09:31:22 CST) multi-call binary.\n\nUsage: ln [OPTIONS] TARGET... LINK|DIR")
++		}
++		to := "."
++		if len(files) > 1 {
++			to, files = files[len(files)-1], files[:len(files)-1]
++		}
++		code := 0
++		for _, f := range files {
++			p, show := r.abs(to), to
++			if r.isDir(p) && (o['n'] == "" || r.files[p] == nil) {
++				p, show = path.Join(p, path.Base(f)), strings.TrimSuffix(to, "/")+"/"+path.Base(f)
++			}
++			from := r.abs(f)
++			_, there := r.read(f)
++			src, dev := r.files[from], strings.SplitN(from, "/", 3)[1] != strings.SplitN(p, "/", 3)[1]
++			msg := r.canWrite(path.Join(path.Dir(p), ".new")) // the folder counts, not what a link there leads to
++			if msg == "nonexistent directory" {
++				msg = "No such file or directory"
++			}
++			switch {
++			case o['s'] == "" && src == nil && !there && !r.isDir(from):
++				code = fail("ln: " + f + ": No such file or directory")
++			case msg != "":
++				code = fail("ln: " + show + ": " + msg)
++			case o['s'] == "" && r.isDir(from):
++				code = fail("ln: " + show + ": Operation not permitted")
++			case o['s'] == "" && (dev || src == nil):
++				code = fail("ln: " + show + ": Invalid cross-device link")
++			case r.files[p] != nil && o['f'] == "" || r.files[p] == nil && (r.isDir(p) || routerDevs[p] || routerFixed[p] != ""):
++				code = fail("ln: " + show + ": File exists")
++			case r.files[p] == nil && len(r.files) >= routerFiles:
++				code = fail("ln: " + show + ": No space left on device")
++			case o['s'] == "":
++				r.files[p] = src
++			default:
++				r.files[p] = &rtFile{link: f[:min(len(f), 4096)], mt: now}
++			}
++		}
++		return code
+ 	case "find":
+ 		dir := "/"
+ 		if len(args) > 0 && args[0][0] != '-' {
+@@ -970,6 +1113,24 @@ func (r *router) filter(name string, args []string, io *rtIO) int {
+ 		s, code := r.input(name, files, io)
+ 		io.out.WriteString(s)
+ 		return code
++	case "tee":
++		o, files := opts(args, "")
++		s, code := rest(io), 0
++		for _, f := range files {
++			p := r.abs(f)
++			if msg := r.canWrite(p); msg != "" {
++				io.err.WriteString("tee: " + f + ": " + strings.Replace(msg, "nonexistent directory", "No such file or directory", 1) + "\n")
++				code = 1
++				continue
++			}
++			old := ""
++			if x := r.files[r.follow(p)]; x != nil && o['a'] != "" {
++				old = x.data
++			}
++			r.write(p, old+s)
++		}
++		io.out.WriteString(s)
++		return code
+ 	case "head", "tail":
+ 		if len(args) > 0 && len(args[0]) > 1 && args[0][0] == '-' && args[0][1] >= '0' && args[0][1] <= '9' {
+ 			args = append([]string{"-n", args[0][1:]}, args[1:]...)
+@@ -1429,6 +1590,12 @@ func (r *router) test(a []string) bool {
+ 			return a[1] == ""
+ 		case "-n":
+ 			return a[1] != ""
++		case "-L", "-h":
++			raw := a[1]
++			if !strings.HasPrefix(raw, "/") {
++				raw = r.cwd + "/" + raw
++			}
++			return r.leadsTo(path.Clean(raw)) != ""
+ 		case "-d":
+ 			return r.isDir(p)
+ 		case "-f":
+@@ -1441,7 +1608,7 @@ func (r *router) test(a []string) bool {
+ 			m := r.canWrite(p)
+ 			return (file || r.isDir(p)) && (m == "" || p == "/tmp" || p == "/var" || p == "/dev")
+ 		case "-x":
+-			f := r.files[p]
++			f := r.files[r.follow(p)]
+ 			return r.isDir(p) || f != nil && f.exec || f == nil && s == routerBin
+ 		}
+ 	case 3:
+@@ -1482,7 +1649,14 @@ func (r *router) ls(args []string, io *rtIO) int {
+ 			return show
+ 		}
+ 		mode, size, mt := "-rw-r--r--", 0, boot
+-		if f := r.files[p]; f != nil {
++		if to := r.leadsTo(p); to != "" {
++			mode, size, show = "lrwxrwxrwx", len(to), show+" -> "+to
++			if f := r.files[p]; f != nil {
++				mt = f.mt
++			} else {
++				size = 0
++			}
++		} else if f := r.files[p]; f != nil {
+ 			size, mt = len(f.data), f.mt
+ 			if f.exec {
+ 				mode = "-rwxrwxrwx"
+@@ -1491,6 +1665,8 @@ func (r *router) ls(args []string, io *rtIO) int {
+ 			mode = "drwxr-xr-x"
+ 		} else if routerDevs[p] {
+ 			mode = "crw-rw-rw-"
++		} else if strings.HasPrefix(p, "/proc/") && r.isDir(r.abs(p)) {
++			mode = "dr-xr-xr-x"
+ 		} else if s, ok := r.read(p); ok && s == routerBin && p != "/bin/busybox" {
+ 			mode, size, show = "lrwxrwxrwx", 7, show+" -> busybox"
+ 		} else if ok {
+@@ -1506,8 +1682,8 @@ func (r *router) ls(args []string, io *rtIO) int {
+ 	}
+ 	for i, a := range paths {
+ 		p := r.abs(a)
+-		if !r.isDir(p) || o['d'] != "" {
+-			if _, ok := r.read(a); !ok && !r.isDir(p) {
++		if !r.isDir(p) || o['d'] != "" || o['l'] != "" && r.files[p] != nil {
++			if _, ok := r.read(a); !ok && !r.isDir(p) && r.files[p] == nil {
+ 				io.err.WriteString("ls: " + a + ": No such file or directory\n")
+ 				code = 1
+ 				continue
+@@ -1521,6 +1697,7 @@ func (r *router) ls(args []string, io *rtIO) int {
+ 			}
+ 			io.out.WriteString(a + ":\n")
+ 		}
++		p = r.follow(p)
+ 		var rows []string
+ 		if o['a'] != "" {
+ 			rows = append(rows, row(p, "."), row(path.Dir(p), ".."))
+diff --git a/internal/protocols/strategies/TELNET/router_sh.go b/internal/protocols/strategies/TELNET/router_sh.go
+index 33da228..aefedb1 100644
+--- a/internal/protocols/strategies/TELNET/router_sh.go
++++ b/internal/protocols/strategies/TELNET/router_sh.go
+@@ -450,6 +450,7 @@ type rtFile struct {
+ 	data string
+ 	exec bool
+ 	mt   time.Time
++	link string // a symbolic link: where it points; data is empty
+ }
+ 
+ // rtIO is where a command reads and writes. At the terminal out and err are
+@@ -660,7 +661,7 @@ func (r *router) redirect(rs []shRedir, io *rtIO) (*rtIO, func(), bool) {
+ 	done := func() {
+ 		for _, s := range sinks {
+ 			old := ""
+-			if f := r.files[s.p]; s.app && f != nil {
++			if f := r.files[r.follow(s.p)]; s.app && f != nil {
+ 				old = f.data
+ 			}
+ 			r.write(s.p, old+s.b.String())
+diff --git a/internal/protocols/strategies/TELNET/router_test.go b/internal/protocols/strategies/TELNET/router_test.go
+index a67a0f0..28779fd 100644
+--- a/internal/protocols/strategies/TELNET/router_test.go
++++ b/internal/protocols/strategies/TELNET/router_test.go
+@@ -120,6 +120,60 @@ func TestRouterRemembersWithinASession(t *testing.T) {
+ 	}
+ }
+ 
++// A bot leaves its mark in three ways, new file then link, new file then move
++// and tee, and reads it back: seen on 2026-12-30, two of the three failed.
++func TestRouterLinksAndTee(t *testing.T) {
++	const own = "echo A > /tmp/x; "
++	for line, want := range map[string]string{
++		own + "ln -f /tmp/x /tmp/y 2>/dev/null; rm -f /tmp/x; cat /tmp/y": "A\n",
++		own + "ln /tmp/x /tmp/y; echo B >> /tmp/x; cat /tmp/y":            "A\nB\n", // one file, two names
++		own + "echo B > /tmp/y; ln /tmp/x /tmp/y; cat /tmp/y":             "ln: /tmp/y: File exists\nB\n",
++		own + "echo B > /tmp/y; ln -f /tmp/x /tmp/y; cat /tmp/y":          "A\n",
++		own + "ln -s /tmp/x /tmp/y; echo B > /tmp/y; cat /tmp/x":          "B\n",
++		own + "cd /tmp; ln -s x y; cat y; rm x; cat y":                    "A\ncat: can't open 'y': No such file or directory\n",
++		own + "ln -s /tmp/x /var; cat /var/x; rm /var/x; cat /tmp/x":      "A\nA\n",
++		"ln -s /tmp/a /tmp/b; ln -s /tmp/b /tmp/a; cat /tmp/a":            "cat: can't open '/tmp/a': No such file or directory\n",
++		"ln /tmp/none /tmp/y":     "ln: /tmp/none: No such file or directory\n",
++		own + "ln /tmp/x /etc/x":  "ln: /etc/x: Read-only file system\n",
++		"ln /bin/busybox /tmp/sh": "ln: /tmp/sh: Invalid cross-device link\n",
++		"ln -s /bin/busybox /tmp/bb; /tmp/bb X; [ -L /tmp/bb ] && echo link":                              "bb: applet not found\nlink\n",
++		"ln -s /tmp /var/t; echo A > /tmp/x; ls /var/t; [ -d /var/t ] && echo d":                          "x\nd\n",
++		"echo A | tee /tmp/t; cat /tmp/t":                                                                 "A\nA\n",
++		"echo A | '/bin/busybox' tee /tmp/t; echo B | tee -a /tmp/t /tmp/u >/dev/null; cat /tmp/t /tmp/u": "A\nA\nB\nB\n",
++		"echo A | tee /etc/t; echo $?":                                                                    "tee: /etc/t: Read-only file system\nA\n1\n",
++		"cat /proc/self/comm":                                                                             "cat\n",
++		"ls /proc/self | grep -c -E '^(cmdline|environ|exe|maps|status)$'":                                "5\n",
++	} {
++		if got := newRouter().run(line); got != want {
++			t.Errorf("%s:\n got %q\nwant %q", line, got, want)
++		}
++	}
++	r := newRouter()
++	r.run("echo A > /tmp/x; ln -s /tmp/x /tmp/y")
++	if got := r.run("ls -l /tmp/y"); !strings.HasPrefix(got, "lrwxrwxrwx    1 root     root             6 ") || !strings.HasSuffix(got, " /tmp/y -> /tmp/x\n") {
++		t.Errorf("a link in ls: %q", got)
++	}
++	r.run("X=\"it's\"; export X")
++	got := r.run("export")
++	if !strings.Contains(got, "export HOME='/root'\n") || !strings.Contains(got, "export X='it'\"'\"'s'\n") || strings.Contains(got, "IFS") {
++		t.Errorf("export: %q", got)
++	}
++	if again := r.run("export -p"); again != got {
++		t.Errorf("export -p: %q", again)
++	}
++	// every name in a process's directory can be read, or is a directory
++	for _, d := range []string{"/proc/self", "/proc/1"} {
++		for _, n := range strings.Fields(r.run("ls " + d)) {
++			if out := r.run("cat " + d + "/" + n + " >/dev/null"); strings.Contains(out, "No such file") {
++				t.Errorf("%s/%s is listed and cannot be read: %q", d, n, out)
++			}
++		}
++	}
++	if got := newRouter().run("busybox"); !strings.Contains(got, "tee") {
++		t.Errorf("tee is missing from the list of applets")
++	}
++}
++
+ func TestRouterHasLimits(t *testing.T) {
+ 	done := make(chan int, 1)
+ 	go func() {

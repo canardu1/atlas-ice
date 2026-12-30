@@ -480,3 +480,55 @@ func TestDossierBanStatus(t *testing.T) {
 		t.Fatalf("the dossier does not say why it is a human: %v", d["human"])
 	}
 }
+
+// CrowdSec signs its logins with a key it makes at every start: after a reload
+// the token the brain keeps is worth nothing, and the ban that meets it must not
+// be lost.
+func TestBanAfterCrowdSecReload(t *testing.T) {
+	var mu sync.Mutex
+	key, logins, alerts, dels := "new", 0, 0, 0
+	broken := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.URL.Path == "/v1/watchers/login":
+			logins++
+			json.NewEncoder(w).Encode(map[string]string{"token": key, "expire": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
+		case r.URL.Path == "/v1/decisions":
+			w.Write([]byte(`[{"id":7,"scope":"Ip","type":"ban","value":"203.0.113.5"}]`))
+		case broken || r.Header.Get("Authorization") != "Bearer "+key:
+			w.WriteHeader(401)
+			w.Write([]byte(`{"code":401,"message":"signature is invalid"}`))
+		case r.Method == "POST":
+			var a []map[string]any
+			if json.NewDecoder(r.Body).Decode(&a); len(a) != 1 {
+				t.Errorf("the second try carries %d alerts", len(a))
+			}
+			alerts++
+			w.WriteHeader(201)
+			w.Write([]byte(`["1"]`))
+		case r.Method == "DELETE":
+			dels++
+		}
+	}))
+	defer srv.Close()
+	b := testBrain(t)
+	b.cfg.CSURL, b.cfg.CSMachinePW, b.cfg.CSBouncerKey = srv.URL, "x", "k"
+	stale := func() { b.token, b.tokenExp = "old", time.Now().Add(time.Hour) }
+
+	stale()
+	if err := b.pushAlert("203.0.113.5", "x", "atlas-ice/manual", "1h"); err != nil || alerts != 1 || logins != 1 {
+		t.Fatalf("ban: %v, %d alerts, %d logins", err, alerts, logins)
+	}
+	stale()
+	if err := b.unban("203.0.113.5"); err != nil || dels != 1 || logins != 2 {
+		t.Fatalf("unban: %v, %d deleted, %d logins", err, dels, logins)
+	}
+	// refused with a fresh login too: one more try and no more
+	broken = true
+	stale()
+	if err := b.pushAlert("203.0.113.5", "x", "atlas-ice/manual", "1h"); err == nil || logins != 3 {
+		t.Fatalf("refused twice: %v, %d logins", err, logins)
+	}
+}

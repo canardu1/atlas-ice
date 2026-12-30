@@ -14,6 +14,8 @@ package main
 // the canary keys, are served before any of this.
 
 import (
+	"bufio"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -93,14 +95,36 @@ func companionProxy(target, header string, timeout time.Duration, flush time.Dur
 			DialContext:           (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
 			ResponseHeaderTimeout: timeout,
 			MaxIdleConnsPerHost:   8,
+			DisableCompression:    true, // or a false gzip breaks here, before plainBody sees it
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del("Server") // the bait server already wears Apache's
+			plainBody(resp)
 			return nil
 		},
 		ErrorHandler:  func(w http.ResponseWriter, r *http.Request, _ error) { http.NotFound(w, r) },
 		FlushInterval: flush,
 	}
+}
+
+// plainBody takes away a Content-Encoding the body does not have: the model
+// behind Galah writes "gzip" over plain text, and the visitor sees nothing.
+func plainBody(resp *http.Response) {
+	enc := resp.Header.Get("Content-Encoding")
+	if enc == "" {
+		return
+	}
+	if strings.EqualFold(enc, "gzip") {
+		br := bufio.NewReader(resp.Body)
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{br, resp.Body}
+		if two, _ := br.Peek(2); len(two) == 2 && two[0] == 0x1f && two[1] == 0x8b {
+			return
+		}
+	}
+	resp.Header.Del("Content-Encoding")
 }
 
 func envInt(k string, d int) int {

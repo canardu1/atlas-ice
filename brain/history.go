@@ -28,6 +28,9 @@ type history struct {
 	mu  sync.Mutex
 	f   *os.File
 	day string
+
+	once   sync.Once
+	trails map[string]*trail // nil until somebody asks (trail.go)
 }
 
 func newHistory(dir string) *history { return &history{dir: dir} }
@@ -44,6 +47,9 @@ func (h *history) add(ev Event) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.trails != nil {
+		h.note(ev)
+	}
 	if h.f == nil || h.day != day {
 		if h.f != nil {
 			h.f.Close()

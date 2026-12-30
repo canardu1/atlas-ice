@@ -584,6 +584,10 @@ func (b *brain) netForBan(ip string) *NetInfo {
 var researchDomains = []string{"shadowserver.org", "censys.com", "censys.io", "modat.io", "onyphe.io",
 	"internet-census.org", "abuseradar.com", "netutils.io", "infrawat.ch", "driftnet.io"}
 
+var researchNames = map[string]string{"shadowserver.org": "Shadowserver", "shadowserver": "Shadowserver", "censys.com": "Censys",
+	"censys.io": "Censys", "censys": "Censys", "modat.io": "Modat", "onyphe.io": "ONYPHE", "internet-census.org": "Internet Census",
+	"infrawat.ch": "Infrawatch", "driftnet.io": "Driftnet"}
+
 // researchNet answers the research scanner that owns n, or "".
 func researchNet(n *NetInfo) string {
 	if n == nil {

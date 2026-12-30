@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"fmt"
 	"io"
 	"net/http"
@@ -82,6 +84,57 @@ func TestUnknownPathGoesToGalahWithRealClient(t *testing.T) {
 	}
 	if r.Host != "victim.example" || r.URL.RequestURI() != "/actuator/env?x=1" {
 		t.Fatalf("host or path changed: %s %s", r.Host, r.URL.RequestURI())
+	}
+}
+
+// The model likes to say Content-Encoding: gzip over a body in plain text. A
+// client believes it and shows nothing.
+func TestGalahsFalseGzipIsNotPassedOn(t *testing.T) {
+	const body = `{"clusters":[{"id":"prod-cluster-01"}]}`
+	var packed bytes.Buffer
+	z := gzip.NewWriter(&packed)
+	io.WriteString(z, body)
+	z.Close()
+	for _, enc := range []string{"gzip", "br", "GZIP"} {
+		for _, real := range []bool{false, true} {
+			if real && enc == "br" {
+				continue
+			}
+			gs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Encoding", enc)
+				if real {
+					w.Write(packed.Bytes())
+				} else {
+					io.WriteString(w, body)
+				}
+			}))
+			front := httptest.NewServer(companionProxy(gs.URL, "X-Atlas-Client", 5*time.Second, 0))
+			for _, accept := range []string{"", "gzip"} {
+				req, _ := http.NewRequest("GET", front.URL+"/admin/v2/clusters", nil)
+				if accept != "" {
+					req.Header.Set("Accept-Encoding", accept)
+				}
+				resp, err := (&http.Transport{DisableCompression: true}).RoundTrip(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if err != nil {
+					t.Fatalf("%s real=%v accept=%q: the answer is cut: %v", enc, real, accept, err)
+				}
+				if real { // truly packed: passed on as it is
+					if resp.Header.Get("Content-Encoding") != enc || !bytes.Equal(got, packed.Bytes()) {
+						t.Fatalf("a real gzip was changed: %q %d bytes", resp.Header.Get("Content-Encoding"), len(got))
+					}
+				} else if string(got) != body || resp.Header.Get("Content-Encoding") != "" {
+					t.Fatalf("%s accept=%q: %q encoding %q", enc, accept, got, resp.Header.Get("Content-Encoding"))
+				}
+			}
+			front.Close()
+			gs.Close()
+		}
 	}
 }
 

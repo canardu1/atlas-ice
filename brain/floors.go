@@ -70,11 +70,16 @@ func (b *brain) floorSeen(ip string, n int, at time.Time) {
 	}
 }
 
+// shellEntry: somebody got a command line on the fake server.
+func shellEntry(msg string) bool {
+	return msg == "got into the fake shell" || strings.HasPrefix(msg, "direct command: ")
+}
+
 // floorEvent reads a floor out of an event on disk.
 func (b *brain) floorEvent(ev Event, at time.Time) {
 	n := 0
 	switch {
-	case ev.Msg == "got into the fake shell", strings.HasPrefix(ev.Msg, "direct command: "):
+	case shellEntry(ev.Msg):
 		n = 1
 	case ev.Msg == movedOn[1]:
 		n = 2
