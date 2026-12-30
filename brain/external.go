@@ -131,11 +131,8 @@ func (b *brain) onGalah(line string) {
 	b.bestiaryDirty = true
 }
 
-func (b *brain) onGoPot(line string) {
-	var e gopotLine
-	if json.Unmarshal([]byte(line), &e) != nil {
-		return
-	}
+// from is the address of the client, under whichever name this line has it.
+func (e gopotLine) from() string {
 	ip := e.SrcIP
 	for _, f := range []string{e.ClientIP, e.SrcHost, e.IP, e.RemoteIP} {
 		if ip == "" {
@@ -149,6 +146,15 @@ func (b *brain) onGoPot(line string) {
 			ip = e.SrcAddr
 		}
 	}
+	return ip
+}
+
+func (b *brain) onGoPot(line string) {
+	var e gopotLine
+	if json.Unmarshal([]byte(line), &e) != nil {
+		return
+	}
+	ip := e.from()
 	if ip = clean(ip); ip == "" {
 		return
 	}

@@ -36,6 +36,8 @@ type breaker struct {
 	Until     time.Time            `json:"until"`
 	Tail      time.Time            `json:"tail"` // the addresses stay linked until then
 	Why       string               `json:"why,omitempty"`
+	Words     []string             `json:"words,omitempty"` // the handshake, as it arrived
+	Commands  int                  `json:"commands"`
 	IPs       map[string]time.Time `json:"ips,omitempty"`
 	Past      []breakerPast        `json:"past,omitempty"`
 }
@@ -95,6 +97,8 @@ func (b *brain) brkPair(code string, now time.Time) (token, nonce string, ok boo
 	if !brkSame(code, b.brk.CodeHash) || !now.Before(b.brk.CodeUntil) {
 		return "", "", false
 	}
+	b.brkClear()
+	b.brkBans = nil
 	token, nonce = brkRandom(40), "ib"+strings.ToLower(brkRandom(8))
 	b.brk = breaker{TokenHash: brkHash(token), Nonce: nonce, Began: now, Until: now.Add(brkRunFor),
 		Tail: now.Add(brkRunFor + brkTail), IPs: map[string]time.Time{}, Past: b.brk.Past}
@@ -129,6 +133,13 @@ func (b *brain) brkLink(ip string, now time.Time) bool {
 		return false
 	}
 	b.brk.IPs[ip] = now
+	// what it had open before: its end goes to the shadow, here it would never close
+	delete(b.open, ip)
+	for id, s := range b.sessions {
+		if s.ip == ip {
+			delete(b.sessions, id)
+		}
+	}
 	b.brkSave()
 	return true
 }
@@ -160,5 +171,8 @@ func (b *brain) brkEnd(why string, now time.Time) {
 func (b *brain) brkTick(now time.Time) {
 	if b.brk.TokenHash != "" && !now.Before(b.brk.Until) {
 		b.brkEnd("time", now)
+	}
+	if !now.Before(b.brk.Tail) {
+		b.brkClear()
 	}
 }

@@ -357,11 +357,15 @@ type brain struct {
 	threadDirty   bool
 	let           []*letEntry // who the fake shell let in (letin.go), in letin.json
 	letDirty      bool
-	threadConn    map[string]*threadUse // shell connections whose last password was one of them
-	city          *city                 // one building per attacker (city.go), in city.json
-	ice           blackIce              // the wall around the city (blackice.go)
-	labBroken     bool                  // lab.json could not be read and was set aside
-	brk           breaker               // the owner's own attack program (breaker.go), in breaker.json
+	threadConn    map[string]*threadUse         // shell connections whose last password was one of them
+	city          *city                         // one building per attacker (city.go), in city.json
+	ice           blackIce                      // the wall around the city (blackice.go)
+	labBroken     bool                          // lab.json could not be read and was set aside
+	brk           breaker                       // the owner's own attack program (breaker.go), in breaker.json
+	shadow        *brain                        // where its visits go (breakershadow.go)
+	brkBans       []brkBan                      // the bans it would have got
+	brkSess       map[string]bool               // its open shell sessions
+	banHook       func(ip, reason, trap string) // set on the shadow: say it, do not ban
 	wk            *Week
 	prevWk        *Week
 	seen          Seen
@@ -1080,6 +1084,10 @@ func (b *brain) ban(ip, reason string) { b.banTrap(ip, reason, "") }
 // banTrap bans ip and, the first time only, counts the ban for the weekly report
 // (on trap, when known).
 func (b *brain) banTrap(ip, reason, trap string) {
+	if b.banHook != nil {
+		b.banHook(ip, reason, trap)
+		return
+	}
 	if b.isSelf(ip) {
 		log.Printf("ban skipped: %s is this server (%s)", ip, reason)
 		return
@@ -1089,7 +1097,7 @@ func (b *brain) banTrap(ip, reason, trap string) {
 		return
 	}
 	b.mu.Lock()
-	if ip == "" || b.pushed[ip] || b.allowed(ip) || b.research[ip] {
+	if ip == "" || b.pushed[ip] || b.allowed(ip) || b.research[ip] || b.brkLinked(ip, time.Now()) {
 		b.mu.Unlock()
 		return
 	}
@@ -1433,11 +1441,12 @@ func main() {
 	b.canaryBackfill(cfg.BeelzebubLog, cfg.LuresLog)
 	b.cityBackfill()
 
-	tTarpit := newTailer(b.newestTarpitLog, b.onTarpit)
-	tShell := newTailer(func() string { return cfg.BeelzebubLog }, b.threadIn("shell", b.onShell))
-	tLures := newTailer(func() string { return cfg.LuresLog }, b.threadIn("lures", b.onLure))
-	tGalah := newTailer(func() string { return cfg.GalahLog }, b.threadIn("galah", b.onGalah))
-	tGoPot := newTailer(func() string { return cfg.GoPotLog }, b.threadIn("gopot", b.onGoPot))
+	read := b.readers()
+	tTarpit := newTailer(b.newestTarpitLog, read["tarpit"])
+	tShell := newTailer(func() string { return cfg.BeelzebubLog }, read["shell"])
+	tLures := newTailer(func() string { return cfg.LuresLog }, read["lures"])
+	tGalah := newTailer(func() string { return cfg.GalahLog }, read["galah"])
+	tGoPot := newTailer(func() string { return cfg.GoPotLog }, read["gopot"])
 	every(time.Second, func() {
 		tTarpit.poll()
 		tShell.poll()
@@ -1491,6 +1500,7 @@ func main() {
 		b.liveTick(time.Now())
 		b.sweepSessions(time.Now())
 		b.labTick(time.Now())
+		b.brkTick(time.Now())
 		b.mu.Unlock()
 	})
 

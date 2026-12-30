@@ -238,6 +238,10 @@ func (b *brain) manualBan(ip, dur, reason string) error {
 		b.mu.Unlock()
 		return fmt.Errorf("this address is in the never-ban list")
 	}
+	if b.brkLinked(ip, time.Now()) {
+		b.mu.Unlock()
+		return fmt.Errorf("this is Icebreaker, your own test: stop the run first")
+	}
 	if b.banned[ip] || b.pushed[ip] {
 		b.mu.Unlock()
 		return fmt.Errorf("this address is already banned")
