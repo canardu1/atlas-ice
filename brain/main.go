@@ -361,6 +361,7 @@ type brain struct {
 	city          *city                 // one building per attacker (city.go), in city.json
 	ice           blackIce              // the wall around the city (blackice.go)
 	labBroken     bool                  // lab.json could not be read and was set aside
+	brk           breaker               // the owner's own attack program (breaker.go), in breaker.json
 	wk            *Week
 	prevWk        *Week
 	seen          Seen
@@ -403,6 +404,7 @@ func newBrain(cfg config) *brain {
 	b.threadLoad()
 	b.letLoad()
 	b.cityLoad()
+	readJSON(b.brkFile(), &b.brk)
 	if b.S.Countries == nil {
 		b.S.Countries = map[string]*Country{}
 	}
@@ -441,6 +443,7 @@ func (b *brain) save() {
 	b.threadSave()
 	b.letSave()
 	b.citySave(false)
+	b.brkSave()
 }
 
 func (b *brain) nowOpen() int {
