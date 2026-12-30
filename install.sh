@@ -718,6 +718,8 @@ else
 fi
 # Socket kick: when an IP is banned the root helper closes its sockets with `ss -K`
 systemctl enable --now atlas-ice-kick.path >/dev/null 2>&1 || warn "Socket kick for banned IPs is off: check 'systemctl status atlas-ice-kick.path'."
+# Icebreaker: while the owner tests the traps, CrowdSec must not ban the address of the test
+systemctl enable --now atlas-ice-breaker.path >/dev/null 2>&1 || warn "Icebreaker runs will not start: check 'systemctl status atlas-ice-breaker.path'."
 # Perimeter deck: a root helper reads the security logs of the real systems once a minute
 if [ "$PERIMETER" = true ] && command -v python3 >/dev/null; then
   systemctl enable --now atlas-ice-perimeter.timer >/dev/null 2>&1 || warn "Perimeter deck is off: check 'systemctl status atlas-ice-perimeter.timer'."

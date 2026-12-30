@@ -53,7 +53,7 @@ func (b *brain) shellAccountsTick() {
 	defer b.mu.Unlock()
 	now := time.Now().UTC().Format(time.RFC3339)
 	for user, a := range af.Users {
-		if a.SetBy == "" {
+		if a.SetBy == "" || b.brkWasTest(a.SetBy, time.Unix(a.SetAt, 0)) {
 			continue
 		}
 		stamp := user + "|" + a.SetBy

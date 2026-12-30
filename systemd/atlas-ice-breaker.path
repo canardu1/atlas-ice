@@ -1,0 +1,12 @@
+[Unit]
+Description=ATLAS//ICE Icebreaker: shield the owner's own test
+Documentation=https://github.com/canardu1/atlas-ice
+
+[Path]
+PathChanged=/var/lib/atlas-ice/breaker-request.json
+Unit=atlas-ice-breaker.service
+TriggerLimitIntervalSec=60
+TriggerLimitBurst=20
+
+[Install]
+WantedBy=multi-user.target

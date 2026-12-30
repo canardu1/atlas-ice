@@ -508,7 +508,7 @@ func (b *brain) coverBackfill(path string) {
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].at.Before(all[j].at) })
 	for _, e := range all {
-		if ip := clean(e.SourceIp); ip != "" && !b.allowed(ip) {
+		if ip := clean(e.SourceIp); ip != "" && !b.allowed(ip) && !b.brkWasTest(ip, e.at) {
 			b.coverCmd(e.at, ip, e.host, e.Command, e.CommandOutput)
 		}
 	}

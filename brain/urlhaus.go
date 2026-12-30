@@ -316,7 +316,7 @@ func (b *brain) oldURLs() {
 	defer b.mu.Unlock()
 	first, idle := map[string]time.Time{}, map[string]string{}
 	for _, s := range all {
-		if b.allowed(s.ip) {
+		if b.allowed(s.ip) || b.brkWasTest(s.ip, s.at) {
 			continue
 		}
 		b.keepURLs(s.at, s.trap, s.ip, s.text, s.found)

@@ -189,7 +189,11 @@ func (b *brain) canaryBackfill(shell, lures string) {
 			if err != nil || e.Trap != "bait" || e.Action != "file" {
 				return at, nil
 			}
-			return at, func() { b.canaryWeb(at, e.IP, e.Detail) }
+			return at, func() {
+				if !b.brkWasTest(e.IP, at) {
+					b.canaryWeb(at, e.IP, e.Detail)
+				}
+			}
 		})
 	}
 	if shell != "" {
@@ -207,7 +211,11 @@ func (b *brain) canaryBackfill(shell, lures string) {
 			if err != nil {
 				return time.Time{}, nil
 			}
-			return at, func() { b.canaryShell(at, j.Event.SourceIp, j.Event.Command, j.Event.CommandOutput) }
+			return at, func() {
+				if !b.brkWasTest(j.Event.SourceIp, at) {
+					b.canaryShell(at, j.Event.SourceIp, j.Event.Command, j.Event.CommandOutput)
+				}
+			}
 		})
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].at.Before(all[j].at) })

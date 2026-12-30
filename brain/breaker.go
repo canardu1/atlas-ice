@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"net"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -39,6 +40,8 @@ type breaker struct {
 	Words     []string             `json:"words,omitempty"` // the handshake, as it arrived
 	Commands  int                  `json:"commands"`
 	IPs       map[string]time.Time `json:"ips,omitempty"`
+	Guard     map[string]bool      `json:"guard,omitempty"`   // CrowdSec will not ban these
+	Release   []string             `json:"release,omitempty"` // to take off its list
 	Past      []breakerPast        `json:"past,omitempty"`
 }
 
@@ -85,7 +88,7 @@ func (b *brain) brkNewCode(now time.Time) string {
 		return ""
 	}
 	c := brkRandom(12)
-	b.brk = breaker{CodeHash: brkHash(c), CodeUntil: now.Add(brkCodeFor), Past: b.brk.Past}
+	b.brk = breaker{CodeHash: brkHash(c), CodeUntil: now.Add(brkCodeFor), Release: b.brk.Release, Past: b.brk.Past}
 	b.brkSave()
 	return c[:4] + "-" + c[4:8] + "-" + c[8:]
 }
@@ -101,7 +104,8 @@ func (b *brain) brkPair(code string, now time.Time) (token, nonce string, ok boo
 	b.brkBans = nil
 	token, nonce = brkRandom(40), "ib"+strings.ToLower(brkRandom(8))
 	b.brk = breaker{TokenHash: brkHash(token), Nonce: nonce, Began: now, Until: now.Add(brkRunFor),
-		Tail: now.Add(brkRunFor + brkTail), IPs: map[string]time.Time{}, Past: b.brk.Past}
+		Tail: now.Add(brkRunFor + brkTail), IPs: map[string]time.Time{}, Guard: map[string]bool{},
+		Release: b.brk.Release, Past: b.brk.Past}
 	b.brkSave()
 	return token, nonce, true
 }
@@ -152,7 +156,7 @@ func (b *brain) brkLinked(ip string, now time.Time) bool {
 	return ok
 }
 
-// brkEnd closes the run: "done", "stopped", "time" or "commands". The addresses stay linked
+// brkEnd closes the run: "done", "stopped", "time", "commands" or "crowdsec". The addresses stay linked
 // for the tail, or the last lines of the test would count as an attack.
 func (b *brain) brkEnd(why string, now time.Time) {
 	if b.brk.TokenHash == "" || b.brk.Why != "" {
@@ -175,4 +179,28 @@ func (b *brain) brkTick(now time.Time) {
 	if !now.Before(b.brk.Tail) {
 		b.brkClear()
 	}
+	b.brkGuards(now)
+}
+
+// brkWasTest says whether what an address did then was part of a run, for whoever reads the
+// old logs. They keep whole seconds: hence the one second before.
+func (b *brain) brkWasTest(ip string, at time.Time) bool {
+	ip = brkIP(ip)
+	in := func(from, to time.Time) bool { return !at.Before(from.Add(-time.Second)) && at.Before(to) }
+	if from, ok := b.brk.IPs[ip]; ok && in(from, b.brk.Tail) {
+		return true
+	}
+	for _, p := range b.brk.Past {
+		if p.IP == ip && in(p.From, p.To) {
+			return true
+		}
+	}
+	return false
+}
+
+// brkTester says whether a run ever came from this address.
+func (b *brain) brkTester(ip string) bool {
+	ip = brkIP(ip)
+	_, on := b.brk.IPs[ip]
+	return on || slices.ContainsFunc(b.brk.Past, func(p breakerPast) bool { return p.IP == ip })
 }

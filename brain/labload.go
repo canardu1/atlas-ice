@@ -74,7 +74,9 @@ func (b *brain) labBackfill(shellLog, luresLog string) {
 		if i%50 == 0 {
 			b.labTick(e.at)
 		}
-		b.labSee(e.at, e.trap, e.ip, e.text)
+		if !b.brkWasTest(e.ip, e.at) {
+			b.labSee(e.at, e.trap, e.ip, e.text)
+		}
 	}
 	b.labTick(time.Now().Add(labQuiet))
 	b.labDirty = true

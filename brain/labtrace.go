@@ -266,7 +266,7 @@ func (b *brain) labTrace(ctx context.Context, a, c, frag string) (labAnswer, err
 			}
 			b.mu.Lock()
 			defer b.mu.Unlock()
-			return b.allowed(ip)
+			return b.allowed(ip) || b.brkTester(ip)
 		}
 		chains := append(slices.Clone(p.chains), q.chains...)
 		b.mu.Unlock()

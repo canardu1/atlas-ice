@@ -68,6 +68,7 @@ type config struct {
 	SessionIdleMin                                int
 	ShellPort, TelnetPort                         int
 	KickFile                                      string
+	BreakerFile, BreakerAck                       string // what we ask scripts/breaker.sh, and its answer
 	OutMax, SessionOutMax                         int
 	Allow                                         []string
 	Geo, DashUser, DashPass, NodeName             string
@@ -138,6 +139,7 @@ func loadConfig() config {
 		ShellPort:       envInt("SHELL_PORT", 2223),
 		TelnetPort:      envInt("TELNET_PORT", 23),
 		KickFile:        env("KICK_FILE", ""),
+		BreakerAck:      env("BREAKER_ACK", "/run/atlas-ice-breaker/ack"),
 		OutMax:          envInt("OUT_MAX", 128<<10),
 		SessionOutMax:   envInt("SESSION_OUT_MAX", 512<<10),
 		Allow:           allow,
@@ -182,6 +184,7 @@ func loadConfig() config {
 	if cfg.KickFile == "" {
 		cfg.KickFile = filepath.Join(cfg.DataDir, "kick-request.json")
 	}
+	cfg.BreakerFile = filepath.Join(cfg.DataDir, "breaker-request.json")
 	if cfg.OutMax < 256 {
 		cfg.OutMax = 16 << 10
 	}
@@ -364,6 +367,7 @@ type brain struct {
 	brk           breaker                       // the owner's own attack program (breaker.go), in breaker.json
 	shadow        *brain                        // where its visits go (breakershadow.go)
 	brkBans       []brkBan                      // the bans it would have got
+	brkAsk        *brkAsk                       // what CrowdSec was asked, not answered yet (breakerguard.go)
 	brkSess       map[string]bool               // its open shell sessions
 	banHook       func(ip, reason, trap string) // set on the shadow: say it, do not ban
 	wk            *Week
@@ -1471,6 +1475,7 @@ func main() {
 			b.wallDirty = false
 			b.broadcast("wall", b.wallsView(false), b.wallsView(true))
 		}
+		b.brkTick(time.Now())
 		b.iceTick(time.Now())
 		b.weatherTick(time.Now())
 		b.floorsTick(time.Now())
@@ -1500,7 +1505,6 @@ func main() {
 		b.liveTick(time.Now())
 		b.sweepSessions(time.Now())
 		b.labTick(time.Now())
-		b.brkTick(time.Now())
 		b.mu.Unlock()
 	})
 

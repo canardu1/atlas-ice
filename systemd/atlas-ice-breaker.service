@@ -1,0 +1,10 @@
+[Unit]
+Description=ATLAS//ICE Icebreaker: shield the owner's own test from CrowdSec
+Documentation=https://github.com/canardu1/atlas-ice
+
+[Service]
+# Root on purpose: cscli needs it. It reads one address from the brain's request file and
+# touches one CrowdSec list, atlas-ice-breaker: the brain can only ask.
+Type=oneshot
+ExecStart=/bin/bash /opt/atlas-ice/current/scripts/breaker.sh
+TimeoutStartSec=30s

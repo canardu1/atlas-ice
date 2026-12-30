@@ -7,7 +7,7 @@ PURGE=0; [ "${1:-}" = "--purge" ] && PURGE=1
 DOMAIN="$(grep -E '^DASH_DOMAIN=' /etc/atlas-ice/atlas-ice.env 2>/dev/null | cut -d= -f2-)"
 BAITD="$(grep -E '^BAIT_DOMAINS=' /etc/atlas-ice/atlas-ice.env 2>/dev/null | cut -d= -f2-)"
 
-for u in atlas-ice-settings.path atlas-ice-kick.path atlas-ice-update.timer atlas-ice-sync.timer atlas-ice-perimeter.timer atlas-ice-brain atlas-ice-shell atlas-ice-tarpit atlas-ice-lures atlas-ice-redirect atlas-ice-galah atlas-ice-gopot; do
+for u in atlas-ice-settings.path atlas-ice-kick.path atlas-ice-breaker.path atlas-ice-update.timer atlas-ice-sync.timer atlas-ice-perimeter.timer atlas-ice-brain atlas-ice-shell atlas-ice-tarpit atlas-ice-lures atlas-ice-redirect atlas-ice-galah atlas-ice-gopot; do
   systemctl disable --now "$u" >/dev/null 2>&1 || true
 done
 # stop removes the tagged NAT rules via ExecStop; drop any applied by hand too
@@ -32,6 +32,7 @@ if command -v cscli >/dev/null; then
   cscli machines delete atlas-ice-brain >/dev/null 2>&1 || true
   cscli bouncers delete atlas-ice-dashboard >/dev/null 2>&1 || true
   cscli allowlists delete atlas-ice >/dev/null 2>&1 || true
+  cscli allowlists delete atlas-ice-breaker >/dev/null 2>&1 || true
   rm -f /etc/crowdsec/acquis.d/atlas-ice.yaml
   systemctl reload-or-restart crowdsec >/dev/null 2>&1 || true
 fi
