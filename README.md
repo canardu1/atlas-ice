@@ -126,6 +126,7 @@ A live console in your browser, private and behind a password.
 | **[Perimeter](docs/manual/decks.md#perimeter-deck)** | Are the **real** systems safe: SSH, firewall, antivirus, updates, certificates? |
 | **[Cover](docs/manual/decks.md#cover-deck)** | Do they still believe the fake server, and what gives it away? |
 | **[Lab](docs/manual/hunt.md#lab)** | Which malware servers do I report, and did they go down? |
+| **[Icebreaker](docs/manual/icebreaker.md)** | Which of my own traps would a careful attacker see through? |
 
 <table>
 <tr>
@@ -276,6 +277,7 @@ More in the [security notes](docs/manual/settings.md#security-notes).
 | **[The fake shell](docs/manual/fake-shell.md)** | Choosing the AI, and the machine it pretends to be |
 | **[The main deck](docs/manual/dashboard.md)** | Dashboard, globe, time-lapse, public page |
 | **[The decks](docs/manual/decks.md)** | Signal, ICE City, Machine, Perimeter and Cover |
+| **[Icebreaker](docs/manual/icebreaker.md)** | Testing your own traps, and repairing what gives them away |
 | **[The hunt](docs/manual/hunt.md)** | Dossiers, families, the Lab, AbuseIPDB, weekly report |
 | **[The game](docs/manual/game.md)** | XP, unlocks, species, bosses, wall of shame |
 | **[Events for a SIEM](docs/manual/siem.md)** | Microsoft Sentinel, Elastic, Splunk |

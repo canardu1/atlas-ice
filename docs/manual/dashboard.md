@@ -30,7 +30,7 @@ Every panel, card, button and field shares one shape: a corner cut at the bottom
 
 The page behaves like a console: each section draws its frame and decodes its title the first time you scroll to it, the botnet family graphs build themselves node by node and pulse now and then, numbers glitch when they change, a ban sends a red wave across the screen and a boss shakes it. With *reduce motion* turned on in the system, all of this is off and everything shows at once.
 
-**The menu.** The same menu is on every page, in the same order, with the page you are on underlined. In ICE City and Braindance it sits behind a **Menu** button, to leave the scene free. The square next to the name of the server is green when the page is receiving live data, yellow while it connects (or in the demo), and red if the server stops answering.
+**The menu.** The same menu is on every page, in the same order, with the page you are on underlined. In ICE City and Braindance it sits behind a **Menu** button, to leave the scene free. The last one, **[Icebreaker](icebreaker.md)**, is there to test your own traps. The square next to the name of the server is green when the page is receiving live data, yellow while it connects (or in the demo), and red if the server stops answering.
 
 **On a phone.** **On this page**, under the menu, jumps to a section. The traps and the Bestiary show the first eight; the button below each opens the rest. In ICE City the sound, color and tower buttons sit behind **View**.
 
