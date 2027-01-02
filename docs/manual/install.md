@@ -41,6 +41,8 @@ The installer asks a few questions (press Enter to accept the default):
 | Node name | the server's hostname |
 | Automatic updates | `true` |
 
+Only the tarpit and AI shell ports are asked: both are fake SSH, so they depend on your real SSH port (see [Moving the tarpit to port 22](#moving-the-tarpit-to-port-22)). The decoy ports and the others can be changed too, without a question for each: set them in `/etc/atlas-ice/atlas-ice.env`, then run `sudo atlas-ice reconfigure`. [Settings](settings.md) lists the decoy ports and their defaults.
+
 Non-interactive install, for scripts:
 
 ```bash
