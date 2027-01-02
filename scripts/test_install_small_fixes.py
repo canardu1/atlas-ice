@@ -65,6 +65,12 @@ class InstallerSmallFixesTest(unittest.TestCase):
         for token in ("HUMAN_BAN", "ABUSEIPDB_KEY", "AI_PROVIDER", "OLLAMA_INSTALL"):
             self.assertIn(token, res.stdout)
 
+    def test_setup_says_where_the_other_ports_are(self):
+        src = INSTALL.read_text()
+        intro = src[src.index("ATLAS//ICE setup."):src.index("EOF", src.index("ATLAS//ICE setup."))]
+        self.assertIn("/etc/atlas-ice/atlas-ice.env", intro)
+        self.assertIn("sudo atlas-ice reconfigure", intro)
+
     def test_clear_none_helper_clears_existing_value(self):
         src = INSTALL.read_text()
         self.assertIn("clear_none()", src)

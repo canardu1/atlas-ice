@@ -155,6 +155,10 @@ if [ "$UPGRADE" -eq 0 ] && [ "$TTY" -eq 1 ]; then
 
   ATLAS//ICE setup. Press Enter to accept the value in brackets.
   Keep the trap ports away from your real SSH port until you move it (see README).
+  Only the tarpit and AI shell ports are asked: both are fake SSH, so they
+  depend on your real SSH port. The decoy ports and the others can be changed
+  too: set them in /etc/atlas-ice/atlas-ice.env, then run
+  'sudo atlas-ice reconfigure' (the decoy ports are in the manual, Settings).
 
 EOF
 fi
