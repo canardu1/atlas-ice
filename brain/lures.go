@@ -130,7 +130,7 @@ func (b *brain) onLure(line string) {
 	defer b.fromPort(e.Trap, e.Action, port)()
 	b.aiProbe(ip, e.Trap, e.Action, e.Detail)
 	if e.Trap == "miss" {
-		b.wk.miss(e.Detail) // statistics only: no card, no feed, no XP
+		b.wk.miss(e.Action, e.Detail) // statistics only: no card, no feed, no XP
 		return
 	}
 	if e.Action == "first" { // what the client of a "connect" already counted sent first

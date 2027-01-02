@@ -159,6 +159,8 @@ Every Monday the brain writes a Markdown report on the week just ended (ISO week
 - **AI shell**: session length, commands per session, the last command typed before leaving (where the fake shell gives itself away) and the most used commands.
 - **Credentials tried**: login attempts on the fake SSH and Telnet, with the most tried username and password pairs, usernames and passwords.
 - **Looked for, not found**: the paths bots ask the decoys for and no decoy answers: ideas for the next trap.
+- **Answered by the AI**: the paths with no decoy of their own, where the AI wrote the page.
+- **Answered all the same**: the paths with no bait that a fixed page or the tarpit answered.
 - **Payloads and downloads**, **Planted SSH keys** (fingerprint, comment, times, IPs, first and last seen), **AI attackers**, **Families**, and everything **new this week**.
 - **GeoIP country vs registry country**: addresses GeoIP places in one country whose network is registered (RDAP) in another, e.g. GeoIP France, registered in the Seychelles. The dossier shows the registry country next to GeoIP's when they differ.
 - **AI infrastructure discovery**: requests looking for MCP servers and LLM APIs (`/mcp`, `/sse`, `/v1/models`, Ollama's `/api/tags`…), whether a decoy answered them or not, with how many addresses sent them.

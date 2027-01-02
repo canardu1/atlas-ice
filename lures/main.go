@@ -436,16 +436,20 @@ func webLures(on map[string]bool) http.Handler {
 			w.Header().Set("Content-Type", "text/html")
 			io.WriteString(w, "<html><body><h1>It works!</h1><p><a href=\"/archive/\">archive</a> · <a href=\"/wp-login.php\">admin</a></p></body></html>\n")
 		default:
-			// what bots look for and no decoy offers: counted in the weekly report
+			// what bots look for and no bait here offers: counted in the weekly report, by who answered
 			mp := r.URL.Path
 			if len(mp) > 120 {
 				mp = mp[:120]
 			}
-			L.put("miss", ip, "path", mp)
-			if fixedAnswer(on, w, r) || comp.miss(w, r, ip) {
-				return
+			note := func(by string) { L.put("miss", ip, by, mp) }
+			switch {
+			case fixedAnswer(on, w, r):
+				note("fixed")
+			case comp.miss(w, r, ip, note):
+			default:
+				note("path") // nothing answers it
+				notFound(w, r)
 			}
-			notFound(w, r)
 		}
 	})
 }

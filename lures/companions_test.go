@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -267,6 +268,81 @@ func TestGoPotConfigIsLocal(t *testing.T) {
 	for _, want := range []string{"  host: 127.0.0.1\n  network: \"tcp4\"\n  trusted_proxies: \"127.0.0.1\"\n", "ftp_server:\n  enabled: false\n"} {
 		if !strings.Contains(string(c), want) {
 			t.Fatalf("config/gopot.yml lacks %q", want)
+		}
+	}
+}
+
+// Only a path nothing answers is logged as missing: "path".
+func TestMissSaysWhoAnswered(t *testing.T) {
+	f, err := os.Create(t.TempDir() + "/events.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := L.f
+	L.f = f
+	t.Cleanup(func() { L.f = old; f.Close() })
+	gs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/nobody" {
+			io.WriteString(w, "<h1>404 Not Found</h1>")
+			return
+		}
+		io.WriteString(w, "<html>generated</html>")
+	}))
+	t.Cleanup(gs.Close)
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+
+	for _, c := range []struct{ galah, gopot, path, by string }{
+		{"", "", "/phpinfo.php", "fixed"},
+		{"", "", "/unknown", "path"},
+		{gs.URL, "", "/actuator/env", "ai"},
+		{gs.URL, "", "/nobody", "path"},
+		{down.URL, "", "/unknown", "path"},
+		{"", gs.URL, "/backup.zip", "tarpit"},
+		{"", down.URL, "/backup.zip", "path"},
+	} {
+		t.Setenv("GALAH_URL", c.galah)
+		t.Setenv("GOPOT_URL", c.gopot)
+		if err := f.Truncate(0); err != nil {
+			t.Fatal(err)
+		}
+		f.Seek(0, io.SeekStart)
+		req := httptest.NewRequest("GET", c.path, nil)
+		webLures(map[string]bool{}).ServeHTTP(httptest.NewRecorder(), req)
+		log, err := os.ReadFile(f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(log); strings.Count(got, `"miss"`) != 1 || !strings.Contains(got, `"action":"`+c.by+`"`) {
+			t.Errorf("%s (galah %q, gopot %q): want one miss line by %q, got %s", c.path, c.galah, c.gopot, c.by, got)
+		}
+	}
+}
+
+// A visitor who leaves before the companion answers says nothing about the page.
+func TestMissOfAVisitorWhoLeft(t *testing.T) {
+	asked := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+	}))
+	t.Cleanup(slow.Close)
+	for _, c := range []struct{ galah, gopot, path, by string }{
+		{slow.URL, "", "/actuator/env", "ai"},
+		{"", slow.URL, "/backup.zip", "tarpit"},
+	} {
+		t.Setenv("GALAH_URL", c.galah)
+		t.Setenv("GOPOT_URL", c.gopot)
+		ctx, leave := context.WithCancel(context.Background())
+		go func() {
+			<-asked
+			leave()
+		}()
+		var by []string
+		req := httptest.NewRequest("GET", c.path, nil).WithContext(ctx)
+		loadCompanions().miss(httptest.NewRecorder(), req, "198.51.100.7", func(s string) { by = append(by, s) })
+		if len(by) != 1 || by[0] != c.by {
+			t.Errorf("%s: want one note of %q, got %q", c.path, c.by, by)
 		}
 	}
 }

@@ -315,7 +315,11 @@ func (b *brain) coverBriefing(now time.Time) string {
 		if x.Leave {
 			continue
 		}
-		p("- On the web, %s: %s this week.", briefQuote(x.Name, 80), briefCount(x.Addr, "request"))
+		said := ""
+		if x.AI {
+			said = ", answered by the AI"
+		}
+		p("- On the web, %s: %s this week%s.", briefQuote(x.Name, 80), briefCount(x.Addr, "request"), said)
 	}
 
 	from := min(c.Updated, now.AddDate(0, 0, -briefNew).Unix())
