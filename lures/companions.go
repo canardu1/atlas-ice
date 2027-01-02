@@ -162,21 +162,23 @@ func loadCompanions() companions {
 // and then tells note who answered.
 func (c companions) miss(w http.ResponseWriter, r *http.Request, ip string, note func(by string)) bool {
 	if c.gopot != nil && secretPath(r.URL.Path) {
-		c.gopot.ServeHTTP(&answerNote{ResponseWriter: w, by: "tarpit", note: note}, r)
+		c.gopot.ServeHTTP(&answerNote{ResponseWriter: w, r: r, by: "tarpit", note: note}, r)
 		return true
 	}
 	if c.galah != nil && c.galahGate.allow(ip, r.URL.RequestURI(), time.Now()) {
-		c.galah.ServeHTTP(&answerNote{ResponseWriter: w, by: "ai", note: note}, r)
+		c.galah.ServeHTTP(&answerNote{ResponseWriter: w, r: r, by: "ai", note: note}, r)
 		return true
 	}
 	return false
 }
 
 // answerNote waits for the status of a companion's answer: a 404, from a model that
-// says so or from a companion that is down, leaves the path unanswered. It notes at
-// the status line, because the tarpit's body can drip for a very long time.
+// says so or from a companion that is down, leaves the path unanswered. The proxy
+// also writes a 404 when the visitor leaves first: that one counts as answered. It
+// notes at the status line, because the tarpit's body can drip for a very long time.
 type answerNote struct {
 	http.ResponseWriter
+	r     *http.Request
 	by    string
 	note  func(by string)
 	noted bool
@@ -185,7 +187,7 @@ type answerNote struct {
 func (a *answerNote) WriteHeader(code int) {
 	if !a.noted && code >= http.StatusOK {
 		a.noted = true
-		if code == http.StatusNotFound {
+		if code == http.StatusNotFound && a.r.Context().Err() == nil {
 			a.note("path")
 		} else {
 			a.note(a.by)

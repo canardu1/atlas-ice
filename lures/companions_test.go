@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -314,6 +315,34 @@ func TestMissSaysWhoAnswered(t *testing.T) {
 		}
 		if got := string(log); strings.Count(got, `"miss"`) != 1 || !strings.Contains(got, `"action":"`+c.by+`"`) {
 			t.Errorf("%s (galah %q, gopot %q): want one miss line by %q, got %s", c.path, c.galah, c.gopot, c.by, got)
+		}
+	}
+}
+
+// A visitor who leaves before the companion answers says nothing about the page.
+func TestMissOfAVisitorWhoLeft(t *testing.T) {
+	asked := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+	}))
+	t.Cleanup(slow.Close)
+	for _, c := range []struct{ galah, gopot, path, by string }{
+		{slow.URL, "", "/actuator/env", "ai"},
+		{"", slow.URL, "/backup.zip", "tarpit"},
+	} {
+		t.Setenv("GALAH_URL", c.galah)
+		t.Setenv("GOPOT_URL", c.gopot)
+		ctx, leave := context.WithCancel(context.Background())
+		go func() {
+			<-asked
+			leave()
+		}()
+		var by []string
+		req := httptest.NewRequest("GET", c.path, nil).WithContext(ctx)
+		loadCompanions().miss(httptest.NewRecorder(), req, "198.51.100.7", func(s string) { by = append(by, s) })
+		if len(by) != 1 || by[0] != c.by {
+			t.Errorf("%s: want one note of %q, got %q", c.path, c.by, by)
 		}
 	}
 }
