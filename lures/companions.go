@@ -158,18 +158,44 @@ func loadCompanions() companions {
 	return c
 }
 
-// miss serves a path no decoy answered. It reports whether a companion took it.
-func (c companions) miss(w http.ResponseWriter, r *http.Request, ip string) bool {
+// miss serves a path no decoy answered. It reports whether a companion took it,
+// and then tells note who answered.
+func (c companions) miss(w http.ResponseWriter, r *http.Request, ip string, note func(by string)) bool {
 	if c.gopot != nil && secretPath(r.URL.Path) {
-		c.gopot.ServeHTTP(w, r)
+		c.gopot.ServeHTTP(&answerNote{ResponseWriter: w, by: "tarpit", note: note}, r)
 		return true
 	}
 	if c.galah != nil && c.galahGate.allow(ip, r.URL.RequestURI(), time.Now()) {
-		c.galah.ServeHTTP(w, r)
+		c.galah.ServeHTTP(&answerNote{ResponseWriter: w, by: "ai", note: note}, r)
 		return true
 	}
 	return false
 }
+
+// answerNote waits for the status of a companion's answer: a 404, from a model that
+// says so or from a companion that is down, leaves the path unanswered. It notes at
+// the status line, because the tarpit's body can drip for a very long time.
+type answerNote struct {
+	http.ResponseWriter
+	by    string
+	note  func(by string)
+	noted bool
+}
+
+func (a *answerNote) WriteHeader(code int) {
+	if !a.noted && code >= http.StatusOK {
+		a.noted = true
+		if code == http.StatusNotFound {
+			a.note("path")
+		} else {
+			a.note(a.by)
+		}
+	}
+	a.ResponseWriter.WriteHeader(code)
+}
+
+// Unwrap lets the proxy flush the drip through to the visitor.
+func (a *answerNote) Unwrap() http.ResponseWriter { return a.ResponseWriter }
 
 var (
 	reSecretExt  = regexp.MustCompile(`(?i)\.(env|sql|bak|old|orig|save|swp|backup|dump|zip|tar|tgz|gz|bz2|xz|7z|rar|sqlite3?|db|mdb|pem|key|p12|pfx|jks|kdbx|ppk|json|ya?ml|ini|conf|cfg|properties|toml|npmrc|pypirc|netrc|htpasswd)$`)

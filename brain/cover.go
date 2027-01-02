@@ -715,6 +715,7 @@ type coverWish struct {
 	Name  string `json:"name"`
 	Addr  int    `json:"addr"`
 	Leave bool   `json:"leave,omitempty"` // right to be missing: nothing to do
+	AI    bool   `json:"ai,omitempty"`    // a web path the AI answers
 }
 
 type coverViewT struct {
@@ -734,10 +735,17 @@ type coverViewT struct {
 	Web      []coverWish      `json:"web"`
 }
 
-// wishOrder puts the ideas first: what is right to be missing must not push them off the list.
+// wishOrder puts the ideas first: what is right to be missing must not push them off
+// the list, and what nothing answers comes before what the AI does.
 func wishOrder(a, z coverWish) int {
 	if a.Leave != z.Leave {
 		if z.Leave {
+			return -1
+		}
+		return 1
+	}
+	if a.AI != z.AI {
+		if z.AI {
 			return -1
 		}
 		return 1
@@ -765,7 +773,7 @@ func coverWishes(vs []*coverVisit) []coverWish {
 	}
 	out := []coverWish{}
 	for name, ips := range who {
-		out = append(out, coverWish{name, len(ips), coverNotHere.MatchString(name)})
+		out = append(out, coverWish{Name: name, Addr: len(ips), Leave: coverNotHere.MatchString(name)})
 	}
 	slices.SortFunc(out, wishOrder)
 	return out
@@ -868,7 +876,12 @@ func (b *brain) coverView(now time.Time) coverViewT {
 	v.Wish = coverWishes(shown)
 	v.Wish = v.Wish[:min(len(v.Wish), coverShown)]
 	for path, n := range b.wk.Misses {
-		v.Web = append(v.Web, coverWish{Name: coverShow(path, 60), Addr: n, Leave: coverOrdinary[path]})
+		if b.wk.AIPages[path] == 0 {
+			v.Web = append(v.Web, coverWish{Name: coverShow(path, 60), Addr: n, Leave: coverOrdinary[path]})
+		}
+	}
+	for path, n := range b.wk.AIPages { // one row a path, with every request no fixed page took
+		v.Web = append(v.Web, coverWish{Name: coverShow(path, 60), Addr: n + b.wk.Misses[path], Leave: coverOrdinary[path], AI: true})
 	}
 	slices.SortFunc(v.Web, wishOrder)
 	v.Web = v.Web[:min(len(v.Web), 6)]

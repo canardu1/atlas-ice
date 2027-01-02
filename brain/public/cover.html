@@ -488,10 +488,10 @@ const drawWalk=()=>{
   });
   put('walk',h);label('walk',G.map(g=>`${g.name||g.open}: ${g.short} of ${g.visits.length} visits cut short`).join('. '));
 };
-const rows=(l,c,leave)=>{const top=Math.max(...l.map(w=>w.addr));return l.map(w=>`<div class="w"><span>${esc(w.name)}${w.leave?`<em>${leave}</em>`:''}</span><div class="lamps" style="--v:${w.addr/top*100}%;--mc:var(--${c})"></div><b>${num(w.addr)}</b></div>`).join('')};
+const rows=(l,c,leave)=>{const top=Math.max(...l.map(w=>w.addr));return l.map(w=>`<div class="w"><span>${esc(w.name)}${w.leave?`<em>${leave}</em>`:w.ai?'<em>the AI answers it</em>':''}</span><div class="lamps" style="--v:${w.addr/top*100}%;--mc:var(--${c})"></div><b>${num(w.addr)}</b></div>`).join('')};
 const drawWish=()=>{
   put('wish',S.wish.length?rows(S.wish,'pink','not on Ubuntu either: leave it'):nothing('Everything they asked for was there.'));
-  put('web',S.web.length?`<h3>On the web, this week</h3>${rows(S.web,'yellow','every website gets these: leave it')}<p class="small" style="margin:8px 0 0">Paths no trap answers yet, by number of requests.</p>`:'');
+  put('web',S.web.length?`<h3>On the web, this week</h3>${rows(S.web,'yellow','every website gets these: leave it')}<p class="small" style="margin:8px 0 0">Paths without a trap of their own, by number of requests.</p>`:'');
 };
 const drawBack=()=>{
   const G=S.programs,D=S.days,sv=$('back');

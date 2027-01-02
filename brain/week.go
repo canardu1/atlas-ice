@@ -46,7 +46,9 @@ type Week struct {
 	SessionSecs []float64                  `json:"sessionSecs"`
 	LastCmds    map[string]int             `json:"lastCmds"`
 	Cmds        map[string]int             `json:"cmds"`
-	Misses      map[string]int             `json:"misses"`
+	Misses      map[string]int             `json:"misses"`             // web paths nothing answered
+	AIPages     map[string]int             `json:"aiPages,omitempty"`  // web paths the AI answered
+	Answered    map[string]int             `json:"answered,omitempty"` // web paths with a fixed answer or the tarpit
 	Samples     map[string]map[string]int  `json:"samples"`
 	AI          map[string]int             `json:"ai"`
 	IntentIPs   map[string]map[string]bool `json:"intentIps"`
@@ -97,6 +99,12 @@ func (w *Week) init() {
 	}
 	if w.Misses == nil {
 		w.Misses = map[string]int{}
+	}
+	if w.AIPages == nil {
+		w.AIPages = map[string]int{}
+	}
+	if w.Answered == nil {
+		w.Answered = map[string]int{}
 	}
 	if w.Samples == nil {
 		w.Samples = map[string]map[string]int{}
@@ -231,10 +239,19 @@ func (w *Week) cmd(c string) {
 	}
 }
 
-func (w *Week) miss(path string) {
+// miss counts a web path no bait offers, by who answered it: "fixed", "tarpit",
+// "ai", or anything else for nobody.
+func (w *Week) miss(by, path string) {
+	m := w.Misses
+	switch by {
+	case "ai":
+		m = w.AIPages
+	case "fixed", "tarpit":
+		m = w.Answered
+	}
 	path, _, _ = strings.Cut(path, "?")
 	if path = cutChars(strings.TrimSpace(path), maxItemChars); path != "" {
-		bumpCap(w.Misses, path, capMisses)
+		bumpCap(m, path, capMisses)
 	}
 }
 
@@ -339,7 +356,7 @@ type reportInfo struct {
 func (b *brain) reportsDir() string { return filepath.Join(b.cfg.DataDir, "reports") }
 
 func (w *Week) empty() bool {
-	return w.Conns+w.Sessions+len(w.Misses)+w.decoyHits() == 0
+	return w.Conns+w.Sessions+len(w.Misses)+len(w.AIPages)+len(w.Answered)+w.decoyHits() == 0
 }
 
 // meta is the report header and provider table. Caller holds b.mu.

@@ -243,6 +243,23 @@ func renderReport(cur, prev *Week, seen Seen, fams []*Family, m reportMeta) stri
 		p("| %s%s | %d |", mdCell(x.K), newMark(seen, "path", x.K), x.N)
 	}
 
+	for _, k := range []struct {
+		title, say string
+		m          map[string]int
+	}{{"Answered by the AI", "Paths with no decoy of their own, where the AI wrote the page.", cur.AIPages},
+		{"Answered all the same", "Paths with no bait, answered by a fixed page or the tarpit.", cur.Answered}} {
+		if len(k.m) == 0 {
+			continue
+		}
+		p("\n## %s\n", k.title)
+		p("%s\n", k.say)
+		p("| Path | Requests |")
+		p("|---|---:|")
+		for _, x := range top(k.m, 30) {
+			p("| %s | %d |", mdCell(x.K), x.N)
+		}
+	}
+
 	p("\n## Payloads and downloads\n")
 	for _, k := range []struct{ kind, title string }{{"host", "Download hosts"}, {"image", "Docker images"}, {"redis", "Redis payloads"}, {"dlalias", "Renamed downloaders (curl or wget under another name)"}, {"prompt", "Prompts on the free GPU"}, {"pulsar", "Pulsar writes"}, {"weblogic", "WebLogic exploit paths"}, {"btc", "Bitcoin drain attempts"}, {"first", "First bytes sent to ADB, POP3 and IMAP"}, {"galah", "Galah requests"}, {"gopot", "go-pot tarpit hits"}} {
 		list := top(cur.Samples[k.kind], 15)

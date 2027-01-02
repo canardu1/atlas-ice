@@ -51,11 +51,11 @@ func TestWeekHit(t *testing.T) {
 
 func TestMissPath(t *testing.T) {
 	w := newWeek(mustTime("2026-12-09T10:00:00Z"))
-	w.miss("/admin/.env?x=1")
+	w.miss("path", "/admin/.env?x=1")
 	if w.Misses["/admin/.env"] != 1 {
 		t.Fatalf("got %v", w.Misses)
 	}
-	w.miss("/" + strings.Repeat("x", 199))
+	w.miss("path", "/"+strings.Repeat("x", 199))
 	for k := range w.Misses {
 		if len(k) > 120 {
 			t.Fatalf("path not cut: %d", len(k))

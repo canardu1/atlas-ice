@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -312,6 +313,25 @@ func TestCoverWishesThatNeedNoWork(t *testing.T) {
 	}
 	if s := b.coverBriefing(coverT0.Add(time.Hour)); strings.Contains(s, "On the web, `/favicon.ico`:") || strings.Contains(s, "On the web, `*`") || !strings.Contains(s, "On the web, `/favicon.ico/admin`") {
 		t.Errorf("the briefing lists ideas only:\n%s", s)
+	}
+}
+
+// A page with a fixed answer is not in the web list, an unknown page is, and a page
+// the AI answers says so. All of them stay in the week's numbers.
+func TestCoverWebListsWhatNoTrapAnswers(t *testing.T) {
+	b := coverOf(t)
+	for _, m := range [][2]string{{"fixed", "/phpinfo.php"}, {"tarpit", "/backup.zip"}, {"ai", "/actuator/env"}, {"ai", "/both"}, {"path", "/both"}, {"path", "/unknown"}} {
+		b.onLure(fmt.Sprintf(`{"trap":"miss","ip":"198.51.100.7","action":%q,"detail":%q}`, m[0], m[1]))
+	}
+	want := []coverWish{{Name: "/unknown", Addr: 1}, {Name: "/both", Addr: 2, AI: true}, {Name: "/actuator/env", Addr: 1, AI: true}}
+	if got := b.coverView(time.Now()).Web; !slices.Equal(got, want) {
+		t.Fatalf("web: %+v", got)
+	}
+	if b.wk.Answered["/phpinfo.php"] != 1 || b.wk.Answered["/backup.zip"] != 1 || b.wk.AIPages["/actuator/env"] != 1 {
+		t.Fatalf("week: answered %v, ai %v", b.wk.Answered, b.wk.AIPages)
+	}
+	if s := b.coverBriefing(time.Now()); !strings.Contains(s, "On the web, `/actuator/env`: 1 request this week, answered by the AI.") || strings.Contains(s, "phpinfo") {
+		t.Errorf("briefing:\n%s", s)
 	}
 }
 
